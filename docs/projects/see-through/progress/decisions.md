@@ -172,3 +172,143 @@
 | N12~N14 (침입·방문자·펫·영상 증거) | 제거 | D11 홈캠 필터로 자동 커버, 중복 |
 
 | **절차적 의의** | L2 완료 (L2a=D11 + L2b=D12). L3(기술 약속)으로 이동. |
+
+---
+
+## D13: 동작 모델 + 메인 엔진 출력 스펙 — L3a (04/13)
+
+| 항목 | 내용 |
+|------|------|
+| **결정** | Level 2 Duty-cycle 채택. 평시 상시 baseline 학습 + 재난 오버레이 구조. |
+| **근거** | L1 풀상시는 홈캠 필터(D11) 차별화 붕괴. L3 최소유지는 baseline stale로 정밀도·시연 임팩트 상실. L2만 `프라이버시 × 정밀도 × 경쟁 차별화` 교차점. 상세 분석: 10개 관점 매트릭스에서 L2=41/50, L1=35, L3=33. |
+| **기본 파라미터** | 초기 학습 **72시간 집중** / 이후 **5분마다 30초 샘플링** (10% duty) / 야간 24~06시는 **15분 주기** 자동 전환 |
+| **Wake 지연 목표** | 외부 트리거 → 전 모듈 wake → 첫 출력 **500ms 이내** |
+| **Sleep 중 헬스체크** | 매 sleep cycle 종료 시 자체 진단. 이상 시 게이트웨이 알림 |
+
+### 메인 엔진 출력 주기 규약
+
+| 모드 | 트리거 | 주기 | 비고 |
+|---|---|---|---|
+| 평시 — 상태 이벤트 | baseline/drift 상태 변화 | push (발생 시) | 대부분 침묵 |
+| 평시 — heartbeat | 상시 | **60초** | 시스템 생존 확인만 |
+| 평시 — calibration | 설치 중·재학습 중 | **1초** | 진행률 표시 UI |
+| 재난 — 스트림 | disaster 트리거 ~ 종료 | **200ms** | 소방관 대시보드 실시간 |
+| 재난 — 이벤트 push | 상태 급변 시 | push | 스트림 위에 덮어씀 |
+
+### 평시 모드 출력 스키마 (JSON)
+
+```json
+{
+  "mode": "normal",
+  "timestamp": 1712567890123,
+  "session_id": "sess_abc",
+  "duty_state": "sampling | sleeping | learning",
+  "baseline": {
+    "status": "calibrating | learned | drift_detected",
+    "progress": 0.82,
+    "last_recalibrated_at": 1712500000
+  },
+  "rooms": [
+    {
+      "room_id": "bedroom_a",
+      "state": "clear | occupied",
+      "confidence": 0.85,
+      "residual_score": 0.12,
+      "fingerprint_distance": 0.08,
+      "zones_populated_count": 0
+    }
+  ],
+  "modules": { "total": 24, "alive": 24, "weakest_rssi_dbm": -68 }
+}
+```
+
+### 재난 모드 출력 스키마 (JSON)
+
+```json
+{
+  "mode": "disaster",
+  "timestamp": 1712567900000,
+  "disaster_trigger": {
+    "source": "fire_alarm",
+    "triggered_at": 1712567890000,
+    "elapsed_seconds": 10
+  },
+  "rooms": [
+    {
+      "room_id": "bedroom_a",
+      "layer_a_snapshot": {
+        "state": "occupied", "estimated_persons": 2, "seconds_before_trigger": 300
+      },
+      "layer_b_current": {
+        "motion_detected": true, "static_signature": false,
+        "likelihood": 0.78, "confidence": 0.55
+      },
+      "layer_d_verdict": "not_clear",
+      "layer_e_movement_log": [
+        { "from": "bedroom_a", "to": "hallway", "at": 1712567895000 }
+      ],
+      "blocks": [
+        { "x": 0, "y": 0, "likelihood": 0.20 },
+        { "x": 0, "y": 1, "likelihood": 0.80 }
+      ]
+    }
+  ],
+  "modules": { "total": 24, "alive": 18, "projected_alive_in_60s": 14 }
+}
+```
+
+| **절차적 의의** | L3a 완료. L3b(재난 엔진 내부 설계)로 이동. |
+
+---
+
+## D14: 재난 오버레이 엔진 내부 설계 — L3b (04/13)
+
+| 항목 | 내용 |
+|------|------|
+| **결정** | 4-layer hybrid (A+B+D+E) 확정. Layer A는 평시 duty-cycle 샘플 재사용, Layer B만 트리거 시 콜드스타트. |
+| **레이어 역할** | A: 재난 직전 최근 duty-cycle 샘플 (최대 5분 전) → 마지막 재실자 위치 / B: baseline-free 현재 추정 (motion 우선, 호흡 stretch) / D: A+B 종합 보수적 이진 판정 (clear/not_clear) / E: 트리거 이후 방 간 이동 로그 |
+| **B 엔진 콜드스타트** | 트리거 ~ 첫 유효 Layer B 출력: **250ms 이내** 목표 (wake 500ms 중 B 초기화는 250ms) |
+| **모션 우선, 호흡 stretch** | 화재 환경 호흡 SNR 낮음. Layer B는 먼저 일반 모션 시그니처 감지(상대 SNR 높음). 방 내 정적 상태 >10초 유지되는 경우에만 호흡 유무 추정 시도 |
+| **Graceful Degradation** | 모듈 생존률에 따라 출력 품질 자동 조정. alive ≥ 70% = 블록 heatmap + 3구간 / 40~70% = 방 단위 clear/not-clear만 / <40% = Layer A snapshot + 경고 플래그 |
+| **Dying Gasp 패킷 (stretch)** | 모듈이 자체 열·전압 임박 감지 시 마지막 state 압축·버스트 전송. MVP에는 구조만, 구현은 Task 4 이후 |
+| **출력 confidence 규칙** | Layer A confidence = 평시 baseline 신뢰도 그대로 / Layer B confidence = 재난 환경 계수 × 원신뢰도 (계수 0.3~0.7) / Layer D = A·B 중 낮은 쪽 confidence 채택 (보수적) |
+
+| **절차적 의의** | L3b 완료. L3c(정확도 KPI 숫자)로 이동. |
+
+---
+
+## D15: 정확도·성능 KPI 숫자 — L3c (04/13)
+
+| 항목 | 내용 |
+|------|------|
+| **결정** | MVP 약속·도전 목표를 숫자로 박음. 시연(1방 8모듈) 맥락 기준. |
+| **근거** | CRLB 이론 + CSI 문헌 SOTA(Wi-Pose·MM-Fi) + 재난 환경 열화 보정 + SSAFY 개발 기간 현실성 종합 |
+
+### MVP 약속 KPI (배포·시연 보장 수준)
+
+| 지표 | 목표 | 측정 조건 |
+|---|---|---|
+| 방별 `0명 / 1명+` 이진 F1 | **≥ 0.85** | 평시, 학습 완료 후 |
+| 방 단위 `clear / not-clear` F1 (재난) | **≥ 0.80** | Layer D 출력 기준 |
+| 재난 트리거 → 첫 출력 지연 | **≤ 500ms** | Wake + Layer B 콜드스타트 포함 |
+| 모듈 생존률 (재난 후 180초) | **≥ 70%** | 기본 enclosure + 배터리 백업 기준 |
+| 평시 baseline 학습 시간 | **≤ 72시간** | 초기 설치 후 |
+| Heartbeat 유실률 | **< 0.1%/day** | 정상 운영 환경 |
+
+### 도전 목표 KPI (stretch, 시연에서 가능하면)
+
+| 지표 | 목표 |
+|---|---|
+| 방별 `0/1-2/3+` 3구간 F1 | ≥ 0.70 |
+| 방 내부 4~6 블록 heatmap IoU | ≥ 0.50 |
+| 호흡 있음 가능성 추정 precision | ≥ 0.60 (정적 10초+ 조건) |
+| 재난 후 300초 모듈 생존률 | ≥ 40% |
+
+### 비목표 (측정하지 않음)
+
+- 정확한 인원 수 확정 (예: "정확히 2명")
+- 미터 단위 개인 좌표
+- BPM 연속 측정
+- 사람 신원 식별
+
+| **절차적 의의** | L3 전체 완료 (L3a+L3b+L3c). L4(운영 원칙)로 이동. |
