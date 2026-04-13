@@ -1,5 +1,8 @@
 ﻿# planning Strategy Reset
 
+> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [STRATEGY_RESET_v2.md](STRATEGY_RESET_v2.md) (04/13 피벗 반영)**.
+> 이 v1은 historical 기록용으로만 보존한다. Secure Space Twin 방향은 폐기됨.
+
 > **작성 목적**: 기존 `planning` 문서군은 이전 가정 위에서 빠르게 정리된 서비스 기획안이다.  
 > **활용 오픈소스**: `RuView`  
 > **현재 의미**: 아래 내용은 `RuView` 오픈소스를 활용해 만들 서비스 프로젝트를 다시 정렬하기 위한 상위 기준이다.

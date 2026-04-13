@@ -1,5 +1,8 @@
 ﻿# PRD (Product Requirements Document)
 
+> ⚠️ **이 문서는 superseded. 현재 공식 PRD는 [PRD_v2.md](PRD_v2.md) (04/13 피벗 반영)**.
+> 이 v1은 historical 기록용으로만 보존한다. 주거용 재난 대응 플랫폼으로 방향 전환.
+
 > **문서 레이어**: `planning` 안에서 관리되는 서비스 프로젝트 PRD  
 > **활용 오픈소스**: `RuView`  
 > **기획버전**: 2.0 재작성 (04/09)  
