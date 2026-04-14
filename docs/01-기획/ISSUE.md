@@ -2,7 +2,7 @@
   [문서 교체 이력 — 2026-04-13]
   - 이전 본문은 EUC-KR↔UTF-8 인코딩 손상(mojibake)으로 대부분 판독 불가 상태였고,
     v1 PRD.md(supersede)와 v1 '사용자-스토리.md' 등 삭제·이동된 문서를 참조하고 있었음.
-  - STRATEGY_RESET_v2(D10~D20) 방향에 맞춰 v2-drafts(docs/see-through-v2-drafts/planning/ISSUE.md)를
+  - STRATEGY_RESET(D10~D20) 방향에 맞춰 v2-drafts(docs/archive/see-through-v2-drafts/planning/ISSUE.md)를
     기반으로 전면 재작성했고, 참조 문서 링크도 v2 공식 기준 6종으로 일괄 교체함.
   - 이슈 ID 네임스페이스도 `ISS-001~006` → `ISS-V2-001~006` 으로 변경 (v1 이슈와 구분).
   - 다음 팀 회의에서 본 교체 내용을 공유·승인받을 것. (CLAUDE.md 팀 공유 문서 정책)
@@ -94,7 +94,7 @@
 
 #### 배경
 
-PRD_v2는 F5(heatmap)를 기능 표에 포함하지만 동시에 `도전 목표`로 표현한다.
+PRD는 F5(heatmap)를 기능 표에 포함하지만 동시에 `도전 목표`로 표현한다.
 MVP 필수 범위인지 demo stretch인지 경계가 모호하다.
 
 #### 선택지
@@ -114,7 +114,7 @@ MVP 필수 범위인지 demo stretch인지 경계가 모호하다.
 
 - 완료 기준 문구 수정안 확정
 - 기능 명세서와 테스트 계획서 동기화
-- PRD_v2 F5 섹션 보강
+- PRD F5 섹션 보강
 
 #### 관련 문서
 

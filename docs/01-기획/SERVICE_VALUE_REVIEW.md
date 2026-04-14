@@ -1,7 +1,7 @@
 <!--
   [문서 교체 이력 — 2026-04-13]
   - 이전 본문은 EUC-KR↔UTF-8 인코딩 손상(mojibake)으로 대부분 판독 불가 상태였음.
-  - STRATEGY_RESET_v2(D10~D20) 방향에 맞춰 v2-drafts(docs/see-through-v2-drafts/planning/SERVICE_VALUE_REVIEW.md)를
+  - STRATEGY_RESET(D10~D20) 방향에 맞춰 v2-drafts(docs/archive/see-through-v2-drafts/planning/SERVICE_VALUE_REVIEW.md)를
     기반으로 전면 재작성. 서비스 가치 정의를 `주거용 재난 대응 플랫폼`으로 통일하고,
     홈캠 공백을 메우는 보조 시스템 포지셔닝으로 정렬함.
   - 다음 팀 회의에서 본 교체 내용을 공유·승인받을 것. (CLAUDE.md 팀 공유 문서 정책)
