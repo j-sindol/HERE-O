@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>see-through · 대시보드 목업 (Phase A 시안)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    darkMode: 'class',
+    theme: {
+      extend: {
+        colors: {
+          clear: '#10b981',
+          notclear: '#ef4444',
+          unknown: '#64748b',
+          panel: '#0b1220',
+          card: '#111827',
+          border: '#1f2937',
+          accent: '#f97316',
+        },
+      },
+    },
+  };
+</script>
+<style>
+  body { font-family: 'Pretendard', system-ui, -apple-system, sans-serif; }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace; }
+  .fade { transition: opacity 400ms ease, transform 400ms ease; }
+  .room-tile { transition: all 300ms ease; }
+  .room-tile:hover { transform: scale(1.02); }
+  .pulse-dot {
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+  .bar-live {
+    animation: barLive 1.2s infinite;
+  }
+  @keyframes barLive {
+    0% { opacity: 0.3; }
+    50% { opacity: 1; }
+    100% { opacity: 0.3; }
+  }
+  .flash-enter {
+    animation: flashEnter 500ms ease;
+  }
+  @keyframes flashEnter {
+    0% { background: rgba(239, 68, 68, 0.3); }
+    100% { background: transparent; }
+  }
+  .block-heatmap div { transition: background 300ms; }
+</style>
+</head>
+<body class="dark bg-panel text-slate-100 min-h-screen">
+<div class="max-w-6xl mx-auto p-4 md:p-8">
+
+  <!-- 상단 네비게이션 (목업 전용) -->
+  <div class="flex items-center justify-between mb-6 pb-4 border-b border-border">
+    <div>
+      <h1 class="text-xl font-semibold">see-through · 대시보드 목업</h1>
+      <p class="text-xs text-slate-400 mt-1">Phase A 시안 · v2 PRD 기준 · mock 데이터 기반</p>
+    </div>
+    <div class="flex gap-2 text-xs">
+      <button id="navNormal" class="px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">① 평시</button>
+      <button id="navDisaster" class="px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">② 재난</button>
+      <button id="navDrill" class="px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">③ 방 상세</button>
+    </div>
+  </div>
+
+  <!-- ======================================= -->
+  <!-- SCREEN 1: 평시 대시보드 (NORMAL) -->
+  <!-- ======================================= -->
+  <section id="screenNormal" class="fade">
+    <!-- 헤더 -->
+    <div class="flex items-center justify-between mb-6">
+      <div class="flex items-center gap-3">
+        <div class="w-2.5 h-2.5 rounded-full bg-clear pulse-dot"></div>
+        <h2 class="text-lg font-semibold">시스템 상태 OK</h2>
+        <span class="text-xs text-slate-400 mono">세션 sess_abc · 마지막 heartbeat 24초 전</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <span class="px-2 py-1 bg-card border border-border rounded mono">duty: <span class="text-emerald-400">SLEEPING</span></span>
+        <span class="px-2 py-1 bg-card border border-border rounded mono">mode: normal</span>
+      </div>
+    </div>
+
+    <!-- 주민 앱 뷰 (P1 평시 백그라운드 원칙) -->
+    <div class="grid md:grid-cols-3 gap-4 mb-6">
+      <div class="bg-card border border-border rounded-lg p-4 md:col-span-2">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm font-medium">주민 앱 뷰</span>
+          <span class="text-[10px] text-slate-500 mono">P1 평시 백그라운드</span>
+        </div>
+        <p class="text-sm text-slate-300 mb-4">
+          평시에는 재난 정보를 표시하지 않습니다. 시스템이 조용히 동작 중입니다.
+        </p>
+        <div class="grid grid-cols-2 gap-3 text-center">
+          <div class="bg-slate-800/50 rounded p-3">
+            <div class="text-[10px] text-slate-400 mb-1">baseline</div>
+            <div class="text-sm font-semibold text-emerald-400">learned</div>
+            <div class="text-[10px] text-slate-500 mt-1">82% 진행 (초기만 표시)</div>
+          </div>
+          <div class="bg-slate-800/50 rounded p-3">
+            <div class="text-[10px] text-slate-400 mb-1">마지막 self-check</div>
+            <div class="text-sm font-semibold">24초 전</div>
+            <div class="text-[10px] text-slate-500 mt-1">60초 heartbeat</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-card border border-border rounded-lg p-4">
+        <div class="text-sm font-medium mb-3">모듈 생존</div>
+        <div class="text-3xl font-semibold">
+          <span class="text-emerald-400">24</span>
+          <span class="text-slate-500 text-lg">/ 24</span>
+        </div>
+        <div class="text-xs text-slate-400 mt-1">weakest RSSI -68 dBm</div>
+        <div class="grid grid-cols-8 gap-1 mt-3">
+          <!-- 24 모듈 점 시각화 -->
+          <template id="moduleDots"></template>
+        </div>
+      </div>
+    </div>
+
+    <!-- 방별 상태 (관리자 뷰) -->
+    <div class="bg-card border border-border rounded-lg p-4 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-sm font-medium">방별 현재 상태</span>
+        <span class="text-[10px] text-slate-500 mono">관리자 뷰 · Admin 토큰 필요</span>
+      </div>
+      <div class="grid md:grid-cols-3 gap-3">
+        <div class="border border-border rounded p-3 room-tile">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-sm font-medium">방 A (거실)</span>
+            <span class="w-2 h-2 rounded-full bg-clear"></span>
+          </div>
+          <div class="text-xs text-slate-400 mono">clear · confidence 0.87</div>
+          <div class="text-[10px] text-slate-500 mt-1 mono">residual 0.12 · fp_dist 0.08</div>
+        </div>
+        <div class="border border-border rounded p-3 room-tile">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-sm font-medium">방 B (안방)</span>
+            <span class="w-2 h-2 rounded-full bg-clear"></span>
+          </div>
+          <div class="text-xs text-slate-400 mono">clear · confidence 0.91</div>
+          <div class="text-[10px] text-slate-500 mt-1 mono">residual 0.05 · fp_dist 0.03</div>
+        </div>
+        <div class="border border-border rounded p-3 room-tile">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-sm font-medium">방 C (부엌)</span>
+            <span class="w-2 h-2 rounded-full bg-clear"></span>
+          </div>
+          <div class="text-xs text-slate-400 mono">clear · confidence 0.85</div>
+          <div class="text-[10px] text-slate-500 mt-1 mono">residual 0.14 · fp_dist 0.09</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 트리거 버튼 (시연용) -->
+    <div class="bg-slate-900/50 border border-border rounded-lg p-6 text-center">
+      <p class="text-xs text-slate-400 mb-3">시연 · 화재경보기 트리거 시뮬레이션 (F8)</p>
+      <button id="triggerBtn" class="bg-notclear hover:bg-red-600 text-white px-6 py-3 rounded-lg font-semibold shadow-lg transition">
+        🚨 화재 발생 — 재난 모드 전환
+      </button>
+      <p class="text-[10px] text-slate-500 mt-3 mono">
+        버튼 클릭 → 500ms 이내 wake + 재난 200ms 스트림 시작 (D13)
+      </p>
+    </div>
+  </section>
+
+  <!-- ======================================= -->
+  <!-- SCREEN 2: 재난 대시보드 (DISASTER) -->
+  <!-- ======================================= -->
+  <section id="screenDisaster" class="fade hidden">
+    <!-- 재난 헤더 -->
+    <div class="bg-red-950/40 border border-red-900 rounded-lg p-4 mb-6 flex-enter">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-3 h-3 rounded-full bg-notclear pulse-dot"></div>
+          <div>
+            <div class="text-base font-semibold text-red-200">🚨 재난 모드 · 화재 대응</div>
+            <div class="text-xs text-red-300/70 mono">소방관 대시보드 · Firefighter 토큰 · 트리거: fire_alarm</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 text-xs">
+          <div class="text-center">
+            <div class="text-[10px] text-slate-400">경과 시간</div>
+            <div id="elapsedTime" class="text-lg font-mono font-semibold text-red-300">00:00</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[10px] text-slate-400">토큰 남음</div>
+            <div class="text-sm font-mono">1h 59m</div>
+          </div>
+          <div class="text-center">
+            <div class="text-[10px] text-slate-400">모듈</div>
+            <div class="text-sm font-mono">
+              <span id="moduleAlive" class="text-emerald-400">24</span>
+              <span class="text-slate-500">/24</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="mt-3 flex items-center gap-2 text-[11px] text-slate-400 mono">
+        <span class="bar-live text-red-400">●</span>
+        200ms 스트림 수신 중 · WebSocket /ws/v2/disaster
+      </div>
+    </div>
+
+    <!-- Floor plan + Side panel -->
+    <div class="grid md:grid-cols-3 gap-4 mb-6">
+      <!-- 좌: Floor plan (방 3개) -->
+      <div class="md:col-span-2 bg-card border border-border rounded-lg p-4">
+        <div class="flex items-center justify-between mb-3">
+          <span class="text-sm font-medium">방별 판정 (Layer D)</span>
+          <div class="flex items-center gap-3 text-[10px]">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-clear"></span>clear</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-notclear"></span>not_clear</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-unknown"></span>unknown</span>
+          </div>
+        </div>
+
+        <!-- 평면도 스타일 레이아웃 -->
+        <div class="grid grid-cols-2 gap-3 h-72">
+          <!-- 방 A (크게 좌측) -->
+          <div class="row-span-2 border-2 border-red-500 bg-red-950/30 rounded-lg p-4 flex flex-col justify-between cursor-pointer room-tile" onclick="goDrill('A')">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-semibold">방 A (거실)</span>
+                <span class="text-2xl">⚠</span>
+              </div>
+              <div class="text-xs text-red-300 mt-1 mono">NOT_CLEAR</div>
+            </div>
+            <div class="text-[11px] text-slate-300 space-y-1">
+              <div>• 5분 전: 2명 확인 (Layer A)</div>
+              <div>• 현재: 움직임 감지 (likelihood 0.78)</div>
+              <div>• 이동 로그: A → 복도</div>
+              <div class="text-red-300 font-semibold mt-2">→ 진입 우선 검토</div>
+            </div>
+          </div>
+          <!-- 방 B (우상) -->
+          <div class="border-2 border-emerald-500 bg-emerald-950/30 rounded-lg p-4 cursor-pointer room-tile" onclick="goDrill('B')">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-semibold text-sm">방 B (안방)</span>
+              <span class="text-xl">✓</span>
+            </div>
+            <div class="text-xs text-emerald-300 mono">CLEAR</div>
+            <div class="text-[11px] text-slate-400 mt-2">
+              <div>5분 전: 0명</div>
+              <div>현재: 정지</div>
+            </div>
+          </div>
+          <!-- 방 C (우하) -->
+          <div class="border-2 border-slate-600 bg-slate-800/50 rounded-lg p-4 cursor-pointer room-tile" onclick="goDrill('C')">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-semibold text-sm">방 C (부엌)</span>
+              <span class="text-xl">?</span>
+            </div>
+            <div class="text-xs text-slate-400 mono">UNKNOWN</div>
+            <div class="text-[11px] text-slate-500 mt-2">
+              <div>모듈 5/8 생존</div>
+              <div>데이터 부족</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="text-[10px] text-slate-500 mt-3 text-center">
+          방 클릭 → 3D heatmap + Layer A/B/E 상세 보기
+        </div>
+      </div>
+
+      <!-- 우: Event timeline + Explanation -->
+      <div class="bg-card border border-border rounded-lg p-4">
+        <div class="text-sm font-medium mb-3">이벤트 타임라인</div>
+        <ol class="relative border-l border-border space-y-4 text-xs pl-4">
+          <li>
+            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-notclear"></span>
+            <div class="text-red-300 mono">T+00:00</div>
+            <div class="text-slate-300">화재경보기 트리거 수신</div>
+          </li>
+          <li>
+            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-accent"></span>
+            <div class="text-orange-300 mono">T+00:00.5</div>
+            <div class="text-slate-300">전 모듈 wake · 재난 스트림 시작</div>
+          </li>
+          <li>
+            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-accent"></span>
+            <div class="text-orange-300 mono">T+00:01</div>
+            <div class="text-slate-300">Layer D 판정: A not_clear, B clear, C unknown</div>
+          </li>
+          <li>
+            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-yellow-500"></span>
+            <div class="text-yellow-300 mono">T+00:05</div>
+            <div class="text-slate-300">Layer E: A방 → 복도 이동 감지</div>
+          </li>
+          <li>
+            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-slate-600"></span>
+            <div class="text-slate-400 mono">T+00:12</div>
+            <div class="text-slate-400">모듈 3개 연결 끊김 (방 C)</div>
+          </li>
+        </ol>
+
+        <div class="mt-5 pt-4 border-t border-border">
+          <div class="text-[11px] text-slate-400 mb-2">소방관 진입 우선순위</div>
+          <ol class="text-sm space-y-1">
+            <li>1. <span class="text-red-400 font-semibold">방 A</span> <span class="text-xs text-slate-400">(재실자 가능성)</span></li>
+            <li>2. <span class="text-slate-400">방 C</span> <span class="text-xs text-slate-500">(데이터 부족, 육안 확인)</span></li>
+            <li>3. <span class="text-emerald-400">방 B</span> <span class="text-xs text-slate-400">(후순위)</span></li>
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <!-- 하단: 종료 버튼 -->
+    <div class="flex items-center justify-between bg-slate-900/50 border border-border rounded-lg p-4">
+      <div class="text-xs text-slate-400">
+        Firefighter 토큰 · 2시간 유효 · 모든 접근 P6 감사 로그 기록 중
+      </div>
+      <button id="endDisasterBtn" class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded text-sm">
+        재난 종료 → 평시 복귀
+      </button>
+    </div>
+  </section>
+
+  <!-- ======================================= -->
+  <!-- SCREEN 3: 방 drill-down -->
+  <!-- ======================================= -->
+  <section id="screenDrill" class="fade hidden">
+    <div class="flex items-center justify-between mb-6">
+      <div class="flex items-center gap-3">
+        <button id="backBtn" class="text-xs px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">← 뒤로</button>
+        <h2 class="text-lg font-semibold">방 <span id="drillRoomId">A</span> (거실) · 상세 분석</h2>
+      </div>
+      <div class="text-xs mono text-slate-400">
+        <span id="drillVerdict" class="px-2 py-1 rounded bg-red-950 text-red-300 border border-red-900">NOT_CLEAR</span>
+      </div>
+    </div>
+
+    <!-- 3-Layer 패널 + Heatmap -->
+    <div class="grid md:grid-cols-3 gap-4 mb-6">
+      <!-- Layer A snapshot -->
+      <div class="bg-card border border-border rounded-lg p-4 border-dashed border-2">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-xs px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-900">Layer A</span>
+          <span class="text-[10px] text-slate-500 mono">재난 5분 전 snapshot</span>
+        </div>
+        <div class="text-xs text-slate-400 mt-3">상태</div>
+        <div class="text-base font-semibold">OCCUPIED · 2명 추정</div>
+        <div class="text-xs text-slate-400 mt-3">신뢰도</div>
+        <div class="text-lg font-mono text-blue-300">0.84</div>
+        <div class="text-[10px] text-slate-500 mono mt-3">duty-cycle 5분 버퍼 재사용</div>
+      </div>
+
+      <!-- Layer B current -->
+      <div class="bg-card border border-border rounded-lg p-4">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-xs px-2 py-0.5 rounded bg-orange-950 text-orange-300 border border-orange-900">Layer B</span>
+          <span class="text-[10px] text-slate-500 mono">현재 · motion 우선</span>
+        </div>
+        <div class="space-y-2 mt-3 text-xs">
+          <div class="flex justify-between">
+            <span class="text-slate-400">motion_detected</span>
+            <span class="text-emerald-400 mono">true</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">static_signature</span>
+            <span class="text-slate-500 mono">false</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">likelihood</span>
+            <span class="text-orange-300 mono">0.78</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">confidence</span>
+            <span class="text-slate-300 mono">0.55 <span class="text-[10px] text-slate-500">(재난계수 0.7)</span></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Layer E movement log -->
+      <div class="bg-card border border-border rounded-lg p-4">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-xs px-2 py-0.5 rounded bg-yellow-950 text-yellow-300 border border-yellow-900">Layer E</span>
+          <span class="text-[10px] text-slate-500 mono">재난 후 이동 로그</span>
+        </div>
+        <div class="space-y-2 mt-3 text-xs">
+          <div class="flex items-center gap-2">
+            <span class="text-yellow-400">→</span>
+            <span>방 A → 복도</span>
+            <span class="ml-auto text-[10px] text-slate-500 mono">T+5s</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-slate-500">·</span>
+            <span class="text-slate-500 italic">이후 추가 이동 없음</span>
+          </div>
+        </div>
+        <div class="text-[10px] text-slate-500 mt-4">
+          마지막 확인 위치: 복도 근처
+        </div>
+      </div>
+    </div>
+
+    <!-- Block heatmap (SVG 4x4) -->
+    <div class="bg-card border border-border rounded-lg p-4">
+      <div class="flex items-center justify-between mb-3">
+        <span class="text-sm font-medium">방 내부 Likelihood Heatmap (도전 목표 F5)</span>
+        <span class="text-[10px] text-slate-500 mono">4×4 블록 · IoU ≥ 0.50 목표</span>
+      </div>
+      <div class="flex items-start gap-6">
+        <div class="block-heatmap grid grid-cols-4 gap-1 w-64 h-64 flex-shrink-0" id="heatmapGrid">
+          <!-- 16 blocks generated by JS -->
+        </div>
+        <div class="flex-1 text-xs space-y-2">
+          <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded" style="background: rgba(239,68,68,0.9)"></span>
+            <span class="text-slate-300">likelihood 0.8+ — 강한 반응</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded" style="background: rgba(249,115,22,0.7)"></span>
+            <span class="text-slate-300">0.5~0.8 — 중간</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded" style="background: rgba(100,116,139,0.5)"></span>
+            <span class="text-slate-300">0.2~0.5 — 약한 반응</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="w-4 h-4 rounded" style="background: rgba(30,41,59,0.5)"></span>
+            <span class="text-slate-300">0.0~0.2 — 정적</span>
+          </div>
+          <div class="mt-4 pt-3 border-t border-border">
+            <div class="text-[11px] text-slate-400">Graceful Degradation (D14)</div>
+            <div class="text-[11px] text-slate-500 mt-1">
+              alive ≥ 70% → heatmap 표시<br/>
+              40~70% → clear/not-clear만<br/>
+              &lt; 40% → Layer A snapshot
+            </div>
+          </div>
+          <div class="mt-2 pt-2">
+            <div class="text-[11px] text-slate-400">→ 실 구현은 R3F 3D 블록 InstancedMesh</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <div class="mt-10 pt-6 border-t border-border text-[11px] text-slate-500 text-center">
+    이 화면은 Phase A 시안입니다. 실 구현은 Vite + React 19 + TypeScript + Tailwind + shadcn/ui + R3F 기반.
+    데이터 포맷은 <span class="mono">docs/02-설계/API-명세서.md §4</span>를 따릅니다.
+  </div>
+</div>
+
+<script>
+  // ========== 모듈 24개 점 생성 ==========
+  const moduleDotsHost = document.querySelector('#moduleDots').parentElement;
+  for (let i = 0; i < 24; i++) {
+    const dot = document.createElement('span');
+    dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+    moduleDotsHost.appendChild(dot);
+  }
+
+  // ========== Heatmap 4×4 블록 생성 ==========
+  const heatmap = document.getElementById('heatmapGrid');
+  // 방 A의 예상 likelihood 분포 (우상단 영역 높음 = 복도 근처)
+  const mockHeat = [
+    0.2, 0.3, 0.6, 0.85,
+    0.15, 0.25, 0.75, 0.9,
+    0.1, 0.15, 0.35, 0.5,
+    0.05, 0.1, 0.2, 0.25,
+  ];
+  mockHeat.forEach(v => {
+    const cell = document.createElement('div');
+    cell.className = 'rounded flex items-center justify-center text-[10px] font-mono';
+    const r = Math.round(239 * v + 30 * (1 - v));
+    const g = Math.round(68 * v + 41 * (1 - v));
+    const b = Math.round(68 * v + 59 * (1 - v));
+    cell.style.background = `rgba(${r},${g},${b},${0.3 + v * 0.6})`;
+    cell.style.color = v > 0.5 ? '#fff' : '#94a3b8';
+    cell.textContent = v.toFixed(2);
+    heatmap.appendChild(cell);
+  });
+
+  // ========== Screen 전환 로직 ==========
+  const screens = {
+    normal: document.getElementById('screenNormal'),
+    disaster: document.getElementById('screenDisaster'),
+    drill: document.getElementById('screenDrill'),
+  };
+  function show(which) {
+    Object.entries(screens).forEach(([k, el]) => {
+      el.classList.toggle('hidden', k !== which);
+    });
+  }
+
+  // 트리거 버튼
+  document.getElementById('triggerBtn').addEventListener('click', () => {
+    show('disaster');
+    startElapsed();
+    // 모듈 dead 시뮬레이션 (10초 후 일부 loss)
+    setTimeout(() => simulateDegradation(), 10000);
+  });
+  // 종료
+  document.getElementById('endDisasterBtn').addEventListener('click', () => {
+    show('normal');
+    stopElapsed();
+    resetModules();
+  });
+  // drill-down
+  function goDrill(roomId) {
+    document.getElementById('drillRoomId').textContent = roomId;
+    const verdictEl = document.getElementById('drillVerdict');
+    if (roomId === 'A') {
+      verdictEl.textContent = 'NOT_CLEAR';
+      verdictEl.className = 'px-2 py-1 rounded bg-red-950 text-red-300 border border-red-900';
+    } else if (roomId === 'B') {
+      verdictEl.textContent = 'CLEAR';
+      verdictEl.className = 'px-2 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-900';
+    } else {
+      verdictEl.textContent = 'UNKNOWN';
+      verdictEl.className = 'px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700';
+    }
+    show('drill');
+  }
+  document.getElementById('backBtn').addEventListener('click', () => show('disaster'));
+
+  // Navigation buttons
+  document.getElementById('navNormal').addEventListener('click', () => { stopElapsed(); resetModules(); show('normal'); });
+  document.getElementById('navDisaster').addEventListener('click', () => { startElapsed(); show('disaster'); });
+  document.getElementById('navDrill').addEventListener('click', () => goDrill('A'));
+
+  // ========== 경과 시간 타이머 ==========
+  let elapsedInterval = null;
+  let startedAt = null;
+  function startElapsed() {
+    if (elapsedInterval) return;
+    startedAt = Date.now();
+    elapsedInterval = setInterval(() => {
+      const secs = Math.floor((Date.now() - startedAt) / 1000);
+      const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+      const ss = String(secs % 60).padStart(2, '0');
+      document.getElementById('elapsedTime').textContent = `${mm}:${ss}`;
+    }, 500);
+  }
+  function stopElapsed() {
+    clearInterval(elapsedInterval);
+    elapsedInterval = null;
+    document.getElementById('elapsedTime').textContent = '00:00';
+  }
+
+  // ========== 모듈 생존 시뮬레이션 ==========
+  function simulateDegradation() {
+    document.getElementById('moduleAlive').textContent = '21';
+    document.getElementById('moduleAlive').classList.remove('text-emerald-400');
+    document.getElementById('moduleAlive').classList.add('text-yellow-400');
+  }
+  function resetModules() {
+    document.getElementById('moduleAlive').textContent = '24';
+    document.getElementById('moduleAlive').classList.remove('text-yellow-400');
+    document.getElementById('moduleAlive').classList.add('text-emerald-400');
+  }
+</script>
+</body>
+</html>
