@@ -3,563 +3,1022 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>see-through · 대시보드 목업 (Phase A 시안)</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<script>
-  tailwind.config = {
-    darkMode: 'class',
-    theme: {
-      extend: {
-        colors: {
-          clear: '#10b981',
-          notclear: '#ef4444',
-          unknown: '#64748b',
-          panel: '#0b1220',
-          card: '#111827',
-          border: '#1f2937',
-          accent: '#f97316',
-        },
-      },
-    },
-  };
-</script>
+<title>see-through · 소방관 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 <style>
-  body { font-family: 'Pretendard', system-ui, -apple-system, sans-serif; }
-  .mono { font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Code', monospace; }
-  .fade { transition: opacity 400ms ease, transform 400ms ease; }
-  .room-tile { transition: all 300ms ease; }
-  .room-tile:hover { transform: scale(1.02); }
-  .pulse-dot {
-    animation: pulse 2s infinite;
-  }
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.4; }
-  }
-  .bar-live {
-    animation: barLive 1.2s infinite;
-  }
-  @keyframes barLive {
-    0% { opacity: 0.3; }
-    50% { opacity: 1; }
-    100% { opacity: 0.3; }
-  }
-  .flash-enter {
-    animation: flashEnter 500ms ease;
-  }
-  @keyframes flashEnter {
-    0% { background: rgba(239, 68, 68, 0.3); }
-    100% { background: transparent; }
-  }
-  .block-heatmap div { transition: background 300ms; }
+:root {
+  --bg-deep:#040a14;--bg-panel:#0a1628;--bg-glass:rgba(8,18,36,0.75);--bg-glass-lite:rgba(8,18,36,0.45);
+  --border-glass:rgba(0,180,220,0.12);--grid-line:rgba(0,180,220,0.045);--wall-color:#00b4dc;
+  --text-primary:#e2e8f0;--text-secondary:#94a3b8;--text-dim:#475569;
+  --cyan:#00d4ff;--cyan-dim:rgba(0,212,255,0.15);
+  --clear:#10b981;--clear-bg:rgba(16,185,129,0.12);
+  --danger:#ef4444;--danger-bg:rgba(239,68,68,0.12);--danger-glow:rgba(239,68,68,0.35);
+  --warning:#f97316;--warning-bg:rgba(249,115,22,0.10);
+  --unknown:#64748b;--unknown-bg:rgba(100,116,139,0.12);
+  --font-sans:'Inter',-apple-system,system-ui,sans-serif;
+  --font-mono:'JetBrains Mono','Cascadia Code',monospace;
+  --radius:10px;--radius-sm:6px;--transition:280ms cubic-bezier(0.4,0,0.2,1);
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);background:var(--bg-deep);color:var(--text-primary);min-height:100vh;overflow-x:hidden;
+  background-image:linear-gradient(var(--grid-line) 1px,transparent 1px),linear-gradient(90deg,var(--grid-line) 1px,transparent 1px),linear-gradient(rgba(0,180,220,0.02) 1px,transparent 1px),linear-gradient(90deg,rgba(0,180,220,0.02) 1px,transparent 1px);
+  background-size:80px 80px,80px 80px,16px 16px,16px 16px;}
+.mono{font-family:var(--font-mono)}
+.glass{background:var(--bg-glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--border-glass);border-radius:var(--radius)}
+.glass-lite{background:var(--bg-glass-lite);backdrop-filter:blur(8px);border:1px solid var(--border-glass);border-radius:var(--radius-sm)}
+.app{max-width:1320px;margin:0 auto;padding:16px 24px}
+.header{display:flex;align-items:center;justify-content:space-between;padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid var(--border-glass)}
+.header-brand{display:flex;align-items:center;gap:10px}
+.header-logo{width:30px;height:30px;border-radius:7px;background:linear-gradient(135deg,var(--cyan),#0ea5e9);display:grid;place-items:center;font-size:12px;font-weight:700;color:#fff}
+.header h1{font-size:15px;font-weight:600;letter-spacing:-0.02em}
+.header h1 span{color:var(--text-dim);font-weight:400;font-size:11px;margin-left:6px}
+.nav-pills{display:flex;gap:4px}
+.nav-pill{padding:5px 13px;border-radius:6px;font-size:11px;font-weight:500;color:var(--text-secondary);background:transparent;border:1px solid transparent;cursor:pointer;transition:var(--transition)}
+.nav-pill:hover{background:var(--cyan-dim);color:var(--cyan)}
+.nav-pill.active{background:var(--cyan-dim);color:var(--cyan);border-color:rgba(0,212,255,0.2)}
+.screen{display:none;animation:fadeUp 350ms ease forwards}.screen.active{display:block}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.status-bar{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--clear);box-shadow:0 0 8px var(--clear);animation:pulse 2.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 8px var(--clear)}50%{opacity:.5;box-shadow:0 0 16px var(--clear)}}
+.normal-grid{display:grid;grid-template-columns:1fr 300px;gap:14px;margin-bottom:16px}
+.disaster-grid{display:grid;grid-template-columns:1fr 290px;gap:14px}
+.drill-grid{display:grid;grid-template-columns:1fr 290px;gap:14px}
+@media(max-width:900px){.normal-grid,.disaster-grid,.drill-grid{grid-template-columns:1fr}}
+.info-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.info-card{padding:12px;text-align:center}
+.info-card .label{font-size:9px;color:var(--text-dim);text-transform:uppercase;letter-spacing:.05em;margin-bottom:3px}
+.info-card .value{font-size:16px;font-weight:600;font-family:var(--font-mono)}
+.info-card .sub{font-size:9px;color:var(--text-dim);margin-top:2px}
+.module-panel{padding:14px}.module-panel h3{font-size:12px;font-weight:600;margin-bottom:6px}
+.module-count{font-size:28px;font-weight:700;font-family:var(--font-mono)}
+.module-count .alive{color:var(--clear)}.module-count .total{color:var(--text-dim);font-size:16px}
+.module-dots{display:grid;grid-template-columns:repeat(8,1fr);gap:5px;margin-top:10px}
+.module-dot{width:9px;height:9px;border-radius:50%;background:var(--clear);box-shadow:0 0 4px rgba(16,185,129,0.4);transition:var(--transition)}
+.module-dot.dead{background:var(--text-dim);box-shadow:none;opacity:0.4}
+.module-dot.dying{background:var(--warning);box-shadow:0 0 4px rgba(249,115,22,0.4);animation:pulse 1s ease-in-out infinite}
+.trigger-area{padding:24px;text-align:center;margin-top:8px;border:1px dashed rgba(239,68,68,0.2);border-radius:var(--radius);background:rgba(239,68,68,0.03)}
+.trigger-btn{display:inline-flex;align-items:center;gap:8px;padding:12px 28px;border:none;border-radius:var(--radius);background:linear-gradient(135deg,#dc2626,#b91c1c);color:#fff;font-size:14px;font-weight:600;font-family:var(--font-sans);cursor:pointer;transition:var(--transition);box-shadow:0 4px 20px rgba(239,68,68,0.25)}
+.trigger-btn:hover{transform:translateY(-1px);box-shadow:0 6px 28px rgba(239,68,68,0.35)}
+.floorplan-container{position:relative;width:100%;aspect-ratio:16/10;border-radius:var(--radius);overflow:hidden}
+.floorplan-svg{width:100%;height:100%}
+.room-fill{cursor:pointer;transition:fill 400ms ease}.room-fill:hover{filter:brightness(1.3)}
+.room-wall{fill:none;stroke:rgba(0,180,220,0.5);stroke-width:2.5;stroke-linejoin:round}
+.room-wall-thick{fill:none;stroke:rgba(0,180,220,0.7);stroke-width:4;stroke-linejoin:round}
+.door-arc{fill:none;stroke:rgba(0,180,220,0.35);stroke-width:1.5;stroke-dasharray:4 2}
+.door-line{fill:none;stroke:rgba(0,180,220,0.5);stroke-width:2}
+.window-line{fill:none;stroke:rgba(0,180,220,0.3);stroke-width:2;stroke-dasharray:8 4}
+.furniture{fill:rgba(0,180,220,0.06);stroke:rgba(0,180,220,0.15);stroke-width:1}
+.room-label{font-family:var(--font-sans);font-size:14px;font-weight:600;fill:var(--text-primary)}
+.room-sublabel{font-family:var(--font-mono);font-size:10px;fill:var(--text-secondary)}
+.room-status-text{font-family:var(--font-mono);font-size:11px;font-weight:600}
+.module-marker{fill:var(--cyan);opacity:0.6}
+.dim-line{stroke:rgba(0,180,220,0.18);stroke-width:0.7}
+.dim-text{font-family:var(--font-mono);font-size:9px;fill:rgba(0,180,220,0.35)}
+.room-dim{font-family:var(--font-mono);font-size:8px;fill:rgba(0,180,220,0.28)}
+@keyframes alertBlink{0%,100%{opacity:.15}50%{opacity:.35}}
+.room-alert-overlay{animation:alertBlink 1.5s ease-in-out infinite}
+@keyframes scanline{0%{transform:translateY(-100%)}100%{transform:translateY(100%)}}
+.scanline-overlay{position:absolute;inset:0;pointer-events:none;overflow:hidden;border-radius:var(--radius)}
+.scanline-overlay::before{content:'';position:absolute;top:0;left:0;right:0;height:200%;background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(239,68,68,0.015) 2px,rgba(239,68,68,0.015) 4px);animation:scanline 8s linear infinite}
+.disaster-header{padding:14px 18px;margin-bottom:14px;border-left:3px solid var(--danger);position:relative;overflow:hidden}
+.disaster-header::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,var(--danger-bg),transparent);pointer-events:none}
+.disaster-title{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:#fca5a5;position:relative}
+.disaster-sub{font-size:10px;color:var(--text-dim);font-family:var(--font-mono);margin-top:3px;position:relative}
+.disaster-stats{display:flex;gap:20px;position:relative;margin-top:6px}
+.disaster-stat .label{font-size:9px;color:var(--text-dim);text-transform:uppercase}
+.disaster-stat .value{font-size:18px;font-weight:700;font-family:var(--font-mono)}
+.disaster-stat .value.time{color:#fca5a5}
+.stream-dot{width:6px;height:6px;border-radius:50%;background:var(--danger);animation:pulse 1s ease-in-out infinite}
+/* Connection chain */
+.conn-chain{display:flex;align-items:center;gap:6px;margin-top:6px;position:relative;font-size:9px;font-family:var(--font-mono);color:var(--text-dim)}
+.conn-node{padding:2px 7px;border-radius:3px;border:1px solid var(--border-glass);background:rgba(0,212,255,0.05)}
+.conn-node.active{color:var(--cyan);border-color:rgba(0,212,255,0.25)}
+.conn-link{color:var(--cyan);opacity:0.4}
+.disaster-modules{padding:12px 14px;margin-top:10px;position:relative}
+.disaster-modules h4{font-size:11px;font-weight:600;margin-bottom:6px}
+.module-status-row{display:flex;align-items:center;gap:14px;margin-bottom:4px;font-size:12px;font-family:var(--font-mono)}
+.module-bar{flex:1;height:6px;border-radius:3px;background:rgba(255,255,255,0.05);overflow:hidden}
+.module-bar-fill{height:100%;border-radius:3px;transition:width 1s ease}
+.timeline{padding:14px}.timeline h3{font-size:12px;font-weight:600;margin-bottom:12px}
+.timeline-list{list-style:none;max-height:320px;overflow-y:auto}.timeline-item{display:flex;gap:10px;padding-bottom:12px;position:relative}
+.timeline-item:not(:last-child)::after{content:'';position:absolute;left:4px;top:12px;bottom:0;width:1px;background:var(--border-glass)}
+.timeline-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:2px}
+.timeline-time{font-size:10px;font-weight:600;font-family:var(--font-mono);margin-bottom:1px}
+.timeline-desc{font-size:11px;color:var(--text-secondary)}
+.priority-section{margin-top:12px;padding-top:12px;border-top:1px solid var(--border-glass)}
+.priority-title{font-size:10px;color:var(--text-dim);margin-bottom:8px}
+.priority-item{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:12px}
+.priority-rank{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;font-family:var(--font-mono)}
+.priority-note{font-size:9px;color:var(--text-dim);margin-left:auto}
+.disaster-footer{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;margin-top:12px;font-size:10px;color:var(--text-dim);flex-wrap:wrap;gap:8px}
+.end-btn{padding:7px 18px;border:1px solid var(--border-glass);border-radius:var(--radius-sm);background:var(--bg-glass);color:var(--text-secondary);font-size:11px;font-weight:500;font-family:var(--font-sans);cursor:pointer;transition:var(--transition)}
+.end-btn:hover{background:var(--bg-panel);color:var(--text-primary)}
+.end-methods{display:flex;gap:6px;font-size:9px;color:var(--text-dim);font-family:var(--font-mono)}
+.end-methods span{padding:2px 6px;border:1px solid var(--border-glass);border-radius:3px}
+.drill-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.drill-header-left{display:flex;align-items:center;gap:10px}
+.back-btn{padding:5px 12px;border:1px solid var(--border-glass);border-radius:var(--radius-sm);background:var(--bg-glass);color:var(--text-secondary);font-size:11px;font-family:var(--font-sans);cursor:pointer;transition:var(--transition)}
+.back-btn:hover{color:var(--cyan);border-color:rgba(0,212,255,0.2)}
+.drill-title{font-size:15px;font-weight:600}
+.verdict-badge{padding:3px 10px;border-radius:4px;font-size:10px;font-weight:600;font-family:var(--font-mono)}
+.verdict-notclear{background:var(--danger-bg);color:#fca5a5;border:1px solid rgba(239,68,68,0.25)}
+.verdict-clear{background:var(--clear-bg);color:#6ee7b7;border:1px solid rgba(16,185,129,0.25)}
+.verdict-unknown{background:var(--unknown-bg);color:var(--text-secondary);border:1px solid rgba(100,116,139,0.25)}
+.canvas-container{width:100%;aspect-ratio:16/10;border-radius:var(--radius);overflow:hidden;position:relative;border:1px solid var(--border-glass);background:var(--bg-deep)}
+.canvas-container canvas{width:100%!important;height:100%!important}
+.layer-stack{display:flex;flex-direction:column;gap:8px}
+.layer-card{padding:12px}
+.layer-badge{display:inline-block;padding:2px 7px;border-radius:3px;font-size:9px;font-weight:600;font-family:var(--font-mono);margin-right:5px}
+.layer-a-badge{background:rgba(59,130,246,0.15);color:#93c5fd;border:1px solid rgba(59,130,246,0.2)}
+.layer-b-badge{background:var(--warning-bg);color:#fdba74;border:1px solid rgba(249,115,22,0.2)}
+.layer-e-badge{background:rgba(234,179,8,0.12);color:#fde047;border:1px solid rgba(234,179,8,0.2)}
+.layer-timestamp{font-size:9px;color:var(--text-dim);font-family:var(--font-mono)}
+.layer-title{font-size:13px;font-weight:600;margin-top:6px}
+.layer-detail{display:flex;justify-content:space-between;padding:3px 0;font-size:11px}
+.layer-detail .key{color:var(--text-dim)}.layer-detail .val{font-family:var(--font-mono);font-weight:500}
+.move-log{display:flex;align-items:center;gap:5px;font-size:11px;padding:3px 0}
+.move-arrow{color:var(--warning)}.move-time{font-size:9px;color:var(--text-dim);font-family:var(--font-mono);margin-left:auto}
+.heatmap-legend{padding:12px}.heatmap-legend h4{font-size:10px;font-weight:600;margin-bottom:6px;color:var(--text-dim)}
+.legend-bar{height:6px;border-radius:3px;background:linear-gradient(90deg,#1e293b,#f97316,#ef4444);margin-bottom:3px}
+.legend-labels{display:flex;justify-content:space-between;font-size:8px;color:var(--text-dim);font-family:var(--font-mono)}
+.degrade-info{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-glass);font-size:9px;color:var(--text-dim);line-height:1.5}
+.app-footer{margin-top:24px;padding-top:12px;border-top:1px solid var(--border-glass);text-align:center;font-size:9px;color:var(--text-dim)}
+/* Entrance markers */
+.entrance-marker{fill:rgba(0,212,255,0.15);stroke:rgba(0,212,255,0.5);stroke-width:1.5}
+.entrance-label{font-family:var(--font-sans);font-size:11px;font-weight:600;fill:var(--cyan)}
+.entrance-arrow{fill:none;stroke:var(--cyan);stroke-width:1.5;opacity:0.5}
+@keyframes entrancePulse{0%,100%{opacity:0.4}50%{opacity:0.8}}
+.entrance-glow{animation:entrancePulse 2s ease-in-out infinite}
 </style>
 </head>
-<body class="dark bg-panel text-slate-100 min-h-screen">
-<div class="max-w-6xl mx-auto p-4 md:p-8">
-
-  <!-- 상단 네비게이션 (목업 전용) -->
-  <div class="flex items-center justify-between mb-6 pb-4 border-b border-border">
-    <div>
-      <h1 class="text-xl font-semibold">see-through · 대시보드 목업</h1>
-      <p class="text-xs text-slate-400 mt-1">Phase A 시안 · v2 PRD 기준 · mock 데이터 기반</p>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="header-brand">
+      <div class="header-logo">ST</div>
+      <h1>see-through<span>소방관 대시보드</span></h1>
     </div>
-    <div class="flex gap-2 text-xs">
-      <button id="navNormal" class="px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">① 평시</button>
-      <button id="navDisaster" class="px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">② 재난</button>
-      <button id="navDrill" class="px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">③ 방 상세</button>
+    <nav class="nav-pills">
+      <button class="nav-pill active" data-screen="normal">평시</button>
+      <button class="nav-pill" data-screen="disaster">재난</button>
+      <button class="nav-pill" data-screen="drill">방 상세</button>
+    </nav>
+  </header>
+
+  <!-- ===== SCREEN 1: 평시 ===== -->
+  <section id="screenNormal" class="screen active">
+    <div class="status-bar">
+      <div class="status-dot"></div>
+      <span style="font-size:14px;font-weight:600;">시스템 정상</span>
+      <span class="mono" style="font-size:10px;color:var(--text-dim);">sess_abc · heartbeat 24s ago</span>
+      <span style="margin-left:auto;padding:3px 9px;font-size:10px;" class="glass-lite mono">
+        duty: <span style="color:var(--clear)">SLEEPING</span> · <span style="color:var(--text-dim)">edge-only</span>
+      </span>
     </div>
-  </div>
-
-  <!-- ======================================= -->
-  <!-- SCREEN 1: 평시 대시보드 (NORMAL) -->
-  <!-- ======================================= -->
-  <section id="screenNormal" class="fade">
-    <!-- 헤더 -->
-    <div class="flex items-center justify-between mb-6">
-      <div class="flex items-center gap-3">
-        <div class="w-2.5 h-2.5 rounded-full bg-clear pulse-dot"></div>
-        <h2 class="text-lg font-semibold">시스템 상태 OK</h2>
-        <span class="text-xs text-slate-400 mono">세션 sess_abc · 마지막 heartbeat 24초 전</span>
-      </div>
-      <div class="flex items-center gap-2 text-xs">
-        <span class="px-2 py-1 bg-card border border-border rounded mono">duty: <span class="text-emerald-400">SLEEPING</span></span>
-        <span class="px-2 py-1 bg-card border border-border rounded mono">mode: normal</span>
-      </div>
-    </div>
-
-    <!-- 주민 앱 뷰 (P1 평시 백그라운드 원칙) -->
-    <div class="grid md:grid-cols-3 gap-4 mb-6">
-      <div class="bg-card border border-border rounded-lg p-4 md:col-span-2">
-        <div class="flex items-center justify-between mb-3">
-          <span class="text-sm font-medium">주민 앱 뷰</span>
-          <span class="text-[10px] text-slate-500 mono">P1 평시 백그라운드</span>
+    <div class="normal-grid">
+      <div class="glass" style="padding:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+          <span style="font-size:12px;font-weight:600;">평면도</span>
+          <span class="mono" style="font-size:9px;color:var(--text-dim);">3LDK · 24 modules · edge 게이트웨이</span>
         </div>
-        <p class="text-sm text-slate-300 mb-4">
-          평시에는 재난 정보를 표시하지 않습니다. 시스템이 조용히 동작 중입니다.
-        </p>
-        <div class="grid grid-cols-2 gap-3 text-center">
-          <div class="bg-slate-800/50 rounded p-3">
-            <div class="text-[10px] text-slate-400 mb-1">baseline</div>
-            <div class="text-sm font-semibold text-emerald-400">learned</div>
-            <div class="text-[10px] text-slate-500 mt-1">82% 진행 (초기만 표시)</div>
-          </div>
-          <div class="bg-slate-800/50 rounded p-3">
-            <div class="text-[10px] text-slate-400 mb-1">마지막 self-check</div>
-            <div class="text-sm font-semibold">24초 전</div>
-            <div class="text-[10px] text-slate-500 mt-1">60초 heartbeat</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-card border border-border rounded-lg p-4">
-        <div class="text-sm font-medium mb-3">모듈 생존</div>
-        <div class="text-3xl font-semibold">
-          <span class="text-emerald-400">24</span>
-          <span class="text-slate-500 text-lg">/ 24</span>
-        </div>
-        <div class="text-xs text-slate-400 mt-1">weakest RSSI -68 dBm</div>
-        <div class="grid grid-cols-8 gap-1 mt-3">
-          <!-- 24 모듈 점 시각화 -->
-          <template id="moduleDots"></template>
-        </div>
-      </div>
-    </div>
-
-    <!-- 방별 상태 (관리자 뷰) -->
-    <div class="bg-card border border-border rounded-lg p-4 mb-6">
-      <div class="flex items-center justify-between mb-4">
-        <span class="text-sm font-medium">방별 현재 상태</span>
-        <span class="text-[10px] text-slate-500 mono">관리자 뷰 · Admin 토큰 필요</span>
-      </div>
-      <div class="grid md:grid-cols-3 gap-3">
-        <div class="border border-border rounded p-3 room-tile">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-sm font-medium">방 A (거실)</span>
-            <span class="w-2 h-2 rounded-full bg-clear"></span>
-          </div>
-          <div class="text-xs text-slate-400 mono">clear · confidence 0.87</div>
-          <div class="text-[10px] text-slate-500 mt-1 mono">residual 0.12 · fp_dist 0.08</div>
-        </div>
-        <div class="border border-border rounded p-3 room-tile">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-sm font-medium">방 B (안방)</span>
-            <span class="w-2 h-2 rounded-full bg-clear"></span>
-          </div>
-          <div class="text-xs text-slate-400 mono">clear · confidence 0.91</div>
-          <div class="text-[10px] text-slate-500 mt-1 mono">residual 0.05 · fp_dist 0.03</div>
-        </div>
-        <div class="border border-border rounded p-3 room-tile">
-          <div class="flex items-center justify-between mb-2">
-            <span class="text-sm font-medium">방 C (부엌)</span>
-            <span class="w-2 h-2 rounded-full bg-clear"></span>
-          </div>
-          <div class="text-xs text-slate-400 mono">clear · confidence 0.85</div>
-          <div class="text-[10px] text-slate-500 mt-1 mono">residual 0.14 · fp_dist 0.09</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 트리거 버튼 (시연용) -->
-    <div class="bg-slate-900/50 border border-border rounded-lg p-6 text-center">
-      <p class="text-xs text-slate-400 mb-3">시연 · 화재경보기 트리거 시뮬레이션 (F8)</p>
-      <button id="triggerBtn" class="bg-notclear hover:bg-red-600 text-white px-6 py-3 rounded-lg font-semibold shadow-lg transition">
-        🚨 화재 발생 — 재난 모드 전환
-      </button>
-      <p class="text-[10px] text-slate-500 mt-3 mono">
-        버튼 클릭 → 500ms 이내 wake + 재난 200ms 스트림 시작 (D13)
-      </p>
-    </div>
-  </section>
-
-  <!-- ======================================= -->
-  <!-- SCREEN 2: 재난 대시보드 (DISASTER) -->
-  <!-- ======================================= -->
-  <section id="screenDisaster" class="fade hidden">
-    <!-- 재난 헤더 -->
-    <div class="bg-red-950/40 border border-red-900 rounded-lg p-4 mb-6 flex-enter">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-3 h-3 rounded-full bg-notclear pulse-dot"></div>
-          <div>
-            <div class="text-base font-semibold text-red-200">🚨 재난 모드 · 화재 대응</div>
-            <div class="text-xs text-red-300/70 mono">소방관 대시보드 · Firefighter 토큰 · 트리거: fire_alarm</div>
-          </div>
-        </div>
-        <div class="flex items-center gap-3 text-xs">
-          <div class="text-center">
-            <div class="text-[10px] text-slate-400">경과 시간</div>
-            <div id="elapsedTime" class="text-lg font-mono font-semibold text-red-300">00:00</div>
-          </div>
-          <div class="text-center">
-            <div class="text-[10px] text-slate-400">토큰 남음</div>
-            <div class="text-sm font-mono">1h 59m</div>
-          </div>
-          <div class="text-center">
-            <div class="text-[10px] text-slate-400">모듈</div>
-            <div class="text-sm font-mono">
-              <span id="moduleAlive" class="text-emerald-400">24</span>
-              <span class="text-slate-500">/24</span>
-            </div>
-          </div>
+        <div class="floorplan-container">
+          <svg class="floorplan-svg" viewBox="0 0 800 520" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <pattern id="bpGrid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(0,180,220,0.04)" stroke-width="0.5"/></pattern>
+              <pattern id="bpGridLg" width="80" height="80" patternUnits="userSpaceOnUse"><path d="M 80 0 L 0 0 0 80" fill="none" stroke="rgba(0,180,220,0.07)" stroke-width="0.5"/></pattern>
+            </defs>
+            <rect width="800" height="520" fill="var(--bg-deep)"/>
+            <rect width="800" height="520" fill="url(#bpGrid)"/>
+            <rect width="800" height="520" fill="url(#bpGridLg)"/>
+            <!-- Dimensions -->
+            <line x1="70" y1="42" x2="730" y2="42" class="dim-line"/><text x="400" y="38" text-anchor="middle" class="dim-text">12.0 m</text>
+            <line x1="42" y1="70" x2="42" y2="440" class="dim-line"/><text x="32" y="255" text-anchor="middle" class="dim-text" transform="rotate(-90,32,255)">7.0 m</text>
+            <!-- Room fills -->
+            <polygon class="room-fill" points="70,70 370,70 370,440 70,440" fill="rgba(16,185,129,0.06)"/>
+            <polygon class="room-fill" points="390,70 730,70 730,240 390,240" fill="rgba(16,185,129,0.06)"/>
+            <polygon class="room-fill" points="390,260 730,260 730,440 390,440" fill="rgba(16,185,129,0.06)"/>
+            <!-- Walls -->
+            <polyline class="room-wall-thick" points="70,70 730,70 730,440 70,440 70,70"/>
+            <line class="room-wall" x1="380" y1="70" x2="380" y2="440"/>
+            <line class="room-wall" x1="380" y1="250" x2="730" y2="250"/>
+            <!-- Doors with direction -->
+            <line x1="380" y1="148" x2="380" y2="202" stroke="var(--bg-deep)" stroke-width="5"/>
+            <line class="door-line" x1="380" y1="150" x2="420" y2="150"/><path d="M 420 150 A 40 40 0 0 1 380 190" class="door-arc"/>
+            <line x1="380" y1="318" x2="380" y2="372" stroke="var(--bg-deep)" stroke-width="5"/>
+            <line class="door-line" x1="380" y1="370" x2="420" y2="370"/><path d="M 420 370 A 40 40 0 0 0 380 330" class="door-arc"/>
+            <line x1="498" y1="250" x2="562" y2="250" stroke="var(--bg-deep)" stroke-width="5"/>
+            <line class="door-line" x1="500" y1="250" x2="500" y2="290"/><path d="M 500 290 A 40 40 0 0 0 540 250" class="door-arc"/>
+            <!-- ===== ENTRANCE (현관) ===== -->
+            <line x1="70" y1="350" x2="70" y2="410" stroke="var(--bg-deep)" stroke-width="5"/>
+            <line class="door-line" x1="70" y1="352" x2="30" y2="352" stroke-width="2.5"/>
+            <path d="M 30 352 A 40 40 0 0 0 70 392" class="door-arc" stroke-width="2"/>
+            <rect class="entrance-marker entrance-glow" x="20" y="345" width="50" height="70" rx="4"/>
+            <text x="45" y="390" text-anchor="middle" class="entrance-label">입구</text>
+            <text x="45" y="403" text-anchor="middle" class="room-dim" fill="rgba(0,212,255,0.4)">현관</text>
+            <!-- Entrance arrow from outside -->
+            <path d="M 10 380 L 30 380" class="entrance-arrow" marker-end="none"/>
+            <polygon points="30,377 38,380 30,383" fill="var(--cyan)" opacity="0.5"/>
+            <!-- Windows -->
+            <line class="window-line" x1="70" y1="160" x2="70" y2="260"/>
+            <line class="window-line" x1="150" y1="70" x2="280" y2="70"/>
+            <line class="window-line" x1="500" y1="70" x2="640" y2="70"/>
+            <line class="window-line" x1="730" y1="300" x2="730" y2="400"/>
+            <!-- Furniture -->
+            <rect class="furniture" x="100" y="280" width="120" height="40" rx="4"/>
+            <rect class="furniture" x="140" y="200" width="60" height="45" rx="2"/>
+            <rect class="furniture" x="100" y="100" width="80" height="8" rx="1"/>
+            <rect class="furniture" x="480" y="100" width="100" height="120" rx="4"/>
+            <rect class="furniture" x="700" y="90" width="20" height="80" rx="2"/>
+            <rect class="furniture" x="650" y="280" width="60" height="25" rx="2"/>
+            <rect class="furniture" x="450" y="330" width="70" height="50" rx="2"/>
+            <rect class="furniture" x="700" y="410" width="20" height="25" rx="2"/>
+            <!-- Module markers -->
+            <circle class="module-marker" cx="110" cy="110" r="3"/><circle class="module-marker" cx="310" cy="110" r="3"/>
+            <circle class="module-marker" cx="110" cy="250" r="3"/><circle class="module-marker" cx="310" cy="250" r="3"/>
+            <circle class="module-marker" cx="110" cy="390" r="3"/><circle class="module-marker" cx="310" cy="390" r="3"/>
+            <circle class="module-marker" cx="210" cy="170" r="3"/><circle class="module-marker" cx="210" cy="340" r="3"/>
+            <circle class="module-marker" cx="420" cy="100" r="3"/><circle class="module-marker" cx="700" cy="100" r="3"/>
+            <circle class="module-marker" cx="420" cy="210" r="3"/><circle class="module-marker" cx="700" cy="210" r="3"/>
+            <circle class="module-marker" cx="560" cy="100" r="3"/><circle class="module-marker" cx="560" cy="210" r="3"/>
+            <circle class="module-marker" cx="480" cy="155" r="3"/><circle class="module-marker" cx="640" cy="155" r="3"/>
+            <circle class="module-marker" cx="420" cy="290" r="3"/><circle class="module-marker" cx="700" cy="290" r="3"/>
+            <circle class="module-marker" cx="420" cy="410" r="3"/><circle class="module-marker" cx="700" cy="410" r="3"/>
+            <circle class="module-marker" cx="560" cy="290" r="3"/><circle class="module-marker" cx="560" cy="410" r="3"/>
+            <circle class="module-marker" cx="480" cy="350" r="3"/><circle class="module-marker" cx="640" cy="350" r="3"/>
+            <!-- Labels -->
+            <text x="220" y="250" text-anchor="middle" class="room-label">거실 (A)</text>
+            <text x="220" y="268" text-anchor="middle" class="room-sublabel">clear · 0.87</text>
+            <text x="180" y="420" text-anchor="middle" class="room-dim">39.2 m² · 5.6×7.0m</text>
+            <circle cx="185" cy="243" r="4" fill="var(--clear)" opacity="0.7"/>
+            <text x="560" y="160" text-anchor="middle" class="room-label">안방 (B)</text>
+            <text x="560" y="178" text-anchor="middle" class="room-sublabel">clear · 0.91</text>
+            <text x="640" y="225" text-anchor="middle" class="room-dim">20.5 m²</text>
+            <circle cx="525" cy="153" r="4" fill="var(--clear)" opacity="0.7"/>
+            <text x="560" y="355" text-anchor="middle" class="room-label">부엌 (C)</text>
+            <text x="560" y="373" text-anchor="middle" class="room-sublabel">clear · 0.85</text>
+            <text x="640" y="425" text-anchor="middle" class="room-dim">21.8 m²</text>
+            <circle cx="525" cy="348" r="4" fill="var(--clear)" opacity="0.7"/>
+            <!-- GW indicator -->
+            <rect x="350" y="455" width="100" height="22" rx="4" fill="rgba(0,212,255,0.08)" stroke="rgba(0,212,255,0.2)" stroke-width="1"/>
+            <text x="400" y="470" text-anchor="middle" style="font-size:8px;fill:var(--cyan);font-family:var(--font-mono);">🔹 게이트웨이</text>
+            <!-- Compass -->
+            <g transform="translate(760,490)"><text x="0" y="-2" text-anchor="middle" style="font-size:9px;fill:rgba(0,180,220,0.3);font-weight:600;">N</text><line x1="0" y1="2" x2="0" y2="14" stroke="rgba(0,180,220,0.2)" stroke-width="1"/><polygon points="0,2 -3,8 3,8" fill="rgba(0,180,220,0.2)"/></g>
+          </svg>
         </div>
       </div>
-      <div class="mt-3 flex items-center gap-2 text-[11px] text-slate-400 mono">
-        <span class="bar-live text-red-400">●</span>
-        200ms 스트림 수신 중 · WebSocket /ws/v2/disaster
-      </div>
-    </div>
-
-    <!-- Floor plan + Side panel -->
-    <div class="grid md:grid-cols-3 gap-4 mb-6">
-      <!-- 좌: Floor plan (방 3개) -->
-      <div class="md:col-span-2 bg-card border border-border rounded-lg p-4">
-        <div class="flex items-center justify-between mb-3">
-          <span class="text-sm font-medium">방별 판정 (Layer D)</span>
-          <div class="flex items-center gap-3 text-[10px]">
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-clear"></span>clear</span>
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-notclear"></span>not_clear</span>
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-unknown"></span>unknown</span>
-          </div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="glass module-panel">
+          <h3>모듈 생존</h3>
+          <div class="module-count"><span class="alive">24</span><span class="total"> / 24</span></div>
+          <div style="font-size:10px;color:var(--text-dim);margin-top:3px;font-family:var(--font-mono);">weakest RSSI -68 dBm</div>
+          <div class="module-dots" id="normalModuleDots"></div>
         </div>
-
-        <!-- 평면도 스타일 레이아웃 -->
-        <div class="grid grid-cols-2 gap-3 h-72">
-          <!-- 방 A (크게 좌측) -->
-          <div class="row-span-2 border-2 border-red-500 bg-red-950/30 rounded-lg p-4 flex flex-col justify-between cursor-pointer room-tile" onclick="goDrill('A')">
-            <div>
-              <div class="flex items-center justify-between">
-                <span class="font-semibold">방 A (거실)</span>
-                <span class="text-2xl">⚠</span>
-              </div>
-              <div class="text-xs text-red-300 mt-1 mono">NOT_CLEAR</div>
-            </div>
-            <div class="text-[11px] text-slate-300 space-y-1">
-              <div>• 5분 전: 2명 확인 (Layer A)</div>
-              <div>• 현재: 움직임 감지 (likelihood 0.78)</div>
-              <div>• 이동 로그: A → 복도</div>
-              <div class="text-red-300 font-semibold mt-2">→ 진입 우선 검토</div>
-            </div>
-          </div>
-          <!-- 방 B (우상) -->
-          <div class="border-2 border-emerald-500 bg-emerald-950/30 rounded-lg p-4 cursor-pointer room-tile" onclick="goDrill('B')">
-            <div class="flex items-center justify-between mb-2">
-              <span class="font-semibold text-sm">방 B (안방)</span>
-              <span class="text-xl">✓</span>
-            </div>
-            <div class="text-xs text-emerald-300 mono">CLEAR</div>
-            <div class="text-[11px] text-slate-400 mt-2">
-              <div>5분 전: 0명</div>
-              <div>현재: 정지</div>
-            </div>
-          </div>
-          <!-- 방 C (우하) -->
-          <div class="border-2 border-slate-600 bg-slate-800/50 rounded-lg p-4 cursor-pointer room-tile" onclick="goDrill('C')">
-            <div class="flex items-center justify-between mb-2">
-              <span class="font-semibold text-sm">방 C (부엌)</span>
-              <span class="text-xl">?</span>
-            </div>
-            <div class="text-xs text-slate-400 mono">UNKNOWN</div>
-            <div class="text-[11px] text-slate-500 mt-2">
-              <div>모듈 5/8 생존</div>
-              <div>데이터 부족</div>
-            </div>
-          </div>
+        <div class="info-row">
+          <div class="glass-lite info-card"><div class="label">Baseline</div><div class="value" style="color:var(--clear);">learned</div><div class="sub">82% 완료</div></div>
+          <div class="glass-lite info-card"><div class="label">Self-check</div><div class="value">24s</div><div class="sub">60s heartbeat</div></div>
         </div>
-
-        <div class="text-[10px] text-slate-500 mt-3 text-center">
-          방 클릭 → 3D heatmap + Layer A/B/E 상세 보기
-        </div>
-      </div>
-
-      <!-- 우: Event timeline + Explanation -->
-      <div class="bg-card border border-border rounded-lg p-4">
-        <div class="text-sm font-medium mb-3">이벤트 타임라인</div>
-        <ol class="relative border-l border-border space-y-4 text-xs pl-4">
-          <li>
-            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-notclear"></span>
-            <div class="text-red-300 mono">T+00:00</div>
-            <div class="text-slate-300">화재경보기 트리거 수신</div>
-          </li>
-          <li>
-            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-accent"></span>
-            <div class="text-orange-300 mono">T+00:00.5</div>
-            <div class="text-slate-300">전 모듈 wake · 재난 스트림 시작</div>
-          </li>
-          <li>
-            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-accent"></span>
-            <div class="text-orange-300 mono">T+00:01</div>
-            <div class="text-slate-300">Layer D 판정: A not_clear, B clear, C unknown</div>
-          </li>
-          <li>
-            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-yellow-500"></span>
-            <div class="text-yellow-300 mono">T+00:05</div>
-            <div class="text-slate-300">Layer E: A방 → 복도 이동 감지</div>
-          </li>
-          <li>
-            <span class="absolute -left-1.5 w-3 h-3 rounded-full bg-slate-600"></span>
-            <div class="text-slate-400 mono">T+00:12</div>
-            <div class="text-slate-400">모듈 3개 연결 끊김 (방 C)</div>
-          </li>
-        </ol>
-
-        <div class="mt-5 pt-4 border-t border-border">
-          <div class="text-[11px] text-slate-400 mb-2">소방관 진입 우선순위</div>
-          <ol class="text-sm space-y-1">
-            <li>1. <span class="text-red-400 font-semibold">방 A</span> <span class="text-xs text-slate-400">(재실자 가능성)</span></li>
-            <li>2. <span class="text-slate-400">방 C</span> <span class="text-xs text-slate-500">(데이터 부족, 육안 확인)</span></li>
-            <li>3. <span class="text-emerald-400">방 B</span> <span class="text-xs text-slate-400">(후순위)</span></li>
-          </ol>
+        <div class="glass-lite" style="padding:12px;">
+          <div style="font-size:10px;color:var(--text-dim);margin-bottom:4px;">주민 앱 뷰 · edge-only 모드</div>
+          <div style="font-size:12px;color:var(--text-secondary);">
+            평시에는 외부 송신 없음.<br/>시스템이 edge에서 조용히 동작 중.
+          </div>
         </div>
       </div>
     </div>
-
-    <!-- 하단: 종료 버튼 -->
-    <div class="flex items-center justify-between bg-slate-900/50 border border-border rounded-lg p-4">
-      <div class="text-xs text-slate-400">
-        Firefighter 토큰 · 2시간 유효 · 모든 접근 P6 감사 로그 기록 중
-      </div>
-      <button id="endDisasterBtn" class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded text-sm">
-        재난 종료 → 평시 복귀
-      </button>
+    <div class="trigger-area">
+      <div style="font-size:10px;color:var(--text-dim);margin-bottom:10px;">시연 · 화재경보기 트리거 시뮬레이션</div>
+      <button class="trigger-btn" id="triggerBtn">🔥 화재 발생 — 재난 모드 전환</button>
+      <div style="font-size:9px;color:var(--text-dim);font-family:var(--font-mono);margin-top:8px;">트리거 → GW wake → 중앙 서버 세션 생성 → 소방관 태블릿 알림 (≤500ms)</div>
     </div>
   </section>
 
-  <!-- ======================================= -->
-  <!-- SCREEN 3: 방 drill-down -->
-  <!-- ======================================= -->
-  <section id="screenDrill" class="fade hidden">
-    <div class="flex items-center justify-between mb-6">
-      <div class="flex items-center gap-3">
-        <button id="backBtn" class="text-xs px-3 py-1.5 rounded border border-border bg-card hover:bg-slate-800">← 뒤로</button>
-        <h2 class="text-lg font-semibold">방 <span id="drillRoomId">A</span> (거실) · 상세 분석</h2>
+  <!-- ===== SCREEN 2: 재난 ===== -->
+  <section id="screenDisaster" class="screen">
+    <div class="glass disaster-header">
+      <div class="disaster-title"><div class="stream-dot"></div>재난 모드 · 화재 대응</div>
+      <div class="disaster-sub">소방관 태블릿 · 중앙 서버 경유 접속 · 트리거: fire_alarm</div>
+      <!-- Connection chain -->
+      <div class="conn-chain">
+        <span class="conn-node active">📱 태블릿</span>
+        <span class="conn-link">←WSS→</span>
+        <span class="conn-node active">🏢 중앙 서버</span>
+        <span class="conn-link">←tunnel→</span>
+        <span class="conn-node active">🏠 게이트웨이</span>
+        <span style="margin-left:6px;color:var(--clear);">● 연결 정상</span>
       </div>
-      <div class="text-xs mono text-slate-400">
-        <span id="drillVerdict" class="px-2 py-1 rounded bg-red-950 text-red-300 border border-red-900">NOT_CLEAR</span>
-      </div>
-    </div>
-
-    <!-- 3-Layer 패널 + Heatmap -->
-    <div class="grid md:grid-cols-3 gap-4 mb-6">
-      <!-- Layer A snapshot -->
-      <div class="bg-card border border-border rounded-lg p-4 border-dashed border-2">
-        <div class="flex items-center gap-2 mb-2">
-          <span class="text-xs px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-900">Layer A</span>
-          <span class="text-[10px] text-slate-500 mono">재난 5분 전 snapshot</span>
-        </div>
-        <div class="text-xs text-slate-400 mt-3">상태</div>
-        <div class="text-base font-semibold">OCCUPIED · 2명 추정</div>
-        <div class="text-xs text-slate-400 mt-3">신뢰도</div>
-        <div class="text-lg font-mono text-blue-300">0.84</div>
-        <div class="text-[10px] text-slate-500 mono mt-3">duty-cycle 5분 버퍼 재사용</div>
-      </div>
-
-      <!-- Layer B current -->
-      <div class="bg-card border border-border rounded-lg p-4">
-        <div class="flex items-center gap-2 mb-2">
-          <span class="text-xs px-2 py-0.5 rounded bg-orange-950 text-orange-300 border border-orange-900">Layer B</span>
-          <span class="text-[10px] text-slate-500 mono">현재 · motion 우선</span>
-        </div>
-        <div class="space-y-2 mt-3 text-xs">
-          <div class="flex justify-between">
-            <span class="text-slate-400">motion_detected</span>
-            <span class="text-emerald-400 mono">true</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">static_signature</span>
-            <span class="text-slate-500 mono">false</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">likelihood</span>
-            <span class="text-orange-300 mono">0.78</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-slate-400">confidence</span>
-            <span class="text-slate-300 mono">0.55 <span class="text-[10px] text-slate-500">(재난계수 0.7)</span></span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Layer E movement log -->
-      <div class="bg-card border border-border rounded-lg p-4">
-        <div class="flex items-center gap-2 mb-2">
-          <span class="text-xs px-2 py-0.5 rounded bg-yellow-950 text-yellow-300 border border-yellow-900">Layer E</span>
-          <span class="text-[10px] text-slate-500 mono">재난 후 이동 로그</span>
-        </div>
-        <div class="space-y-2 mt-3 text-xs">
-          <div class="flex items-center gap-2">
-            <span class="text-yellow-400">→</span>
-            <span>방 A → 복도</span>
-            <span class="ml-auto text-[10px] text-slate-500 mono">T+5s</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="text-slate-500">·</span>
-            <span class="text-slate-500 italic">이후 추가 이동 없음</span>
-          </div>
-        </div>
-        <div class="text-[10px] text-slate-500 mt-4">
-          마지막 확인 위치: 복도 근처
-        </div>
+      <div class="disaster-stats">
+        <div class="disaster-stat"><div class="label">경과 시간</div><div class="value time" id="elapsedTime">00:00</div></div>
+        <div class="disaster-stat"><div class="label">토큰 남음</div><div class="value" style="font-size:13px;">1h 59m</div></div>
+        <div class="disaster-stat"><div class="label">모듈</div><div class="value" style="font-size:13px;"><span id="moduleAliveText" style="color:var(--clear)">24</span><span style="color:var(--text-dim)">/24</span></div></div>
       </div>
     </div>
-
-    <!-- Block heatmap (SVG 4x4) -->
-    <div class="bg-card border border-border rounded-lg p-4">
-      <div class="flex items-center justify-between mb-3">
-        <span class="text-sm font-medium">방 내부 Likelihood Heatmap (도전 목표 F5)</span>
-        <span class="text-[10px] text-slate-500 mono">4×4 블록 · IoU ≥ 0.50 목표</span>
-      </div>
-      <div class="flex items-start gap-6">
-        <div class="block-heatmap grid grid-cols-4 gap-1 w-64 h-64 flex-shrink-0" id="heatmapGrid">
-          <!-- 16 blocks generated by JS -->
-        </div>
-        <div class="flex-1 text-xs space-y-2">
-          <div class="flex items-center gap-2">
-            <span class="w-4 h-4 rounded" style="background: rgba(239,68,68,0.9)"></span>
-            <span class="text-slate-300">likelihood 0.8+ — 강한 반응</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-4 h-4 rounded" style="background: rgba(249,115,22,0.7)"></span>
-            <span class="text-slate-300">0.5~0.8 — 중간</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-4 h-4 rounded" style="background: rgba(100,116,139,0.5)"></span>
-            <span class="text-slate-300">0.2~0.5 — 약한 반응</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="w-4 h-4 rounded" style="background: rgba(30,41,59,0.5)"></span>
-            <span class="text-slate-300">0.0~0.2 — 정적</span>
-          </div>
-          <div class="mt-4 pt-3 border-t border-border">
-            <div class="text-[11px] text-slate-400">Graceful Degradation (D14)</div>
-            <div class="text-[11px] text-slate-500 mt-1">
-              alive ≥ 70% → heatmap 표시<br/>
-              40~70% → clear/not-clear만<br/>
-              &lt; 40% → Layer A snapshot
+    <div class="disaster-grid">
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="glass" style="padding:14px;position:relative;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <span style="font-size:12px;font-weight:600;">방별 판정 (Layer D)</span>
+            <div style="display:flex;gap:10px;font-size:9px;">
+              <span style="display:flex;align-items:center;gap:3px;"><span style="width:7px;height:7px;border-radius:50%;background:var(--clear);display:inline-block;"></span>clear</span>
+              <span style="display:flex;align-items:center;gap:3px;"><span style="width:7px;height:7px;border-radius:50%;background:var(--danger);display:inline-block;"></span>not_clear</span>
+              <span style="display:flex;align-items:center;gap:3px;"><span style="width:7px;height:7px;border-radius:50%;background:var(--unknown);display:inline-block;"></span>unknown</span>
             </div>
           </div>
-          <div class="mt-2 pt-2">
-            <div class="text-[11px] text-slate-400">→ 실 구현은 R3F 3D 블록 InstancedMesh</div>
+          <div class="floorplan-container">
+            <svg class="floorplan-svg" viewBox="0 0 800 520" xmlns="http://www.w3.org/2000/svg">
+              <rect width="800" height="520" fill="var(--bg-deep)"/><rect width="800" height="520" fill="url(#bpGrid)"/><rect width="800" height="520" fill="url(#bpGridLg)"/>
+              <line x1="70" y1="42" x2="730" y2="42" class="dim-line"/><text x="400" y="38" text-anchor="middle" class="dim-text">12.0 m</text>
+              <!-- Room fills -->
+              <polygon class="room-fill room-alert-overlay" id="svgRoomFillA" points="70,70 370,70 370,440 70,440" fill="rgba(239,68,68,0.18)" onclick="goDrill('A')" style="cursor:pointer;"/>
+              <polygon class="room-fill" id="svgRoomFillB" points="390,70 730,70 730,240 390,240" fill="rgba(16,185,129,0.08)" onclick="goDrill('B')" style="cursor:pointer;"/>
+              <polygon class="room-fill" id="svgRoomFillC" points="390,260 730,260 730,440 390,440" fill="rgba(100,116,139,0.10)" onclick="goDrill('C')" style="cursor:pointer;"/>
+              <!-- Walls -->
+              <polyline class="room-wall-thick" points="70,70 730,70 730,440 70,440 70,70"/>
+              <line class="room-wall" x1="380" y1="70" x2="380" y2="440"/>
+              <line class="room-wall" x1="380" y1="250" x2="730" y2="250"/>
+              <!-- Doors -->
+              <line x1="380" y1="148" x2="380" y2="202" stroke="var(--bg-deep)" stroke-width="5"/>
+              <line class="door-line" x1="380" y1="150" x2="420" y2="150"/><path d="M 420 150 A 40 40 0 0 1 380 190" class="door-arc"/>
+              <line x1="380" y1="318" x2="380" y2="372" stroke="var(--bg-deep)" stroke-width="5"/>
+              <line class="door-line" x1="380" y1="370" x2="420" y2="370"/><path d="M 420 370 A 40 40 0 0 0 380 330" class="door-arc"/>
+              <line x1="498" y1="250" x2="562" y2="250" stroke="var(--bg-deep)" stroke-width="5"/>
+              <line class="door-line" x1="500" y1="250" x2="500" y2="290"/><path d="M 500 290 A 40 40 0 0 0 540 250" class="door-arc"/>
+              <!-- ENTRANCE -->
+              <line x1="70" y1="350" x2="70" y2="410" stroke="var(--bg-deep)" stroke-width="5"/>
+              <line class="door-line" x1="70" y1="352" x2="30" y2="352" stroke-width="2.5"/>
+              <path d="M 30 352 A 40 40 0 0 0 70 392" class="door-arc" stroke-width="2"/>
+              <rect class="entrance-marker entrance-glow" x="15" y="340" width="55" height="80" rx="4"/>
+              <text x="42" y="395" text-anchor="middle" class="entrance-label">입구</text>
+              <text x="42" y="408" text-anchor="middle" class="room-dim" fill="rgba(0,212,255,0.4)">현관</text>
+              <!-- Entry route arrow from entrance -->
+              <path d="M 42 340 L 42 320 L 220 320" stroke="#fca5a5" stroke-width="1.5" stroke-dasharray="6 3" fill="none" opacity="0.4"/>
+              <polygon points="220,317 228,320 220,323" fill="#fca5a5" opacity="0.4"/>
+              <text x="130" y="314" text-anchor="middle" style="font-size:8px;fill:#fca5a5;font-family:var(--font-mono);opacity:0.5">진입 경로</text>
+              <!-- Windows -->
+              <line class="window-line" x1="70" y1="160" x2="70" y2="260"/>
+              <line class="window-line" x1="150" y1="70" x2="280" y2="70"/>
+              <line class="window-line" x1="500" y1="70" x2="640" y2="70"/>
+              <line class="window-line" x1="730" y1="300" x2="730" y2="400"/>
+              <!-- Furniture -->
+              <rect class="furniture" x="100" y="280" width="120" height="40" rx="4"/>
+              <rect class="furniture" x="140" y="200" width="60" height="45" rx="2"/>
+              <rect class="furniture" x="100" y="100" width="80" height="8" rx="1"/>
+              <rect class="furniture" x="480" y="100" width="100" height="120" rx="4"/>
+              <rect class="furniture" x="700" y="90" width="20" height="80" rx="2"/>
+              <rect class="furniture" x="650" y="280" width="60" height="25" rx="2"/>
+              <rect class="furniture" x="450" y="330" width="70" height="50" rx="2"/>
+              <rect class="furniture" x="700" y="410" width="20" height="25" rx="2"/>
+              <!-- Modules -->
+              <circle class="module-marker" cx="110" cy="110" r="3"/><circle class="module-marker" cx="310" cy="110" r="3"/>
+              <circle class="module-marker" cx="110" cy="250" r="3"/><circle class="module-marker" cx="310" cy="250" r="3"/>
+              <circle class="module-marker" cx="110" cy="390" r="3"/><circle class="module-marker" cx="310" cy="390" r="3"/>
+              <circle class="module-marker" cx="210" cy="170" r="3"/><circle class="module-marker" cx="210" cy="340" r="3"/>
+              <circle class="module-marker" cx="420" cy="100" r="3"/><circle class="module-marker" cx="700" cy="100" r="3"/>
+              <circle class="module-marker" cx="420" cy="210" r="3"/><circle class="module-marker" cx="700" cy="210" r="3"/>
+              <circle class="module-marker" cx="560" cy="100" r="3"/><circle class="module-marker" cx="560" cy="210" r="3"/>
+              <circle class="module-marker" cx="480" cy="155" r="3"/><circle class="module-marker" cx="640" cy="155" r="3"/>
+              <circle class="module-marker" cx="420" cy="290" r="3"/>
+              <circle cx="700" cy="290" r="3" fill="var(--text-dim)" opacity="0.3"/>
+              <circle class="module-marker" cx="420" cy="410" r="3"/>
+              <circle cx="700" cy="410" r="3" fill="var(--text-dim)" opacity="0.3"/>
+              <circle class="module-marker" cx="560" cy="290" r="3"/>
+              <circle cx="560" cy="410" r="3" fill="var(--text-dim)" opacity="0.3"/>
+              <circle class="module-marker" cx="480" cy="350" r="3"/><circle class="module-marker" cx="640" cy="350" r="3"/>
+              <!-- Labels -->
+              <text x="220" y="210" text-anchor="middle" class="room-label" fill="#fca5a5">거실 (A)</text>
+              <text x="220" y="228" text-anchor="middle" class="room-status-text" fill="#fca5a5">⚠ NOT_CLEAR</text>
+              <text x="220" y="245" text-anchor="middle" class="room-dim" fill="rgba(0,180,220,0.25)">39.2 m² · 5.6×7.0m</text>
+              <text x="140" y="280" text-anchor="start" style="font-size:9px;fill:var(--text-secondary);" id="dRoomAInfo1">• 5분 전: 2명 확인</text>
+              <text x="140" y="294" text-anchor="start" style="font-size:9px;fill:var(--text-secondary);" id="dRoomAInfo2">• 현재: 움직임 감지 (0.78)</text>
+              <text x="140" y="308" text-anchor="start" style="font-size:9px;fill:var(--text-secondary);" id="dRoomAInfo3">• 이동: A → 복도</text>
+              <text x="140" y="325" text-anchor="start" style="font-size:10px;fill:#fca5a5;font-weight:600;">→ 진입 우선 검토</text>
+              <text x="560" y="150" text-anchor="middle" class="room-label" id="svgRoomLabelB">안방 (B)</text>
+              <text x="560" y="168" text-anchor="middle" class="room-status-text" fill="var(--clear)" id="svgRoomStatusB">✓ CLEAR</text>
+              <text x="560" y="185" text-anchor="middle" class="room-dim" fill="rgba(0,180,220,0.25)">20.5 m² · 6.4×3.2m</text>
+              <text x="450" y="202" text-anchor="start" style="font-size:9px;fill:var(--text-dim);" id="dRoomBInfo1"></text>
+              <text x="560" y="345" text-anchor="middle" class="room-label" fill="var(--text-secondary)">부엌 (C)</text>
+              <text x="560" y="363" text-anchor="middle" class="room-status-text" fill="var(--unknown)">? UNKNOWN</text>
+              <text x="560" y="380" text-anchor="middle" class="room-dim" fill="rgba(0,180,220,0.25)">21.8 m² · 6.4×3.4m</text>
+              <text x="470" y="405" text-anchor="start" style="font-size:9px;fill:var(--text-dim);" id="dRoomCInfo">모듈 5/8 생존 · 데이터 부족</text>
+              <!-- GW -->
+              <rect x="350" y="455" width="100" height="22" rx="4" fill="rgba(0,212,255,0.08)" stroke="rgba(0,212,255,0.2)" stroke-width="1"/>
+              <text x="400" y="470" text-anchor="middle" style="font-size:8px;fill:var(--cyan);font-family:var(--font-mono);">🔹 게이트웨이</text>
+              <g transform="translate(760,490)"><text x="0" y="-2" text-anchor="middle" style="font-size:9px;fill:rgba(0,180,220,0.3);font-weight:600;">N</text></g>
+            </svg>
+            <div class="scanline-overlay"></div>
           </div>
+          <div style="text-align:center;margin-top:6px;font-size:9px;color:var(--text-dim);font-family:var(--font-mono);">방 클릭 → 3D heatmap + Layer 상세 · edge 계산 결과 릴레이</div>
+        </div>
+        <!-- Module survival -->
+        <div class="glass disaster-modules">
+          <h4>모듈 생존 현황</h4>
+          <div class="module-status-row"><span style="color:var(--clear);min-width:30px;">A방</span><div class="module-bar"><div class="module-bar-fill" id="modBarA" style="width:100%;background:var(--clear);"></div></div><span style="min-width:40px;text-align:right;" id="modCountA">8/8</span></div>
+          <div class="module-status-row"><span style="color:var(--clear);min-width:30px;">B방</span><div class="module-bar"><div class="module-bar-fill" id="modBarB" style="width:100%;background:var(--clear);"></div></div><span style="min-width:40px;text-align:right;" id="modCountB">8/8</span></div>
+          <div class="module-status-row"><span style="color:var(--warning);min-width:30px;">C방</span><div class="module-bar"><div class="module-bar-fill" id="modBarC" style="width:62.5%;background:var(--warning);"></div></div><span style="min-width:40px;text-align:right;" id="modCountC">5/8</span></div>
+          <div style="display:flex;gap:12px;margin-top:8px;"><div class="module-dots" id="disasterModuleDots" style="flex:1;"></div></div>
+          <div style="font-size:9px;color:var(--text-dim);margin-top:6px;font-family:var(--font-mono);">예상 60초 후: <span id="projectedAlive" style="color:var(--warning);">18</span>/24 생존</div>
+        </div>
+      </div>
+      <!-- Timeline -->
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="glass timeline">
+          <h3>이벤트 타임라인</h3>
+          <ul class="timeline-list" id="timelineList">
+            <li class="timeline-item"><div class="timeline-dot" style="background:var(--danger);"></div><div><div class="timeline-time" style="color:#fca5a5;">T+00:00</div><div class="timeline-desc">화재경보기 트리거 수신</div></div></li>
+            <li class="timeline-item"><div class="timeline-dot" style="background:var(--warning);"></div><div><div class="timeline-time" style="color:#fdba74;">T+00:00.3</div><div class="timeline-desc">GW wake → 중앙 서버 세션 생성</div></div></li>
+            <li class="timeline-item"><div class="timeline-dot" style="background:var(--cyan);"></div><div><div class="timeline-time" style="color:var(--cyan);">T+00:00.5</div><div class="timeline-desc">소방관 태블릿 알림 수신 · 릴레이 연결</div></div></li>
+<li class="timeline-item"><div class="timeline-dot" style="background:var(--warning);"></div><div><div class="timeline-time" style="color:#fdba74;">T+00:01</div><div class="timeline-desc">Layer D 판정: A not_clear, B clear, C unknown</div></div></li>
+          </ul>
+          <div class="priority-section">
+            <div class="priority-title">소방관 진입 우선순위</div>
+            <div class="priority-item"><div class="priority-rank" style="background:var(--danger-bg);color:#fca5a5;">1</div><span style="font-weight:600;color:#fca5a5;">방 A</span><span class="priority-note">재실자 가능성</span></div>
+            <div class="priority-item"><div class="priority-rank" style="background:var(--unknown-bg);color:var(--text-secondary);">2</div><span>방 C</span><span class="priority-note">데이터 부족</span></div>
+            <div class="priority-item"><div class="priority-rank" style="background:var(--clear-bg);color:#6ee7b7;">3</div><span style="color:var(--clear);">방 B</span><span class="priority-note">후순위</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Footer with 3 end paths -->
+    <div class="glass disaster-footer">
+      <span class="mono">Firefighter 세션 · 중앙 서버 릴레이 · P6 감사 로그</span>
+      <div class="end-methods">
+        <span>명시적 종료</span><span>토큰 2h 만료</span><span>Heartbeat 끊김</span>
+      </div>
+      <button class="end-btn" id="endDisasterBtn">재난 종료 (세션 삭제)</button>
+    </div>
+  </section>
+
+  <!-- ===== SCREEN 3: 3D 가상화 ===== -->
+  <section id="screenDrill" class="screen">
+    <div class="drill-header">
+      <div class="drill-header-left">
+        <button class="back-btn" id="backBtn">← 뒤로</button>
+        <span class="drill-title" id="drillTitleText">전체 가상화 · 3D 뷰</span>
+      </div>
+      <div style="display:flex;gap:4px;">
+        <button class="nav-pill active" id="view3dAll" style="font-size:10px;padding:3px 10px;">전체</button>
+        <button class="nav-pill" id="view3dA" style="font-size:10px;padding:3px 10px;">방 A</button>
+        <button class="nav-pill" id="view3dB" style="font-size:10px;padding:3px 10px;">방 B</button>
+        <button class="nav-pill" id="view3dC" style="font-size:10px;padding:3px 10px;">방 C</button>
+      </div>
+      <span class="verdict-badge verdict-notclear" id="drillVerdict">NOT_CLEAR</span>
+    </div>
+    <div class="drill-grid">
+      <div>
+        <div class="canvas-container" id="threeCanvas"></div>
+        <div style="text-align:center;margin-top:5px;font-size:9px;color:var(--text-dim);font-family:var(--font-mono);">마우스 드래그 · 회전 | 스크롤 · 줌 | 우클릭 · 이동</div>
+      </div>
+      <div class="layer-stack">
+        <div class="glass-lite layer-card">
+          <div><span class="layer-badge layer-a-badge">Layer A</span><span class="layer-timestamp">재난 5분 전 snapshot</span></div>
+          <div class="layer-title" id="layerATitle">OCCUPIED · 2명 추정</div>
+        </div>
+        <div class="glass-lite layer-card">
+          <div><span class="layer-badge layer-b-badge">Layer B</span><span class="layer-timestamp">현재 · motion 우선</span></div>
+          <div style="margin-top:6px;">
+            <div class="layer-detail"><span class="key">motion_detected</span><span class="val" style="color:var(--clear);" id="layerBMotion">true</span></div>
+            <div class="layer-detail"><span class="key">likelihood</span><span class="val" style="color:var(--warning);" id="layerBLikelihood">0.78</span></div>
+          </div>
+        </div>
+        <div class="glass-lite heatmap-legend">
+          <h4>Likelihood Heatmap + 재실자</h4>
+          <div class="legend-bar"></div>
+          <div class="legend-labels"><span>0.0 정적</span><span>0.5</span><span>1.0 강한 반응</span></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Footer -->
-  <div class="mt-10 pt-6 border-t border-border text-[11px] text-slate-500 text-center">
-    이 화면은 Phase A 시안입니다. 실 구현은 Vite + React 19 + TypeScript + Tailwind + shadcn/ui + R3F 기반.
-    데이터 포맷은 <span class="mono">docs/02-설계/API-명세서.md §4</span>를 따릅니다.
-  </div>
+  <footer class="app-footer">Phase A 시안 · edge→중앙 서버→태블릿 릴레이 아키텍처 · 데이터: API-명세서.md §4</footer>
 </div>
 
-<script>
-  // ========== 모듈 24개 점 생성 ==========
-  const moduleDotsHost = document.querySelector('#moduleDots').parentElement;
-  for (let i = 0; i < 24; i++) {
-    const dot = document.createElement('span');
-    dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
-    moduleDotsHost.appendChild(dot);
-  }
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.162.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.162.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-  // ========== Heatmap 4×4 블록 생성 ==========
-  const heatmap = document.getElementById('heatmapGrid');
-  // 방 A의 예상 likelihood 분포 (우상단 영역 높음 = 복도 근처)
-  const mockHeat = [
-    0.2, 0.3, 0.6, 0.85,
-    0.15, 0.25, 0.75, 0.9,
-    0.1, 0.15, 0.35, 0.5,
-    0.05, 0.1, 0.2, 0.25,
+let scene, camera, renderer, controls, animId=null;
+let heatBlocks=[], humanFigures=[];
+const container = document.getElementById('threeCanvas');
+
+const APT = { totalW: 12.0, totalD: 7.0, h: 2.8 };
+const ROOMS = {
+  A: { x: -3.2, z: 0, w: 5.6, d: 7.0, label: '거실 (A)', verdict: 'not_clear', color: 0xff4444 },
+  B: { x: 3.2, z: -1.9, w: 6.0, d: 3.2, label: '안방 (B)', verdict: 'clear', color: 0x10b981 },
+  C: { x: 3.2, z: 1.9, w: 6.0, d: 3.4, label: '부엌 (C)', verdict: 'unknown', color: 0x64748b },
+};
+
+function init3D() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x040a14);
+  scene.fog = new THREE.FogExp2(0x040a14, 0.02);
+  const w=container.clientWidth, h=container.clientHeight;
+  camera = new THREE.PerspectiveCamera(50, w/h, 0.1, 200);
+  camera.position.set(12, 10, 14);
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setSize(w,h);
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  container.appendChild(renderer.domElement);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping=true; controls.dampingFactor=0.06;
+  controls.minDistance=4; controls.maxDistance=35;
+  controls.maxPolarAngle=Math.PI/2.05;
+  controls.target.set(0,0.5,0);
+
+  scene.add(new THREE.AmbientLight(0x1a2a4a, 1.0));
+  const dl=new THREE.DirectionalLight(0x4488cc,0.5); dl.position.set(8,12,6); dl.castShadow=true; scene.add(dl);
+  scene.add(new THREE.GridHelper(20, 40, 0x002233, 0x001122));
+
+  const fl=new THREE.Mesh(new THREE.PlaneGeometry(APT.totalW+3,APT.totalD+3),
+    new THREE.MeshStandardMaterial({color:0x060d1a,transparent:true,opacity:0.85,roughness:0.9}));
+  fl.rotation.x=-Math.PI/2;fl.position.y=-0.01;fl.receiveShadow=true;scene.add(fl);
+
+  buildApartmentWalls();
+  buildAllDoors();
+  buildEntrance();
+  buildAllRoomHeatmaps();
+  buildAllHumanFigures();
+  buildDimensionLabels();
+  buildRoomLabels();
+
+  animate();
+}
+
+function buildApartmentWalls() {
+  const H = APT.h;
+  const hW = APT.totalW / 2, hD = APT.totalD / 2;
+  const wm = new THREE.LineBasicMaterial({color:0x00b4dc,transparent:true,opacity:0.5});
+  const wm2 = new THREE.LineBasicMaterial({color:0x00b4dc,transparent:true,opacity:0.35});
+
+  const outer = [
+    new THREE.Vector3(-hW,0,-hD), new THREE.Vector3(hW,0,-hD),
+    new THREE.Vector3(hW,0,hD), new THREE.Vector3(-hW,0,hD)
   ];
-  mockHeat.forEach(v => {
-    const cell = document.createElement('div');
-    cell.className = 'rounded flex items-center justify-center text-[10px] font-mono';
-    const r = Math.round(239 * v + 30 * (1 - v));
-    const g = Math.round(68 * v + 41 * (1 - v));
-    const b = Math.round(68 * v + 59 * (1 - v));
-    cell.style.background = `rgba(${r},${g},${b},${0.3 + v * 0.6})`;
-    cell.style.color = v > 0.5 ? '#fff' : '#94a3b8';
-    cell.textContent = v.toFixed(2);
-    heatmap.appendChild(cell);
-  });
+  const outerTop = outer.map(v=>new THREE.Vector3(v.x,H,v.z));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([...outer,outer[0]]),wm));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([...outerTop,outerTop[0]]),wm));
+  outer.forEach((v,i)=>scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([v,outerTop[i]]),wm)));
 
-  // ========== Screen 전환 로직 ==========
-  const screens = {
-    normal: document.getElementById('screenNormal'),
-    disaster: document.getElementById('screenDisaster'),
-    drill: document.getElementById('screenDrill'),
-  };
-  function show(which) {
-    Object.entries(screens).forEach(([k, el]) => {
-      el.classList.toggle('hidden', k !== which);
-    });
+  const wpm = new THREE.MeshBasicMaterial({color:0x00b4dc,transparent:true,opacity:0.02,side:THREE.DoubleSide});
+  addWallPanel(-hW, hW, -hD, -hD, H, wpm);
+  addWallPanel(hW, hW, -hD, hD, H, wpm);
+  addWallPanel(-hW, hW, hD, hD, H, wpm);
+  addWallPanel(-hW, -hW, -hD, hD, H, wpm);
+
+  const divX = 0.2;
+  const divBottom = [new THREE.Vector3(divX,0,-hD), new THREE.Vector3(divX,0,hD)];
+  const divTop = [new THREE.Vector3(divX,H,-hD), new THREE.Vector3(divX,H,hD)];
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([divBottom[0],divBottom[1]]),wm2));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([divTop[0],divTop[1]]),wm2));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([divBottom[0],divTop[0]]),wm2));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([divBottom[1],divTop[1]]),wm2));
+  addWallPanel(divX, divX, -hD, hD, H, new THREE.MeshBasicMaterial({color:0x00b4dc,transparent:true,opacity:0.015,side:THREE.DoubleSide}));
+
+  const bcBottom = [new THREE.Vector3(divX,0,0), new THREE.Vector3(hW,0,0)];
+  const bcTop = [new THREE.Vector3(divX,H,0), new THREE.Vector3(hW,H,0)];
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bcBottom[0],bcBottom[1]]),wm2));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bcTop[0],bcTop[1]]),wm2));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bcBottom[0],bcTop[0]]),wm2));
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([bcBottom[1],bcTop[1]]),wm2));
+
+  addFloorTint(ROOMS.A, 'not_clear');
+  addFloorTint(ROOMS.B, 'clear');
+  addFloorTint(ROOMS.C, 'unknown');
+}
+
+function addWallPanel(x1,x2,z1,z2,h,mat) {
+  const w = Math.sqrt((x2-x1)**2+(z2-z1)**2);
+  const cx=(x1+x2)/2, cz=(z1+z2)/2;
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);
+  panel.position.set(cx,h/2,cz);
+  if(x1===x2) panel.rotation.y=Math.PI/2;
+  scene.add(panel);
+}
+
+function addFloorTint(room, verdict) {
+  const colors = { not_clear: 0xff4444, clear: 0x10b981, unknown: 0x64748b };
+  const opacities = { not_clear: 0.06, clear: 0.03, unknown: 0.04 };
+  const geo = new THREE.PlaneGeometry(room.w*0.95, room.d*0.95);
+  const mat = new THREE.MeshBasicMaterial({color:colors[verdict],transparent:true,opacity:opacities[verdict],side:THREE.DoubleSide});
+  const mesh = new THREE.Mesh(geo,mat);
+  mesh.rotation.x=-Math.PI/2;
+  mesh.position.set(room.x, 0.005, room.z);
+  scene.add(mesh);
+}
+
+function buildAllDoors() {
+  const H=APT.h, divX=0.2, hW=APT.totalW/2;
+  const dW=0.9, dH=2.1;
+  const dm=new THREE.LineBasicMaterial({color:0x00d4ff,transparent:true,opacity:0.55});
+  const leafMat=new THREE.MeshBasicMaterial({color:0x00b4dc,transparent:true,opacity:0.06,side:THREE.DoubleSide});
+  const arcMat=new THREE.LineBasicMaterial({color:0x00d4ff,transparent:true,opacity:0.2});
+
+  buildDoorFrame(divX, -1.5, dW, dH, 'z', dm, leafMat, arcMat, 0.4, 1);
+  buildDoorFrame(divX, 1.5, dW, dH, 'z', dm, leafMat, arcMat, 0.4, -1);
+  buildDoorFrame(2.5, 0, dW, dH, 'x', dm, leafMat, arcMat, 0.4, 1);
+}
+
+function buildDoorFrame(posMain, posSec, w, h, axis, dm, leafMat, arcMat, openAngle, dir) {
+  let pts;
+  if (axis === 'z') {
+    pts = [
+      new THREE.Vector3(posMain,0,posSec-w/2), new THREE.Vector3(posMain,h,posSec-w/2),
+      new THREE.Vector3(posMain,h,posSec+w/2), new THREE.Vector3(posMain,0,posSec+w/2)
+    ];
+    const leaf = new THREE.Mesh(new THREE.PlaneGeometry(w,h),leafMat);
+    leaf.position.set(posMain+0.2*dir,h/2,posSec);
+    leaf.rotation.y=Math.PI/2+openAngle*dir;
+    scene.add(leaf);
+    const arc=new THREE.EllipseCurve(0,0,w*0.8,w*0.8,0,openAngle,false,0);
+    const ap=arc.getPoints(16).map(p=>new THREE.Vector3(posMain+p.y*dir,0.01,posSec-w/2+p.x));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ap),arcMat));
+  } else {
+    pts = [
+      new THREE.Vector3(posMain-w/2,0,posSec), new THREE.Vector3(posMain-w/2,h,posSec),
+      new THREE.Vector3(posMain+w/2,h,posSec), new THREE.Vector3(posMain+w/2,0,posSec)
+    ];
+    const leaf = new THREE.Mesh(new THREE.PlaneGeometry(w,h),leafMat);
+    leaf.position.set(posMain,h/2,posSec+0.2*dir);
+    leaf.rotation.y=openAngle*dir;
+    scene.add(leaf);
+    const arc=new THREE.EllipseCurve(0,0,w*0.8,w*0.8,0,openAngle,false,0);
+    const ap=arc.getPoints(16).map(p=>new THREE.Vector3(posMain-w/2+p.x,0.01,posSec+p.y*dir));
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ap),arcMat));
   }
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),dm));
+}
 
-  // 트리거 버튼
-  document.getElementById('triggerBtn').addEventListener('click', () => {
-    show('disaster');
-    startElapsed();
-    // 모듈 dead 시뮬레이션 (10초 후 일부 loss)
-    setTimeout(() => simulateDegradation(), 10000);
+function buildEntrance() {
+  const hW=APT.totalW/2;
+  const eZ=1.5, eW=1.0, eH=2.2;
+  const em=new THREE.LineBasicMaterial({color:0x00d4ff,transparent:true,opacity:0.7});
+  scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-hW,0,eZ-eW/2),new THREE.Vector3(-hW,eH,eZ-eW/2),
+    new THREE.Vector3(-hW,eH,eZ+eW/2),new THREE.Vector3(-hW,0,eZ+eW/2)]),em));
+  const arr=new THREE.Mesh(new THREE.ConeGeometry(0.2,0.5,4),
+    new THREE.MeshBasicMaterial({color:0x00d4ff,transparent:true,opacity:0.5}));
+  arr.position.set(-hW+0.6,0.1,eZ);arr.rotation.z=Math.PI/2;arr.rotation.y=Math.PI/2;scene.add(arr);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(0.5,0.8,16),
+    new THREE.MeshBasicMaterial({color:0x00d4ff,transparent:true,opacity:0.15,side:THREE.DoubleSide}));
+  ring.rotation.x=-Math.PI/2;ring.position.set(-hW,0.02,eZ);scene.add(ring);
+  addTextSprite('🚪 입구',-hW-0.6,1.3,eZ,0.6);
+}
+
+function buildAllRoomHeatmaps() {
+  const heatA=[0.15,0.25,0.55,0.80, 0.10,0.20,0.70,0.90, 0.08,0.12,0.30,0.45, 0.05,0.08,0.15,0.20];
+  const heatB=[0.03,0.05,0.04,0.02, 0.02,0.03,0.05,0.03, 0.01,0.02,0.03,0.02];
+  const heatC=[0.10,0.08,0.12,0.15, 0.05,0.07,0.09,0.06, 0.03,0.04,0.05,0.03];
+  buildRoomHeatmap(ROOMS.A, heatA, 4, 4);
+  buildRoomHeatmap(ROOMS.B, heatB, 4, 3);
+  buildRoomHeatmap(ROOMS.C, heatC, 4, 3);
+}
+
+function buildRoomHeatmap(room, data, cols, rows) {
+  const cW=room.w/cols, cD=room.d/rows;
+  const ox=room.x-room.w/2, oz=room.z-room.d/2;
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) {
+    const idx=r*cols+c, lk=data[idx]||0;
+    if(lk<0.02) continue;
+    const h=0.04+lk*1.4;
+    const col=heatColor(lk);
+    const mat=new THREE.MeshStandardMaterial({color:col,transparent:true,opacity:0.15+lk*0.35,roughness:0.5,emissive:col,emissiveIntensity:lk*0.2});
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(cW*0.88,h,cD*0.88),mat);
+    mesh.position.set(ox+cW*(c+0.5),h/2,oz+cD*(r+0.5));
+    mesh.castShadow=true;scene.add(mesh);
+    heatBlocks.push({mesh,lk,baseH:h});
+  }
+}
+
+function heatColor(t){if(t<0.5){const s=t/0.5;return new THREE.Color().setRGB(0.08+s*0.9,0.12+s*0.35,0.25*(1-s));}const s=(t-0.5)/0.5;return new THREE.Color().setRGB(0.98,0.47*(1-s)+0.12*s,0.08);}
+
+// Movement target system
+let figureTargets = []; // {fig, targetX, targetZ, speed}
+let figureLabels = []; // sprite references for dynamic updates
+
+function buildAllHumanFigures() {
+  const figA1 = buildHumanFigure(ROOMS.A.x + 1.5, ROOMS.A.z - 2.2, 0.90, '재실자 ①', 'A방 · 움직임 감지');
+  const figA2 = buildHumanFigure(ROOMS.A.x + 0.8, ROOMS.A.z - 0.5, 0.78, '재실자 ②', 'A방 · 움직임 감지');
+  humanFigures.push(figA1, figA2);
+  figureTargets.push(
+    { fig: figA1, targetX: figA1.position.x, targetZ: figA1.position.z, speed: 0.03 },
+    { fig: figA2, targetX: figA2.position.x, targetZ: figA2.position.z, speed: 0.03 }
+  );
+}
+
+function buildHumanFigure(x, z, likelihood, label, status) {
+  const group = new THREE.Group();
+  group.renderOrder = 999;
+  const bodyMat = new THREE.MeshBasicMaterial({color:0xff3333, transparent:true, opacity:0.9, depthTest:false});
+  const limbMat = new THREE.MeshBasicMaterial({color:0xff5555, transparent:true, opacity:0.75, depthTest:false});
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.18,16,12),bodyMat);
+  head.position.y=1.35; head.renderOrder=999; group.add(head);
+  const torso=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.24,0.85,12),bodyMat);
+  torso.position.y=0.78; torso.renderOrder=999; group.add(torso);
+  const lA=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.6,8),limbMat);
+  lA.position.set(-0.32,0.75,0);lA.rotation.z=0.2;lA.renderOrder=999;group.add(lA);
+  const rA=new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.6,8),limbMat);
+  rA.position.set(0.32,0.75,0);rA.rotation.z=-0.2;rA.renderOrder=999;group.add(rA);
+  const lL=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.08,0.65,8),limbMat);
+  lL.position.set(-0.12,0.33,0);lL.renderOrder=999;group.add(lL);
+  const rL=new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.08,0.65,8),limbMat);
+  rL.position.set(0.12,0.33,0);rL.renderOrder=999;group.add(rL);
+  const ring1=new THREE.Mesh(new THREE.RingGeometry(0.3,0.8,24),new THREE.MeshBasicMaterial({color:0xff2222,transparent:true,opacity:0.35,depthTest:false,side:THREE.DoubleSide}));
+  ring1.rotation.x=-Math.PI/2;ring1.position.y=0.03;ring1.renderOrder=999;group.add(ring1);
+  const pl1=new THREE.PointLight(0xff3333,2.5,10);pl1.position.y=1.0;group.add(pl1);
+  // Dynamic label
+  const lblSprite = createLabelSprite(label, likelihood, status);
+  lblSprite.position.set(0,2.2,0);lblSprite.scale.set(3,0.7,1);lblSprite.renderOrder=1000;
+  group.add(lblSprite);
+  group.position.set(x,0,z);
+  group.userData = { label, likelihood, status, lblSprite };
+  scene.add(group);
+  figureLabels.push({ group, lblSprite });
+  return group;
+}
+
+function createLabelSprite(label, likelihood, status) {
+  const cv=document.createElement('canvas');const ctx=cv.getContext('2d');
+  cv.width=400;cv.height=96;
+  ctx.clearRect(0,0,400,96);
+  ctx.fillStyle='#ff4444';ctx.font='bold 26px Inter,sans-serif';ctx.textAlign='center';
+  ctx.fillText(`⚠ ${label}`,200,28);
+  ctx.fillStyle='rgba(255,120,120,0.8)';ctx.font='18px "JetBrains Mono",monospace';
+  ctx.fillText(`likelihood ${likelihood.toFixed(2)}`,200,52);
+  ctx.fillStyle='rgba(255,200,100,0.7)';ctx.font='14px Inter,sans-serif';
+  ctx.fillText(status,200,74);
+  const tx=new THREE.CanvasTexture(cv);tx.minFilter=THREE.LinearFilter;
+  return new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false,depthTest:false}));
+}
+
+function updateFigureLabel(figIndex, newLikelihood, newStatus) {
+  if(!figureLabels[figIndex]) return;
+  const { group, lblSprite } = figureLabels[figIndex];
+  const ud = group.userData;
+  ud.likelihood = newLikelihood; ud.status = newStatus;
+  // Remove old label, create new
+  group.remove(lblSprite);
+  lblSprite.material.map.dispose(); lblSprite.material.dispose();
+  const newLbl = createLabelSprite(ud.label, newLikelihood, newStatus);
+  newLbl.position.set(0,2.2,0);newLbl.scale.set(3,0.7,1);newLbl.renderOrder=1000;
+  group.add(newLbl);
+  figureLabels[figIndex].lblSprite = newLbl;
+}
+
+function moveFigureTo(figIndex, targetX, targetZ) {
+  if(figureTargets[figIndex]) {
+    figureTargets[figIndex].targetX = targetX;
+    figureTargets[figIndex].targetZ = targetZ;
+  }
+}
+
+function buildDimensionLabels() {
+  const hW=APT.totalW/2, hD=APT.totalD/2;
+  const dm=new THREE.LineDashedMaterial({color:0x00b4dc,transparent:true,opacity:0.18,dashSize:0.2,gapSize:0.12});
+  const wL=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-hW,0.02,hD+0.5),new THREE.Vector3(hW,0.02,hD+0.5)]),dm);
+  wL.computeLineDistances();scene.add(wL);
+  addTextSprite(`${APT.totalW}m`,0,0.15,hD+0.9,0.5);
+  const dL=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-hW-0.5,0.02,-hD),new THREE.Vector3(-hW-0.5,0.02,hD)]),dm);
+  dL.computeLineDistances();scene.add(dL);
+  addTextSprite(`${APT.totalD}m`,-hW-0.9,0.15,0,0.5);
+}
+
+function buildRoomLabels() {
+  Object.entries(ROOMS).forEach(([k,r])=>{
+    const colors = {A:'rgba(255,100,100,0.6)',B:'rgba(100,255,180,0.5)',C:'rgba(150,160,180,0.5)'};
+    addColorSprite(r.label,r.x,0.15,r.z,0.7,colors[k]);
   });
-  // 종료
-  document.getElementById('endDisasterBtn').addEventListener('click', () => {
-    show('normal');
-    stopElapsed();
-    resetModules();
-  });
-  // drill-down
-  function goDrill(roomId) {
-    document.getElementById('drillRoomId').textContent = roomId;
-    const verdictEl = document.getElementById('drillVerdict');
-    if (roomId === 'A') {
-      verdictEl.textContent = 'NOT_CLEAR';
-      verdictEl.className = 'px-2 py-1 rounded bg-red-950 text-red-300 border border-red-900';
-    } else if (roomId === 'B') {
-      verdictEl.textContent = 'CLEAR';
-      verdictEl.className = 'px-2 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-900';
-    } else {
-      verdictEl.textContent = 'UNKNOWN';
-      verdictEl.className = 'px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700';
+}
+
+function addColorSprite(text,x,y,z,scale,color) {
+  const cv=document.createElement('canvas');const ctx=cv.getContext('2d');
+  cv.width=320;cv.height=64;ctx.fillStyle=color;ctx.font='600 28px "JetBrains Mono",monospace';ctx.textAlign='center';ctx.fillText(text,160,40);
+  const tx=new THREE.CanvasTexture(cv);tx.minFilter=THREE.LinearFilter;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,depthWrite:false}));
+  sp.position.set(x,y,z);sp.scale.set(scale*5,scale,1);scene.add(sp);
+}
+
+function addTextSprite(text,x,y,z,scale) {
+  addColorSprite(text,x,y,z,scale,'rgba(0,180,220,0.4)');
+}
+
+function animate(){
+  animId=requestAnimationFrame(animate);controls.update();const t=Date.now()*0.001;
+  heatBlocks.forEach((b,i)=>{const s=1+Math.sin(t*1.5+i*0.4)*0.025*b.lk;b.mesh.scale.y=s;b.mesh.position.y=(b.baseH*s)/2;});
+  // Move figures toward targets (smooth lerp)
+  figureTargets.forEach(ft=>{
+    const dx=ft.targetX-ft.fig.position.x, dz=ft.targetZ-ft.fig.position.z;
+    const dist=Math.sqrt(dx*dx+dz*dz);
+    if(dist>0.05){
+      ft.fig.position.x+=dx*ft.speed;
+      ft.fig.position.z+=dz*ft.speed;
+      // Face movement direction
+      ft.fig.rotation.y=Math.atan2(dx,dz);
     }
-    show('drill');
-  }
-  document.getElementById('backBtn').addEventListener('click', () => show('disaster'));
+  });
+  humanFigures.forEach((fig,fi)=>{
+    const baseY=fig.position.y;
+    fig.position.y=Math.sin(t*0.8+fi*1.5)*0.04;
+    fig.children.forEach(c=>{
+      if(c.geometry&&c.geometry.type==='RingGeometry'){
+        c.material.opacity=0.15+Math.sin(t*2+fi)*0.2;
+        const s=1+Math.sin(t*1.5+fi)*0.12;c.scale.set(s,s,1);
+      }
+      if(c.type==='PointLight')c.intensity=1.8+Math.sin(t*2+fi)*1.0;
+    });
+  });
+  renderer.render(scene,camera);
+}
 
-  // Navigation buttons
-  document.getElementById('navNormal').addEventListener('click', () => { stopElapsed(); resetModules(); show('normal'); });
-  document.getElementById('navDisaster').addEventListener('click', () => { startElapsed(); show('disaster'); });
-  document.getElementById('navDrill').addEventListener('click', () => goDrill('A'));
+function resize3D(){if(!renderer)return;const w=container.clientWidth,h=container.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h);}
+window.addEventListener('resize',resize3D);
 
-  // ========== 경과 시간 타이머 ==========
-  let elapsedInterval = null;
-  let startedAt = null;
-  function startElapsed() {
-    if (elapsedInterval) return;
-    startedAt = Date.now();
-    elapsedInterval = setInterval(() => {
-      const secs = Math.floor((Date.now() - startedAt) / 1000);
-      const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-      const ss = String(secs % 60).padStart(2, '0');
-      document.getElementById('elapsedTime').textContent = `${mm}:${ss}`;
-    }, 500);
-  }
-  function stopElapsed() {
-    clearInterval(elapsedInterval);
-    elapsedInterval = null;
-    document.getElementById('elapsedTime').textContent = '00:00';
-  }
+// ===== 3D VIEW SWITCHING =====
+function focusRoom(key) {
+  const targets = {
+    all: { pos:[12,10,14], target:[0,0.5,0] },
+    A: { pos:[ROOMS.A.x+5,5,ROOMS.A.z+6], target:[ROOMS.A.x,0.5,ROOMS.A.z] },
+    B: { pos:[ROOMS.B.x+5,4,ROOMS.B.z+5], target:[ROOMS.B.x,0.5,ROOMS.B.z] },
+    C: { pos:[ROOMS.C.x+5,4,ROOMS.C.z+5], target:[ROOMS.C.x,0.5,ROOMS.C.z] },
+  };
+  const tv=targets[key];const startPos=camera.position.clone();const startTarget=controls.target.clone();
+  const endPos=new THREE.Vector3(...tv.pos);const endTarget=new THREE.Vector3(...tv.target);
+  let progress=0;
+  function anim(){progress+=0.03;if(progress>=1)progress=1;const ease=1-Math.pow(1-progress,3);
+    camera.position.lerpVectors(startPos,endPos,ease);controls.target.lerpVectors(startTarget,endTarget,ease);
+    if(progress<1)requestAnimationFrame(anim);}
+  anim();
+  const titles={all:'전체 가상화 · 3D 뷰',A:'방 A (거실) · 상세 분석',B:'방 B (안방) · 상세 분석',C:'방 C (부엌) · 상세 분석'};
+  document.getElementById('drillTitleText').textContent=titles[key];
+  ['view3dAll','view3dA','view3dB','view3dC'].forEach(id=>{
+    document.getElementById(id).classList.toggle('active',id===`view3d${key==='all'?'All':key}`);
+  });
+  const verdicts={all:'NOT_CLEAR',A:'NOT_CLEAR',B:'CLEAR',C:'UNKNOWN'};
+  const vClasses={all:'verdict-notclear',A:'verdict-notclear',B:'verdict-clear',C:'verdict-unknown'};
+  const v=document.getElementById('drillVerdict');v.textContent=verdicts[key];v.className=`verdict-badge ${vClasses[key]}`;
+}
+document.getElementById('view3dAll').addEventListener('click',()=>focusRoom('all'));
+document.getElementById('view3dA').addEventListener('click',()=>focusRoom('A'));
+document.getElementById('view3dB').addEventListener('click',()=>focusRoom('B'));
+document.getElementById('view3dC').addEventListener('click',()=>focusRoom('C'));
 
-  // ========== 모듈 생존 시뮬레이션 ==========
-  function simulateDegradation() {
-    document.getElementById('moduleAlive').textContent = '21';
-    document.getElementById('moduleAlive').classList.remove('text-emerald-400');
-    document.getElementById('moduleAlive').classList.add('text-yellow-400');
+// ===== SCREEN NAV =====
+const screens={normal:document.getElementById('screenNormal'),disaster:document.getElementById('screenDisaster'),drill:document.getElementById('screenDrill')};
+const navPills=document.querySelectorAll('.header .nav-pill');
+function showScreen(w){Object.entries(screens).forEach(([k,el])=>el.classList.toggle('active',k===w));navPills.forEach(p=>p.classList.toggle('active',p.dataset.screen===w));if(w==='drill'&&!renderer)setTimeout(()=>init3D(),50);}
+navPills.forEach(p=>p.addEventListener('click',()=>{const t=p.dataset.screen;if(t==='normal'){stopElapsed();stopMockSim();}if(t==='disaster'){startElapsed();startMockSim();}if(t==='drill'){showScreen('drill');return;}showScreen(t);}));
+document.getElementById('triggerBtn').addEventListener('click',()=>{showScreen('disaster');startElapsed();startMockSim();});
+document.getElementById('endDisasterBtn').addEventListener('click',()=>{showScreen('normal');stopElapsed();stopMockSim();resetDisasterState();});
+document.getElementById('backBtn').addEventListener('click',()=>showScreen('disaster'));
+
+// ===== DRILL-DOWN from floor plan click =====
+window.goDrill=function(roomId){
+  showScreen('drill');
+  setTimeout(()=>focusRoom(roomId),100);
+  // Update layer panels
+  const layerData={
+    A:{title:'OCCUPIED · 2명 추정',conf:'0.84',motion:'true',likelihood:'0.78'},
+    B:{title:'EMPTY · 0명',conf:'0.91',motion:'false',likelihood:'0.05'},
+    C:{title:'데이터 부족',conf:'—',motion:'—',likelihood:'—'}
+  };
+  const d=layerData[roomId];
+  document.getElementById('layerATitle').textContent=d.title;
+  document.getElementById('layerAConf').textContent=d.conf;
+  document.getElementById('layerBMotion').textContent=d.motion;
+  document.getElementById('layerBMotion').style.color=d.motion==='true'?'var(--clear)':'var(--text-dim)';
+  document.getElementById('layerBLikelihood').textContent=d.likelihood;
+};
+
+// ===== TIMER =====
+let elapsedInterval=null,startedAt=null;
+function startElapsed(){if(elapsedInterval)return;startedAt=Date.now();elapsedInterval=setInterval(()=>{const s=Math.floor((Date.now()-startedAt)/1000);document.getElementById('elapsedTime').textContent=`${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;},500);}
+function stopElapsed(){clearInterval(elapsedInterval);elapsedInterval=null;document.getElementById('elapsedTime').textContent='00:00';}
+
+// ===== MOCK SIMULATION =====
+let mockSimInterval=null,mockSimStart=null;
+function startMockSim(){if(mockSimInterval)return;mockSimStart=Date.now();mockSimInterval=setInterval(updateMockData,1000);}
+function stopMockSim(){clearInterval(mockSimInterval);mockSimInterval=null;}
+function updateMockData(){
+  const el=Math.floor((Date.now()-mockSimStart)/1000);
+
+  // ===== 재실자 이동 시나리오 =====
+  // T+3: 재실자① A방 안에서 문 쪽으로 이동 시작
+  if(el===3){
+    moveFigureTo(0, ROOMS.A.x + 2.5, ROOMS.A.z - 2.5);
+    updateFigureLabel(0, 0.88, 'A방 · 이동 중 →');
   }
-  function resetModules() {
-    document.getElementById('moduleAlive').textContent = '24';
-    document.getElementById('moduleAlive').classList.remove('text-yellow-400');
-    document.getElementById('moduleAlive').classList.add('text-emerald-400');
+  // T+5: 재실자① A방 → 복도(문) 방향 이동 감지
+  if(el===5){
+    addTL('#eab308','#fde047','T+00:05','재실자① A방 → 문 방향 이동 감지');
+    moveFigureTo(0, 0.2, ROOMS.A.z - 1.5); // divider wall (A-B door)
+    updateFigureLabel(0, 0.85, 'A→복도 이동 중');
+    document.getElementById('dRoomAInfo3').textContent='• 이동: 재실자① A → 복도 방향';
   }
+  // T+8: 재실자② A방 안에서 미세 움직임
+  if(el===8){
+    updateFigureLabel(1, 0.82, 'A방 · 움직임 약화');
+  }
+  // T+10: 모듈 약화 + 재실자① 문 근처 도달
+  if(el===10){
+    addTL('var(--text-dim)','var(--text-dim)','T+00:10','모듈 2개 연결 약화 (방 C)');
+    updateMods(22,{A:8,B:8,C:6},16);
+    moveFigureTo(0, 0.2, -1.5); // at the A-B door
+    updateFigureLabel(0, 0.82, 'A-B 문 근처');
+    addTL('#eab308','#fde047','T+00:10','재실자① A-B 경계 문 근처 감지');
+  }
+  // T+15: 재실자② 정적 시그니처 (움직임 멈춤)
+  if(el===15){
+    addTL('var(--danger)','#fca5a5','T+00:15','재실자② A방 정적 시그니처 — 움직임 정지');
+    updateFigureLabel(1, 0.90, 'A방 · ⚠ 정적 감지');
+    document.getElementById('dRoomAInfo2').textContent='• 현재: 재실자② 정적 (likelihood 0.90)';
+  }
+  // T+18: 재실자① B방 진입 시작 → B방 NOT_CLEAR로 변경
+  if(el===18){
+    moveFigureTo(0, ROOMS.B.x - 1.0, ROOMS.B.z);
+    updateFigureLabel(0, 0.72, 'B방 진입 중');
+    addTL('#eab308','#fde047','T+00:18','재실자① B방 진입 감지');
+    updateSvgRoomVerdict('B','not_clear','재실자① 진입 감지');
+    addTL('var(--danger)','#fca5a5','T+00:18','B방 판정 변경: CLEAR → NOT_CLEAR');
+  }
+  // T+20: 모듈 손실 + 재실자① B방 안착
+  if(el===20){
+    addTL('var(--danger)','#fca5a5','T+00:20','모듈 추가 손실 (방 C): 4/8');
+    updateMods(20,{A:8,B:8,C:4},14);
+    document.getElementById('dRoomCInfo').textContent='모듈 4/8 생존 · 판정 불가';
+    moveFigureTo(0, ROOMS.B.x, ROOMS.B.z - 0.5);
+    updateFigureLabel(0, 0.65, 'B방 · 움직임 감지');
+    document.getElementById('dRoomAInfo1').textContent='• 재실자① B방 이동 완료';
+    document.getElementById('dRoomAInfo3').textContent='• 재실자② A방 잔류 — 정적';
+  }
+  // T+25: 재실자① B방에서 움직임 감소
+  if(el===25){
+    updateFigureLabel(0, 0.55, 'B방 · 움직임 약화');
+    addTL('var(--text-dim)','var(--text-dim)','T+00:25','재실자① B방 움직임 약화');
+  }
+  // T+30: 재실자② A방 바닥 레벨 (쓰러짐 추정)
+  if(el===30){
+    addTL('var(--danger)','#fca5a5','T+00:30','재실자② A방 바닥 레벨 감지 — 쓰러짐 추정');
+    updateFigureLabel(1, 0.95, 'A방 · ⚠⚠ 바닥 감지');
+    document.getElementById('dRoomAInfo2').textContent='• ⚠ 재실자② 바닥 레벨 — 쓰러짐?';
+  }
+  // T+35: 재실자① B방에서 정적
+  if(el===35){
+    updateFigureLabel(0, 0.48, 'B방 · 정적 전환');
+    addTL('var(--warning)','#fdba74','T+00:35','재실자① B방 정적 시그니처 전환');
+  }
+  // T+45: 모듈 약화
+  if(el===45){
+    addTL('var(--warning)','#fdba74','T+00:45','A방 모듈 1개 RSSI 약화');
+    updateMods(19,{A:7,B:8,C:4},12);
+  }
+  // T+50: 재실자② 움직임 재개 (미약)
+  if(el===50){
+    updateFigureLabel(1, 0.88, 'A방 · 미약한 움직임');
+    addTL('#eab308','#fde047','T+00:50','재실자② A방 미약한 움직임 재개');
+  }
+  // T+60: 긴급 권고
+  if(el===60){
+    addTL('var(--danger)','#fca5a5','T+01:00','1분 경과: A방 재실자② 긴급 구조 권고');
+  }
+  // Module count update
+  if(el>=10){const a=el<20?22:el<45?20:19;const e=document.getElementById('moduleAliveText');e.textContent=a;e.style.color=a>=20?'var(--clear)':a>=16?'var(--warning)':'var(--danger)';}
+}
+
+// ===== ROOM VERDICT UPDATE =====
+function updateSvgRoomVerdict(room, verdict, info) {
+  const fills = { clear:'rgba(16,185,129,0.08)', not_clear:'rgba(239,68,68,0.18)', unknown:'rgba(100,116,139,0.10)' };
+  const colors = { clear:'var(--clear)', not_clear:'var(--danger)', unknown:'var(--unknown)' };
+  const icons = { clear:'✓ CLEAR', not_clear:'⚠ NOT_CLEAR', unknown:'? UNKNOWN' };
+  const fillEl = document.getElementById(`svgRoomFill${room}`);
+  const statusEl = document.getElementById(`svgRoomStatus${room}`);
+  const infoEl = document.getElementById(`dRoomBInfo1`);
+  if(fillEl) {
+    fillEl.setAttribute('fill', fills[verdict]);
+    if(verdict==='not_clear') fillEl.classList.add('room-alert-overlay');
+    else fillEl.classList.remove('room-alert-overlay');
+  }
+  if(statusEl) { statusEl.textContent=icons[verdict]; statusEl.setAttribute('fill',colors[verdict]); }
+  if(infoEl && room==='B') infoEl.textContent=info?`• ${info}`:'';
+}
+function addTL(dc,tc,time,desc){const tl=document.getElementById('timelineList');const li=document.createElement('li');li.className='timeline-item';li.innerHTML=`<div class="timeline-dot" style="background:${dc};"></div><div><div class="timeline-time" style="color:${tc};">${time}</div><div class="timeline-desc">${desc}</div></div>`;tl.appendChild(li);li.scrollIntoView({behavior:'smooth',block:'end'});}
+function updateMods(total,rooms,proj){
+  document.getElementById('modBarA').style.width=`${rooms.A/8*100}%`;document.getElementById('modBarA').style.background=rooms.A>=7?'var(--clear)':'var(--warning)';document.getElementById('modCountA').textContent=`${rooms.A}/8`;
+  document.getElementById('modBarB').style.width=`${rooms.B/8*100}%`;document.getElementById('modCountB').textContent=`${rooms.B}/8`;
+  document.getElementById('modBarC').style.width=`${rooms.C/8*100}%`;document.getElementById('modBarC').style.background=rooms.C>=6?'var(--warning)':'var(--danger)';document.getElementById('modCountC').textContent=`${rooms.C}/8`;
+  document.getElementById('projectedAlive').textContent=proj;document.getElementById('projectedAlive').style.color=proj>=18?'var(--clear)':proj>=12?'var(--warning)':'var(--danger)';
+  const dots=document.getElementById('disasterModuleDots');dots.innerHTML='';for(let i=0;i<24;i++){const d=document.createElement('div');d.className='module-dot';if(i>=total)d.classList.add('dead');else if(i>=total-2)d.classList.add('dying');dots.appendChild(d);}
+}
+function resetDisasterState(){
+  document.getElementById('timelineList').innerHTML=`<li class="timeline-item"><div class="timeline-dot" style="background:var(--danger);"></div><div><div class="timeline-time" style="color:#fca5a5;">T+00:00</div><div class="timeline-desc">화재경보기 트리거 수신</div></div></li><li class="timeline-item"><div class="timeline-dot" style="background:var(--warning);"></div><div><div class="timeline-time" style="color:#fdba74;">T+00:00.3</div><div class="timeline-desc">GW wake → 중앙 서버 세션 생성</div></div></li><li class="timeline-item"><div class="timeline-dot" style="background:var(--cyan);"></div><div><div class="timeline-time" style="color:var(--cyan);">T+00:00.5</div><div class="timeline-desc">소방관 태블릿 알림 수신 · 릴레이 연결</div></div></li><li class="timeline-item"><div class="timeline-dot" style="background:var(--warning);"></div><div><div class="timeline-time" style="color:#fdba74;">T+00:01</div><div class="timeline-desc">Layer D 판정: A not_clear, B clear, C unknown</div></div></li>`;
+  document.getElementById('moduleAliveText').textContent='24';document.getElementById('moduleAliveText').style.color='var(--clear)';
+  updateMods(24,{A:8,B:8,C:5},18);document.getElementById('dRoomCInfo').textContent='모듈 5/8 생존 · 데이터 부족';
+}
+
+// ===== MODULE DOTS =====
+const nD=document.getElementById('normalModuleDots');for(let i=0;i<24;i++){const d=document.createElement('div');d.className='module-dot';nD.appendChild(d);}
+const dD=document.getElementById('disasterModuleDots');for(let i=0;i<24;i++){const d=document.createElement('div');d.className='module-dot';if(i>=21)d.classList.add('dead');dD.appendChild(d);}
 </script>
 </body>
 </html>
