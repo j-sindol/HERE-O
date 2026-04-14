@@ -328,3 +328,18 @@ mydocs/
 AI/
 *.aar
 *.onnx
+
+# =============================================================================
+# Claude Harness 4-document work tracking (local only, not team deliverable)
+# =============================================================================
+# 루트 하네스 4문서 — Claude 세션 + SSAFY task_1~6 병합 작업 추적용
+docs/plan.md
+docs/task.md
+docs/history.md
+docs/checklist.md
+
+# 스택별 4문서 (api / csi / esp-node / dashboard 등 각 스택의 자체 진행 추적)
+api/docs/
+csi/docs/
+esp-node/docs/
+dashboard/docs/
