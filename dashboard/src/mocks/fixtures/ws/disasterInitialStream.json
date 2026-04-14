@@ -1,0 +1,58 @@
+{
+  "mode": "disaster",
+  "type": "stream",
+  "timestamp": 1712567900000,
+  "session_id": "sess_abc",
+  "disaster_trigger": {
+    "source": "fire_alarm",
+    "triggered_at": 1712567890000,
+    "elapsed_seconds": 1
+  },
+  "events": [
+    { "time": "T+00:00", "desc": "화재경보기 트리거 수신", "dotColor": "var(--danger)", "textColor": "#fca5a5" },
+    { "time": "T+00:00.3", "desc": "GW wake → 중앙 서버 세션 생성", "dotColor": "var(--warning)", "textColor": "#fdba74" },
+    { "time": "T+00:00.5", "desc": "소방관 태블릿 알림 수신 · 릴레이 연결", "dotColor": "var(--cyan)", "textColor": "var(--cyan)" },
+    { "time": "T+00:01", "desc": "Layer D 판정: A not_clear, B clear, C unknown", "dotColor": "var(--warning)", "textColor": "#fdba74" }
+  ],
+  "rooms": [
+    {
+      "room_id": "A",
+      "display_name": "거실 (A)",
+      "layer_a_snapshot": { "state": "occupied", "estimated_persons": 2, "seconds_before_trigger": 300 },
+      "layer_b_current": { "motion_detected": true, "static_signature": false, "likelihood": 0.78, "confidence": 0.55 },
+      "layer_d_verdict": "not_clear",
+      "layer_e_movement_log": [{ "from": "A", "to": "hallway", "at": 1712567895000 }],
+      "blocks": [{ "x": 0, "y": 0, "likelihood": 0.2 }, { "x": 0, "y": 1, "likelihood": 0.8 }],
+      "info": ["• 5분 전: 2명 확인", "• 현재: 움직임 감지 (0.78)", "• 이동: A → 복도"]
+    },
+    {
+      "room_id": "B",
+      "display_name": "안방 (B)",
+      "layer_a_snapshot": { "state": "clear", "estimated_persons": 0, "seconds_before_trigger": 300 },
+      "layer_b_current": { "motion_detected": false, "static_signature": false, "likelihood": 0.08, "confidence": 0.86 },
+      "layer_d_verdict": "clear",
+      "layer_e_movement_log": [],
+      "blocks": [{ "x": 0, "y": 0, "likelihood": 0.08 }],
+      "info": ["• 현재 유효 motion 없음"]
+    },
+    {
+      "room_id": "C",
+      "display_name": "부엌 (C)",
+      "layer_a_snapshot": { "state": "clear", "estimated_persons": 0, "seconds_before_trigger": 300 },
+      "layer_b_current": { "motion_detected": false, "static_signature": false, "likelihood": 0.16, "confidence": 0.41 },
+      "layer_d_verdict": "unknown",
+      "layer_e_movement_log": [],
+      "blocks": [{ "x": 0, "y": 0, "likelihood": 0.18 }, { "x": 1, "y": 1, "likelihood": 0.14 }],
+      "info": ["모듈 6/8 생존 · confidence 저하"]
+    }
+  ],
+  "modules": {
+    "total": 24,
+    "alive": 22,
+    "projected_alive_in_60s": 16
+  },
+  "occupants": [
+    { "id": 0, "label": "재실자 ①", "x": -1.7, "z": -2.2, "likelihood": 0.9, "status": "A방 · 움직임 감지", "room": "A" },
+    { "id": 1, "label": "재실자 ②", "x": -2.4, "z": -0.5, "likelihood": 0.78, "status": "A방 · 움직임 감지", "room": "A" }
+  ]
+}

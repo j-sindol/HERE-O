@@ -1,0 +1,139 @@
+[
+  {
+    "at_sec": 3,
+    "mode": "disaster",
+    "type": "stream",
+    "timestamp": 1712567903000,
+    "session_id": "sess_abc",
+    "occupant_updates": [{ "id": 0, "patch": { "x": -0.7, "z": -2.5, "likelihood": 0.88, "status": "A방 · 이동 중 →" } }]
+  },
+  {
+    "at_sec": 5,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567905000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:05", "desc": "재실자① A방 → 문 방향 이동 감지", "dotColor": "#eab308", "textColor": "#fde047" }],
+    "occupant_updates": [{ "id": 0, "patch": { "x": 0.2, "z": -1.5, "likelihood": 0.85, "status": "A→복도 이동 중" } }],
+    "room_updates": [{ "id": "A", "patch": { "info": ["• 5분 전: 2명 확인", "• 현재: 움직임 감지 (0.78)", "• 이동: 재실자① A → 복도 방향"] } }]
+  },
+  {
+    "at_sec": 8,
+    "mode": "disaster",
+    "type": "stream",
+    "timestamp": 1712567908000,
+    "session_id": "sess_abc",
+    "occupant_updates": [{ "id": 1, "patch": { "likelihood": 0.82, "status": "A방 · 움직임 약화" } }]
+  },
+  {
+    "at_sec": 10,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567910000,
+    "session_id": "sess_abc",
+    "events": [
+      { "time": "T+00:10", "desc": "방 C 센서 2개 패킷 열화 · residual 상승", "dotColor": "var(--text-dim)", "textColor": "var(--text-dim)" },
+      { "time": "T+00:10", "desc": "재실자① A-B 경계 문 근처 감지", "dotColor": "#eab308", "textColor": "#fde047" }
+    ],
+    "occupant_updates": [{ "id": 0, "patch": { "x": 0.2, "z": -1.5, "likelihood": 0.82, "status": "A-B 문 근처" } }],
+    "room_updates": [{ "id": "C", "patch": { "info": ["모듈 6/8 생존 · 링크 열화", "• packet_health 저하", "• confidence 재계산 중"] } }],
+    "sensor_updates": [
+      { "id": "C1", "patch": { "telemetry": { "rssiDbm": -81, "packetHealth": 0.62, "residualScore": 0.26, "fingerprintDistance": 0.29, "lastSeenSec": 11 } } },
+      { "id": "C5", "patch": { "telemetry": { "rssiDbm": -83, "packetHealth": 0.58, "residualScore": 0.31, "fingerprintDistance": 0.32, "lastSeenSec": 12 } } }
+    ]
+  },
+  {
+    "at_sec": 15,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567915000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:15", "desc": "재실자② A방 정적 시그니처 — 움직임 정지", "dotColor": "var(--danger)", "textColor": "#fca5a5" }],
+    "occupant_updates": [{ "id": 1, "patch": { "likelihood": 0.9, "status": "A방 · ⚠ 정적 감지" } }],
+    "room_updates": [{ "id": "A", "patch": { "info": ["• 5분 전: 2명 확인", "• 현재: 재실자② 정적 (likelihood 0.90)", "• 이동: 재실자① A → 복도 방향"] } }]
+  },
+  {
+    "at_sec": 18,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567918000,
+    "session_id": "sess_abc",
+    "events": [
+      { "time": "T+00:18", "desc": "재실자① B방 진입 감지", "dotColor": "#eab308", "textColor": "#fde047" },
+      { "time": "T+00:18", "desc": "B방 판정 변경: CLEAR → NOT_CLEAR", "dotColor": "var(--danger)", "textColor": "#fca5a5" }
+    ],
+    "occupant_updates": [{ "id": 0, "patch": { "x": 2.2, "z": -1.9, "likelihood": 0.72, "status": "B방 진입 중", "room": "B" } }],
+    "room_updates": [{ "id": "B", "patch": { "verdict": "not_clear", "info": ["• 재실자① 진입 감지", "• 서측 공유벽 through-wall 매치"] } }]
+  },
+  {
+    "at_sec": 20,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567920000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:20", "desc": "방 C 센서 추가 손실: 4/8 생존", "dotColor": "var(--danger)", "textColor": "#fca5a5" }],
+    "occupant_updates": [{ "id": 0, "patch": { "x": 3.2, "z": -1.5, "likelihood": 0.65, "status": "B방 · 움직임 감지" } }],
+    "room_updates": [
+      { "id": "A", "patch": { "info": ["• 재실자① B방 이동 완료", "• 현재: 재실자② 정적 (likelihood 0.90)", "• 재실자② A방 잔류 — 정적"] } },
+      { "id": "C", "patch": { "info": ["모듈 4/8 생존 · 판정 불가", "• ext/thru 페어 손실", "• confidence 급감"] } }
+    ],
+    "sensor_updates": [
+      { "id": "C5", "patch": { "status": "dead", "telemetry": { "rssiDbm": -96, "packetHealth": 0, "lastSeenSec": 21 } } },
+      { "id": "C8", "patch": { "status": "dead", "telemetry": { "rssiDbm": -96, "packetHealth": 0, "lastSeenSec": 22 } } }
+    ]
+  },
+  {
+    "at_sec": 25,
+    "mode": "disaster",
+    "type": "stream",
+    "timestamp": 1712567925000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:25", "desc": "재실자① B방 움직임 약화", "dotColor": "var(--text-dim)", "textColor": "var(--text-dim)" }],
+    "occupant_updates": [{ "id": 0, "patch": { "likelihood": 0.55, "status": "B방 · 움직임 약화" } }]
+  },
+  {
+    "at_sec": 30,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567930000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:30", "desc": "재실자② A방 바닥 레벨 감지 — 쓰러짐 추정", "dotColor": "var(--danger)", "textColor": "#fca5a5" }],
+    "occupant_updates": [{ "id": 1, "patch": { "likelihood": 0.95, "status": "A방 · ⚠⚠ 바닥 감지" } }],
+    "room_updates": [{ "id": "A", "patch": { "info": ["• 재실자① B방 이동 완료", "• ⚠ 재실자② 바닥 레벨 — 쓰러짐?", "• 재실자② A방 잔류 — 정적"] } }]
+  },
+  {
+    "at_sec": 35,
+    "mode": "disaster",
+    "type": "stream",
+    "timestamp": 1712567935000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:35", "desc": "재실자① B방 정적 시그니처 전환", "dotColor": "var(--warning)", "textColor": "#fdba74" }],
+    "occupant_updates": [{ "id": 0, "patch": { "likelihood": 0.48, "status": "B방 · 정적 전환" } }]
+  },
+  {
+    "at_sec": 45,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567945000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:45", "desc": "A방 공유벽 센서 1개 응답 중단", "dotColor": "var(--warning)", "textColor": "#fdba74" }],
+    "sensor_updates": [{ "id": "A5", "patch": { "status": "dead", "telemetry": { "rssiDbm": -96, "packetHealth": 0, "lastSeenSec": 45 } } }]
+  },
+  {
+    "at_sec": 50,
+    "mode": "disaster",
+    "type": "stream",
+    "timestamp": 1712567950000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+00:50", "desc": "재실자② A방 미약한 움직임 재개", "dotColor": "#eab308", "textColor": "#fde047" }],
+    "occupant_updates": [{ "id": 1, "patch": { "likelihood": 0.88, "status": "A방 · 미약한 움직임" } }]
+  },
+  {
+    "at_sec": 60,
+    "mode": "disaster",
+    "type": "event",
+    "timestamp": 1712567960000,
+    "session_id": "sess_abc",
+    "events": [{ "time": "T+01:00", "desc": "1분 경과: A방 재실자② 긴급 구조 권고", "dotColor": "var(--danger)", "textColor": "#fca5a5" }]
+  }
+]

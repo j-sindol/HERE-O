@@ -1,0 +1,49 @@
+{
+  "mode": "normal",
+  "type": "heartbeat",
+  "timestamp": 1712567890123,
+  "session_id": "sess_abc",
+  "duty_state": "sleeping",
+  "baseline": {
+    "status": "learned",
+    "progress": 0.82,
+    "last_recalibrated_at": 1712500000
+  },
+  "rooms": [
+    {
+      "room_id": "A",
+      "display_name": "거실 (A)",
+      "state": "clear",
+      "confidence": 0.87,
+      "residual_score": 0.08,
+      "fingerprint_distance": 0.05,
+      "zones_populated_count": 0,
+      "info": ["baseline stable", "외부 송신 없음"]
+    },
+    {
+      "room_id": "B",
+      "display_name": "안방 (B)",
+      "state": "clear",
+      "confidence": 0.91,
+      "residual_score": 0.06,
+      "fingerprint_distance": 0.04,
+      "zones_populated_count": 0,
+      "info": ["baseline stable"]
+    },
+    {
+      "room_id": "C",
+      "display_name": "부엌 (C)",
+      "state": "clear",
+      "confidence": 0.85,
+      "residual_score": 0.09,
+      "fingerprint_distance": 0.06,
+      "zones_populated_count": 0,
+      "info": ["baseline stable"]
+    }
+  ],
+  "modules": {
+    "total": 24,
+    "alive": 24,
+    "weakest_rssi_dbm": -68
+  }
+}
