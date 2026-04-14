@@ -1,7 +1,7 @@
 # Phase 3-3: 사용자 스토리 v2 초안
 
-> 대상 공유 문서: `docs/projects/see-through/progress/phase3-3-사용자스토리.md`
-> 상위 초안: `docs/see-through-v2-drafts/planning/01-기획/사용자-스토리.md`
+> 대상 공유 문서: `docs/01-기획/사용자-스토리.md`
+> 상위 초안 스냅샷: `docs/archive/see-through-v2-drafts/planning/01-기획/사용자-스토리.md`
 
 ---
 

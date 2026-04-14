@@ -1,7 +1,7 @@
 # Phase 4-3: 환경 설정 v2 초안
 
-> 대상 공유 문서: `docs/projects/see-through/progress/phase4-3-환경설정.md`
-> 상위 초안: `docs/see-through-v2-drafts/planning/03-개발/환경-설정.md`
+> 대상 공유 문서: `docs/03-개발/환경-설정.md`
+> 상위 초안 스냅샷: `docs/archive/see-through-v2-drafts/planning/03-개발/환경-설정.md`
 
 ---
 

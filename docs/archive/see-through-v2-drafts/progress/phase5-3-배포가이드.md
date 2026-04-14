@@ -1,7 +1,7 @@
 # Phase 5-3: 배포 가이드 v2 초안
 
-> 대상 공유 문서: `docs/projects/see-through/progress/phase5-3-배포가이드.md`
-> 상위 초안: `docs/see-through-v2-drafts/planning/05-배포-운영/배포-가이드.md`
+> 대상 공유 문서: `docs/05-배포-운영/배포-가이드.md`
+> 상위 초안 스냅샷: `docs/archive/see-through-v2-drafts/planning/05-배포-운영/배포-가이드.md`
 
 ---
 

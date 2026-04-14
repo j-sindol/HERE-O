@@ -1,7 +1,7 @@
 # 서비스 가치 심화 검토 v2 초안
 
-> 대상 공유 문서: `docs/projects/see-through/planning/SERVICE_VALUE_REVIEW.md`
-> 기준 문서: `STRATEGY_RESET_v2.md`, `PRD_v2.md`, `decisions.md D10~D20`
+> 대상 공유 문서: `docs/01-기획/SERVICE_VALUE_REVIEW.md`
+> 기준 문서: `docs/01-기획/STRATEGY_RESET.md`, `docs/01-기획/PRD.md`, `docs/decisions.md D10~D20`
 
 ---
 

@@ -1,7 +1,7 @@
 # planning 미결 이슈 관리 v2 초안
 
-> 대상 공유 문서: `docs/projects/see-through/planning/ISSUE.md`
-> 기준 문서: `STRATEGY_RESET_v2.md`, `PRD_v2.md`, `decisions.md`
+> 대상 공유 문서: `docs/01-기획/ISSUE.md`
+> 기준 문서: `docs/01-기획/STRATEGY_RESET.md`, `docs/01-기획/PRD.md`, `docs/decisions.md`
 
 ---
 

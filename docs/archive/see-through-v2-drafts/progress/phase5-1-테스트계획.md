@@ -1,7 +1,7 @@
 # Phase 5-1: 테스트 계획 v2 초안
 
-> 대상 공유 문서: `docs/projects/see-through/progress/phase5-1-테스트계획.md`
-> 상위 초안: `docs/see-through-v2-drafts/planning/04-테스트/테스트-계획서.md`
+> 대상 공유 문서: `docs/04-테스트/테스트-계획서.md`
+> 상위 초안 스냅샷: `docs/archive/see-through-v2-drafts/planning/04-테스트/테스트-계획서.md`
 
 ---
 
