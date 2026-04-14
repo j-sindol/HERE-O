@@ -77,6 +77,7 @@
 | 02-설계/화면-설계서.md | ✅ 완료 | 평시/재난 UI · Layer drill-down |
 | 02-설계/API-명세서.md | ✅ 완료 | REST + WebSocket (normal/disaster/calibration) |
 | 02-설계/데이터-설계.md | ✅ 완료 | ERD · 보존 정책 (P5/P6) |
+| 02-설계/통신-저장-아키텍처.md | 📝 제안 | edge-first + central summary backup 검토안 |
 | 03-개발/개발-컨벤션.md | ✅ 완료 | fe/be/ai/emb/api domain 정렬 |
 | 03-개발/환경-설정.md | ✅ 완료 | React 19 / Java 21 / Python 3.12 / ESP-IDF v5.x |
 | 03-개발/ESP32-PoC.md | ✅ 완료 | Wake 500ms 목표 Step 4 추가 |
