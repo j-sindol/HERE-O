@@ -11,9 +11,9 @@
 ## 입력 문서
 
 - [../BOUNDARY.md](../BOUNDARY.md)
-- [../STRATEGY_RESET.md](../STRATEGY_RESET.md)
+- [../STRATEGY_RESET_v2.md](../STRATEGY_RESET_v2.md)
 - [../SERVICE_VALUE_REVIEW.md](../SERVICE_VALUE_REVIEW.md)
-- [../01-기획/PRD.md](../01-기획/PRD.md)
+- [../01-기획/PRD_v2.md](../01-기획/PRD_v2.md)
 - [../RF_STRUCTURAL_PRIOR.md](../RF_STRUCTURAL_PRIOR.md)
 
 ## 산출물

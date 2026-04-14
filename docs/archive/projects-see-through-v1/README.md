@@ -14,6 +14,9 @@
 - [progress/README.md](progress/README.md)
   단계별 진행 기록, 결정 로그, 기술 검증 메모를 모아둔 폴더다.
 
+- [archive/README.md](archive/README.md)
+  공식 기준에서 제외된 superseded 문서를 보존하는 폴더다.
+
 ---
 
 ## 기준 정리
@@ -30,5 +33,6 @@
 
 1. [planning/README.md](planning/README.md)
 2. [planning/BOUNDARY.md](planning/BOUNDARY.md)
-3. [planning/00-프로젝트-관리/plan.md](planning/00-프로젝트-관리/plan.md)
-4. [planning/01-기획/PRD.md](planning/01-기획/PRD.md)
+3. [planning/STRATEGY_RESET_v2.md](planning/STRATEGY_RESET_v2.md)
+4. [planning/01-기획/PRD_v2.md](planning/01-기획/PRD_v2.md)
+5. [progress/phase3-4-화면설계-v2.md](progress/phase3-4-화면설계-v2.md)

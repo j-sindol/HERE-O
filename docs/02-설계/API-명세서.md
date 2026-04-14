@@ -1,8 +1,8 @@
-# Phase 3-5: API 명세 v2
+# API 명세서
 
 > **상태**: v2 확정 (04/13) — D13/D14/D17 기반
 > **이전 버전**: `phase3-5-API명세.md` (v1, 04/08 — supersede됨)
-> **상위 문서**: `../planning/STRATEGY_RESET_v2.md` / `../planning/01-기획/PRD_v2.md`
+> **상위 문서**: `../01-기획/STRATEGY_RESET.md` / `../01-기획/PRD.md`
 
 ---
 
@@ -211,4 +211,4 @@ HTTP 상태 + JSON 에러 본문:
 
 - `phase3-6-데이터설계-v2.md` — 서버 측 저장 구조
 - `phase3-4-화면설계-v2.md` — 프론트가 이 API를 어떻게 쓰는지
-- `../planning/01-기획/PRD_v2.md` — F1~F10 기능 정의
+- `../01-기획/PRD.md` — F1~F10 기능 정의

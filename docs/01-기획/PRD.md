@@ -4,7 +4,7 @@
 > **활용 오픈소스**: `RuView`
 > **버전**: 2.0 (04/13) — 04/13 피벗 + D10~D20 확정 반영
 > **상태**: **확정**. v1 `PRD.md`는 supersede
-> **상위 문서**: [../STRATEGY_RESET_v2.md](../STRATEGY_RESET_v2.md) / [../../progress/decisions.md](../../progress/decisions.md)
+> **상위 문서**: [STRATEGY_RESET.md](STRATEGY_RESET.md) / [../decisions.md](../decisions.md)
 
 ---
 
@@ -148,7 +148,7 @@
 - **P6**. 접근 감사 로그
 - **P7**. 동거인 명문 동의
 
-상세는 `STRATEGY_RESET_v2.md §8` 및 `decisions.md D16` 참조.
+상세는 `STRATEGY_RESET.md §8` 및 `decisions.md D16` 참조.
 
 ---
 
@@ -181,7 +181,7 @@
 
 ## 10. 확장 경로 (Tier 1 한정)
 
-상세 Tier 1~3은 `STRATEGY_RESET_v2.md §14` 참조. MVP 관점에서는:
+상세 Tier 1~3은 `STRATEGY_RESET.md §14` 참조. MVP 관점에서는:
 
 - **침실·욕실 낙상 감지**: 엔진 재사용, 어댑터 추가로 확장 가능
 - **가스 누출 대응**: 외부 가스 감지기 트리거 입력 연동만 추가
@@ -228,12 +228,12 @@
 
 ## 14. 관련 문서
 
-- `../STRATEGY_RESET_v2.md` — 전략 정렬 (상위 문서)
-- `../../progress/decisions.md` — 의사결정 로그 (D10~D20)
+- `../STRATEGY_RESET.md` — 전략 정렬 (상위 문서)
+- `../decisions.md` — 의사결정 로그 (D10~D20)
 - `../01-기획/소방-인터뷰-질문지.md` — 소방관 인터뷰 준비
-- `../../progress/phase3-4-화면설계.md` — 화면 설계 (v2 기준으로 trim 예정)
-- `../../progress/phase3-5-API명세.md` — API 명세 (v2 기준으로 trim 예정)
-- `../../progress/phase3-6-데이터설계.md` — ERD (v2 기준으로 trim 예정)
+- `../02-설계/화면-설계서.md` — 화면 설계 v2
+- `../02-설계/API-명세서.md` — API 명세 v2
+- `../02-설계/데이터-설계.md` — ERD v2
 
 ---
 

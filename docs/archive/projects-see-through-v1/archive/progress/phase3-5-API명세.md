@@ -1,6 +1,6 @@
 # Phase 3-5: API 명세 (베이스라인)
 
-> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [phase3-5-API명세-v2.md](phase3-5-API명세-v2.md)**.
+> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [phase3-5-API명세-v2.md](../../progress/phase3-5-API명세-v2.md)**.
 > breathing.bpm / triage / person_id 필드는 제거되고, 평시/재난 두 채널 구조로 재설계됨.
 
 > **상태**: 베이스라인 확정 (04/08) — 상세 기획 확정 후 업데이트 예정

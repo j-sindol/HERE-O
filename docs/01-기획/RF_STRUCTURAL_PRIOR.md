@@ -4,7 +4,7 @@
 > **문서 레이어**: `planning` 안에서 관리되는 서비스 프로젝트 연구 메모  
 > **활용 오픈소스**: `RuView`  
 > **문서 상태**: 제품 확정안이 아닌 `상위 연구 가설`  
-> **관련 문서**: [STRATEGY_RESET.md](STRATEGY_RESET.md), [SERVICE_VALUE_REVIEW.md](SERVICE_VALUE_REVIEW.md), [01-기획/PRD.md](01-기획/PRD.md)
+> **관련 문서**: [STRATEGY_RESET.md](STRATEGY_RESET.md), [SERVICE_VALUE_REVIEW.md](SERVICE_VALUE_REVIEW.md), [PRD.md](PRD.md)
 
 ---
 

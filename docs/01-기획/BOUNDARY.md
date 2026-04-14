@@ -31,7 +31,7 @@
 ### planning
 
 `planning`은 `see-through` 프로젝트 문서를 모아둔 패키지다.  
-이전 이름은 `semi_plan`이었고, 현재는 `docs/projects/see-through/planning/` 아래에서 관리한다.
+이전 이름은 `semi_plan`이었고, 현재는 `docs/01-기획/` 등 `docs/` 하위 번호 폴더 구조로 관리한다 (2026-04-14 평탄화).
 
 즉, 아래처럼 이해하면 된다.
 

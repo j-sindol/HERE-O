@@ -1,6 +1,6 @@
 # Phase 3-6: 데이터 설계 ERD (베이스라인)
 
-> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [phase3-6-데이터설계-v2.md](phase3-6-데이터설계-v2.md)**.
+> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [phase3-6-데이터설계-v2.md](../../progress/phase3-6-데이터설계-v2.md)**.
 > breathing_bpm / triage / person_id 컬럼 제거, Layer A/B/E + baseline/residual/fingerprint 테이블 추가.
 
 > **상태**: 베이스라인 확정 (04/08) — 상세 기획 확정 후 업데이트 예정

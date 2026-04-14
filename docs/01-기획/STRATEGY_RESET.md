@@ -1,10 +1,10 @@
-# planning Strategy Reset v2
+# Strategy Reset
 
 > **문서 레이어**: `planning` 안에서 관리되는 서비스 프로젝트 상위 전략 문서
 > **활용 오픈소스**: `RuView`
 > **작성일**: 2026-04-13
 > **상태**: **확정 (D10~D20 기반)**. v1은 supersede 됨.
-> **관련 문서**: [../progress/decisions.md](../progress/decisions.md) (D10~D20) / [STRATEGY_RESET.md](STRATEGY_RESET.md) (v1, 역사 보존)
+> **관련 문서**: [../decisions.md](../decisions.md) (D10~D20) / [../archive/projects-see-through-v1/archive/planning/STRATEGY_RESET.md](../archive/projects-see-through-v1/archive/planning/STRATEGY_RESET.md) (v1, 역사 보존)
 
 ---
 
@@ -329,8 +329,8 @@ L5 실행 — 본 문서(v2) 및 PRD_v2, 나머지 문서 작성
 
 ## 18. 다음 단계
 
-1. `PRD_v2.md` 작성 (본 문서의 MVP 기능·KPI 상세화)
+1. `PRD.md` 작성 (본 문서의 MVP 기능·KPI 상세화)
 2. 기존 `phase3-4 화면설계`, `phase3-5 API 명세`, `phase3-6 데이터 설계` 문서를 본 v2 기준으로 trim
 3. 프론트 프로토타입 스캐폴드 착수 (React/Vite + mock WebSocket)
-4. 소방관 인터뷰 병렬 진행 (질문지: `planning/01-기획/소방-인터뷰-질문지.md`)
+4. 소방관 인터뷰 병렬 진행 (질문지: `01-기획/소방-인터뷰-질문지.md`)
 5. 인터뷰 결과 누적되면 본 문서에 보강

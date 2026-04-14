@@ -1,6 +1,6 @@
 # Phase 3-4: 화면 설계
 
-> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [phase3-4-화면설계-v2.md](phase3-4-화면설계-v2.md)**.
+> ⚠️ **이 문서는 superseded. 현재 공식 기준은 [phase3-4-화면설계-v2.md](../../progress/phase3-4-화면설계-v2.md)**.
 > Observatory 기반 Three.js 시네마틱 방향은 폐기, React 컴포넌트 기반으로 전환됨.
 
 > **상태**: 확정 (04/08)
