@@ -55,13 +55,62 @@
 
 ### 3-4. 접근 토큰 (P3)
 
-| Method | Path | 용도 |
-|---|---|---|
-| POST | `/api/v2/auth/qr-redeem` | 현관 QR → 로컬 AP 접속 시 토큰 발급 (2시간) |
-| POST | `/api/v2/auth/revoke` | 주민이 원격 토큰 취소 |
-| GET | `/api/v2/auth/active` | 현재 활성 토큰 목록 (P6 감사용) |
+| Method | Path | 용도 | 인증 |
+|---|---|---|---|
+| POST | `/api/v2/auth/badge-login` | 소방관 배지 로그인 (평시) — Firefighter 계정 활성화 | **anonymous accessible** (배지 payload + 소방청 사전 등록 키로 검증) |
+| POST | `/api/v2/auth/qr-redeem` | **Fallback**: 중앙 서버 장애 시 현관 QR → 로컬 AP 접속 시 토큰 발급 (2시간) | **anonymous accessible** (QR payload의 서명된 nonce로 검증, D21) |
+| POST | `/api/v2/auth/revoke` | 주민/관리자 원격 토큰 취소 | Resident/Admin |
+| GET | `/api/v2/auth/active` | 현재 활성 토큰 목록 (P6 감사용) | Resident/Admin |
 
-### 3-5. 감사 로그 (P6)
+> **인증 부트스트랩 원칙 (D21)**: `badge-login`과 `qr-redeem`은 토큰을 **발급하는** 엔드포인트이므로 **Bearer 토큰 요구 대상에서 면제**된다. 대신 각 엔드포인트는 자체 검증 payload(배지 서명, QR nonce)를 갖는다. 이 외 모든 엔드포인트는 §6 인증 헤더 규칙을 따른다.
+
+### 3-5. Disaster-Scoped Session (DSS, D21)
+
+재난 세션 생명주기 동안에만 중앙 관제 서버가 유지하는 세션 관련 엔드포인트. 평시 게이트웨이 ↔ 중앙 서버 간 통신은 keepalive만 존재한다.
+
+| Method | Path | 용도 | 호출 주체 |
+|---|---|---|---|
+| POST | `/api/v2/dss/heartbeat` | 평시 TLS keepalive (3~5분 주기, payload 없음) | 가정 게이트웨이 → 중앙 서버 |
+| POST | `/api/v2/dss/register` | 재난 트리거 시 Disaster Session 생성 + 관할 소방관 알림 | 가정 게이트웨이 → 중앙 서버 |
+| POST | `/api/v2/dss/disconnect` | 재난 종료 시 세션 완전 삭제 + 토큰 폐기 | 가정 게이트웨이 또는 중앙 서버 자동 |
+| GET | `/api/v2/dss/current` | 현재 활성 세션의 reverse tunnel URL 조회 | Firefighter 태블릿 (notification 수신 후) |
+
+#### DSS register 요청 포맷
+
+```json
+{
+  "gateway_id": "gw_hash_abc123",
+  "trigger_source": "fire_alarm | manual | gas_sensor",
+  "trigger_timestamp": 1712567890000,
+  "room_count": 3,
+  "jurisdiction_hash": "jh_xyz789"
+}
+```
+
+#### DSS register 응답 포맷
+
+```json
+{
+  "session_id": "dss_sess_abc",
+  "reverse_tunnel_url": "wss://relay.region-a.see-through.io/tunnel/dss_sess_abc",
+  "dispatched_firefighter_count": 4,
+  "expires_at": 1712575090000
+}
+```
+
+#### 중앙 서버 → 소방관 태블릿 Push 포맷
+
+```json
+{
+  "event": "dispatch",
+  "session_id": "dss_sess_abc",
+  "address_alias": "관할 A구 화재 #2026-1234",
+  "dashboard_url": "https://tablet.see-through.io/sess/dss_sess_abc",
+  "firefighter_token": "<JWT 2h>"
+}
+```
+
+### 3-6. 감사 로그 (P6)
 
 | Method | Path | 용도 |
 |---|---|---|
@@ -186,10 +235,10 @@ HTTP 상태 + JSON 에러 본문:
 
 ## 6. 인증·보안 헤더
 
-- 모든 요청: `Authorization: Bearer <token>`
+- **원칙**: 모든 요청은 `Authorization: Bearer <token>`. **예외는 §3-4 인증 부트스트랩 2건 (`badge-login`, `qr-redeem`)에 한함** (D21)
 - 토큰 종류:
   - **Resident**: 주민 앱용 (평시 조회 최소 정보)
-  - **Firefighter**: 소방관 QR 발급 (2시간 유효, 재난 데이터 접근)
+  - **Firefighter**: 재난 시 중앙 서버 push로 발급 (2시간 유효, 재난 데이터 접근) + fallback QR redeem 경로 (D21)
   - **Admin**: 설치·관리자 (baseline 재학습 등)
 - 모든 요청은 **P6 감사 로그**에 기록
 
