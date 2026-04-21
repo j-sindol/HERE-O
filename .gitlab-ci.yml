@@ -13,7 +13,7 @@ build-backend:
     - docker build -t $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA ./backend
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"
 
 # ─── Build Frontend ───────────────────────────────────────────────────────────
@@ -23,15 +23,15 @@ build-frontend:
     - docker build --build-arg VITE_API_TARGET=http://$EC2_HOST -t $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA ./front
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "dev"
 
 # ─── Deploy ───────────────────────────────────────────────────────────────────
 deploy:
   stage: deploy
   script:
-    # 이미지 태깅 및 푸시
-    - docker login -u $DOCKER_HUB_USER -p $DOCKER_HUB_PASSWORD
+    # 이미지 태깅 및 푸시 (password는 stdin으로 전달 — 프로세스 리스트 노출 방지)
+    - echo "$DOCKER_HUB_PASSWORD" | docker login -u "$DOCKER_HUB_USER" --password-stdin
     - docker tag $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA $BACKEND_IMAGE:latest
     - docker tag $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA $FRONTEND_IMAGE:latest
     - docker push $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA
@@ -54,7 +54,7 @@ deploy:
     # 앱 컨테이너만 업데이트 (postgres/mongo는 유지)
     - docker compose pull backend frontend
     - docker compose up -d --no-deps backend frontend
-    # backend가 준비될 때까지 대기 후 nginx 재시작 (upstream IP 갱신)
+    # backend가 준비될 때까지 대기 (최초 배포 시 DB 초기화 완료 보장)
     - |
       echo "Waiting for backend to be ready..."
       for i in $(seq 1 30); do
@@ -65,12 +65,12 @@ deploy:
         echo "  attempt $i/30..."
         sleep 2
       done
+    # nginx 기동 (upstream IP는 nginx.conf의 resolver가 10초 내 자동 갱신)
     - docker compose up -d nginx
-    - docker restart nginx
     # 이전 이미지 정리
     - docker image prune -af --filter "until=1h"
   rules:
-    - if: $CI_COMMIT_BRANCH == "master"
+    - if: $CI_COMMIT_BRANCH == "main"
   environment:
     name: production
     url: http://$EC2_HOST
