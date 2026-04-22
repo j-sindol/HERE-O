@@ -20,7 +20,7 @@ build-backend:
 build-frontend:
   stage: build
   script:
-    - docker build --build-arg VITE_API_TARGET=http://$EC2_HOST -t $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA ./front
+    - docker build --build-arg VITE_API_TARGET=https://$EC2_HOST -t $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA ./front
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
@@ -48,7 +48,13 @@ deploy:
         "$POSTGRES_DB" "$POSTGRES_USER" "$POSTGRES_PASSWORD" \
         "$MONGO_DB" "$MONGO_USER" "$MONGO_PASSWORD" \
         > ~/app/.env
+    # TODO: mosquitto 재활성화 시 주석 해제
+    # - mkdir -p ~/app/mosquitto/config
+    # - cp mosquitto/config/mosquitto.conf ~/app/mosquitto/config/mosquitto.conf
     - cd ~/app
+    # external 볼륨(certbot)이 없으면 생성 — 최초 배포 대응. 이미 있으면 에러 무시
+    - docker volume create certbot_www 2>/dev/null || true
+    - docker volume create certbot_conf 2>/dev/null || true
     # 인프라 컨테이너가 없으면 먼저 띄우기 (최초 배포 대응)
     - docker compose up -d postgres mongo
     # 앱 컨테이너만 업데이트 (postgres/mongo는 유지)
@@ -65,12 +71,12 @@ deploy:
         echo "  attempt $i/30..."
         sleep 2
       done
-    # nginx 기동 (upstream IP는 nginx.conf의 resolver가 10초 내 자동 갱신)
-    - docker compose up -d nginx
+    # nginx + certbot 기동 (upstream IP는 nginx.conf의 resolver가 10초 내 자동 갱신)
+    - docker compose up -d nginx certbot
     # 이전 이미지 정리
     - docker image prune -af --filter "until=1h"
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
   environment:
     name: production
-    url: http://$EC2_HOST
+    url: https://$EC2_HOST
