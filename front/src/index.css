@@ -1,4 +1,60 @@
-@import "tailwindcss";
+@import url('https://cdn.jsdelivr.net/npm/pretendard@latest/dist/web/variable/pretendardvariable.css');
+@import 'tailwindcss';
+
+@theme {
+  /* ── Primitives ── */
+  --color-neutral-1000: #090d18;
+  --color-neutral-950:  #0c1220;
+  --color-neutral-900:  #111827;
+  --color-neutral-850:  #141e30;
+  --color-neutral-800:  #1a2438;
+  --color-neutral-750:  #1e2d42;
+  --color-neutral-700:  #2a3f5a;
+  --color-neutral-600:  #3a4558;
+  --color-neutral-500:  #4a5568;
+  --color-neutral-400:  #5a6478;
+  --color-neutral-300:  #8a9ab8;
+  --color-neutral-200:  #dde3ef;
+  --color-neutral-100:  #e8edf5;
+  --color-neutral-0:    #ffffff;
+
+  --color-blue-500:   #4e88f6;
+  --color-orange-500: #ff6b00;
+  --color-yellow-500: #f6c90e;
+  --color-red-500:    #ff4444;
+  --color-green-500:  #4dd0a0;
+  --color-map-canvas: #0a0f1c;
+
+  /* ── Semantic ── */
+  --color-surface-base:         var(--color-neutral-1000);
+  --color-surface-panel:        var(--color-neutral-950);
+  --color-surface-raised:       var(--color-neutral-900);
+  --color-surface-raised-hover: var(--color-neutral-850);
+  --color-surface-map:          var(--color-map-canvas);
+
+  --color-border-subtle:  var(--color-neutral-800);
+  --color-border-default: var(--color-neutral-750);
+  --color-border-strong:  var(--color-neutral-700);
+
+  --color-text-primary:   var(--color-neutral-100);
+  --color-text-secondary: var(--color-neutral-300);
+  --color-text-muted:     var(--color-neutral-400);
+  --color-text-disabled:  var(--color-neutral-500);
+  --color-text-faint:     var(--color-neutral-600);
+
+  --color-status-critical: var(--color-orange-500);
+  --color-status-person:   var(--color-yellow-500);
+  --color-status-fire:     var(--color-red-500);
+  --color-status-clear:    var(--color-green-500);
+  --color-status-unknown:  var(--color-neutral-500);
+
+  --color-action-primary:   var(--color-orange-500);
+  --color-action-secondary: var(--color-blue-500);
+
+  /* ── Typography ── */
+  --font-sans: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+  --font-mono: 'Pretendard Variable', Pretendard, monospace;
+}
 
 html,
 body,
@@ -8,7 +64,118 @@ body,
 
 body {
   margin: 0;
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  background: var(--color-surface-base);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@keyframes pulseYellow {
+  0%,
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px rgba(246, 201, 14, 0.7));
+  }
+  50% {
+    opacity: 0.75;
+    filter: drop-shadow(0 0 14px rgba(246, 201, 14, 0.9));
+  }
+}
+@keyframes pulseOrange {
+  0%,
+  100% {
+    opacity: 1;
+    filter: drop-shadow(0 0 6px rgba(255, 107, 0, 0.8));
+  }
+  50% {
+    opacity: 0.8;
+    filter: drop-shadow(0 0 18px rgba(255, 107, 0, 1));
+  }
+}
+@keyframes pulseRed {
+  0%,
+  100% {
+    opacity: 0.8;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes tickerScroll {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes slideIn {
+  from {
+    transform: translateX(20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@keyframes slideUp {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.pulse-person {
+  animation: pulseYellow 2s ease-in-out infinite;
+}
+.pulse-critical {
+  animation: pulseOrange 1.4s ease-in-out infinite;
+}
+.pulse-fire {
+  animation: pulseRed 1.8s ease-in-out infinite;
+}
+.blink-dot {
+  animation: blink 1s ease-in-out infinite;
+}
+.anim-fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+.anim-slide-in {
+  animation: slideIn 0.2s ease-out;
+}
+.anim-slide-up {
+  animation: slideUp 0.3s ease both;
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 4px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: var(--color-border-default);
+  border-radius: 2px;
 }
