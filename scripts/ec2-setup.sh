@@ -33,18 +33,6 @@ curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/s
 sudo apt-get install -y gitlab-runner
 sudo usermod -aG docker gitlab-runner
 
-echo "=== 앱 디렉터리 생성 ==="
-mkdir -p ~/app/nginx
-
-echo "=== 스왑 2GB 생성 (저사양 EC2 대응) ==="
-if [ ! -f /swapfile ]; then
-  sudo fallocate -l 2G /swapfile
-  sudo chmod 600 /swapfile
-  sudo mkswap /swapfile
-  sudo swapon /swapfile
-  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-fi
-
 echo "=== 방화벽 포트 안내 ==="
 echo "EC2 보안 그룹에서 다음 포트를 열어주세요:"
 echo "  - 22   (SSH)"
