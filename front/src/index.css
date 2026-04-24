@@ -4,51 +4,51 @@
 @theme {
   /* ── Primitives ── */
   --color-neutral-1000: #090d18;
-  --color-neutral-950:  #0c1220;
-  --color-neutral-900:  #111827;
-  --color-neutral-850:  #141e30;
-  --color-neutral-800:  #1a2438;
-  --color-neutral-750:  #1e2d42;
-  --color-neutral-700:  #2a3f5a;
-  --color-neutral-600:  #3a4558;
-  --color-neutral-500:  #4a5568;
-  --color-neutral-400:  #5a6478;
-  --color-neutral-300:  #8a9ab8;
-  --color-neutral-200:  #dde3ef;
-  --color-neutral-100:  #e8edf5;
-  --color-neutral-0:    #ffffff;
+  --color-neutral-950: #0c1220;
+  --color-neutral-900: #111827;
+  --color-neutral-850: #141e30;
+  --color-neutral-800: #1a2438;
+  --color-neutral-750: #1e2d42;
+  --color-neutral-700: #2a3f5a;
+  --color-neutral-600: #3a4558;
+  --color-neutral-500: #4a5568;
+  --color-neutral-400: #5a6478;
+  --color-neutral-300: #8a9ab8;
+  --color-neutral-200: #dde3ef;
+  --color-neutral-100: #e8edf5;
+  --color-neutral-0: #ffffff;
 
-  --color-blue-500:   #4e88f6;
+  --color-blue-500: #4e88f6;
   --color-orange-500: #ff6b00;
   --color-yellow-500: #f6c90e;
-  --color-red-500:    #ff4444;
-  --color-green-500:  #4dd0a0;
+  --color-red-500: #ff4444;
+  --color-green-500: #4dd0a0;
   --color-map-canvas: #0a0f1c;
 
   /* ── Semantic ── */
-  --color-surface-base:         var(--color-neutral-1000);
-  --color-surface-panel:        var(--color-neutral-950);
-  --color-surface-raised:       var(--color-neutral-900);
+  --color-surface-base: var(--color-neutral-1000);
+  --color-surface-panel: var(--color-neutral-950);
+  --color-surface-raised: var(--color-neutral-900);
   --color-surface-raised-hover: var(--color-neutral-850);
-  --color-surface-map:          var(--color-map-canvas);
+  --color-surface-map: var(--color-map-canvas);
 
-  --color-border-subtle:  var(--color-neutral-800);
+  --color-border-subtle: var(--color-neutral-800);
   --color-border-default: var(--color-neutral-750);
-  --color-border-strong:  var(--color-neutral-700);
+  --color-border-strong: var(--color-neutral-700);
 
-  --color-text-primary:   var(--color-neutral-100);
+  --color-text-primary: var(--color-neutral-100);
   --color-text-secondary: var(--color-neutral-300);
-  --color-text-muted:     var(--color-neutral-400);
-  --color-text-disabled:  var(--color-neutral-500);
-  --color-text-faint:     var(--color-neutral-600);
+  --color-text-muted: var(--color-neutral-400);
+  --color-text-disabled: var(--color-neutral-500);
+  --color-text-faint: var(--color-neutral-600);
 
   --color-status-critical: var(--color-orange-500);
-  --color-status-person:   var(--color-yellow-500);
-  --color-status-fire:     var(--color-red-500);
-  --color-status-clear:    var(--color-green-500);
-  --color-status-unknown:  var(--color-neutral-500);
+  --color-status-person: var(--color-yellow-500);
+  --color-status-fire: var(--color-red-500);
+  --color-status-clear: var(--color-green-500);
+  --color-status-unknown: var(--color-neutral-500);
 
-  --color-action-primary:   var(--color-orange-500);
+  --color-action-primary: var(--color-orange-500);
   --color-action-secondary: var(--color-blue-500);
 
   /* ── Typography ── */
