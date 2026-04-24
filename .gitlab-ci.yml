@@ -1,0 +1,81 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  BACKEND_IMAGE: $DOCKER_HUB_USER/hereo-backend
+  FRONTEND_IMAGE: $DOCKER_HUB_USER/hereo-frontend
+
+# ─── Build Backend ────────────────────────────────────────────────────────────
+build-backend:
+  stage: build
+  script:
+    - docker build -t $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA ./backend
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "dev"
+
+# ─── Build Frontend ───────────────────────────────────────────────────────────
+build-frontend:
+  stage: build
+  script:
+    - docker build --build-arg VITE_API_TARGET=https://$EC2_HOST -t $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA ./front
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "dev"
+
+# ─── Deploy ───────────────────────────────────────────────────────────────────
+deploy:
+  stage: deploy
+  script:
+    # 이미지 태깅 및 푸시 (password는 stdin으로 전달 — 프로세스 리스트 노출 방지)
+    - echo "$DOCKER_HUB_PASSWORD" | docker login -u "$DOCKER_HUB_USER" --password-stdin
+    - docker tag $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA $BACKEND_IMAGE:latest
+    - docker tag $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA $FRONTEND_IMAGE:latest
+    - docker push $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA
+    - docker push $BACKEND_IMAGE:latest
+    - docker push $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA
+    - docker push $FRONTEND_IMAGE:latest
+    # 설정 파일 배포
+    - mkdir -p ~/app/nginx
+    - cp docker-compose.yml ~/app/docker-compose.yml
+    - cp nginx/nginx.conf ~/app/nginx/nginx.conf
+    - |
+      printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nTAG=%s\nEC2_HOST=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nMONGO_DB=%s\nMONGO_USER=%s\nMONGO_PASSWORD=%s\n' \
+        "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$CI_COMMIT_SHORT_SHA" "$EC2_HOST" \
+        "$POSTGRES_DB" "$POSTGRES_USER" "$POSTGRES_PASSWORD" \
+        "$MONGO_DB" "$MONGO_USER" "$MONGO_PASSWORD" \
+        > ~/app/.env
+    - mkdir -p ~/app/mosquitto/config
+    - cp mosquitto/config/mosquitto.conf ~/app/mosquitto/config/mosquitto.conf
+    - cd ~/app
+    # external 볼륨(certbot)이 없으면 생성 — 최초 배포 대응. 이미 있으면 에러 무시
+    - docker volume create certbot_www 2>/dev/null || true
+    - docker volume create certbot_conf 2>/dev/null || true
+    # 인프라 컨테이너가 없으면 먼저 띄우기 (최초 배포 대응)
+    - docker compose up -d postgres mongo mosquitto
+    # 앱 컨테이너만 업데이트 (postgres/mongo는 유지)
+    - docker compose pull backend frontend
+    - docker compose up -d --no-deps backend frontend
+    # backend가 준비될 때까지 대기 (최초 배포 시 DB 초기화 완료 보장)
+    - |
+      echo "Waiting for backend to be ready..."
+      for i in $(seq 1 30); do
+        if docker exec backend wget -qO- http://localhost:8080/actuator/health > /dev/null 2>&1; then
+          echo "Backend is ready!"
+          break
+        fi
+        echo "  attempt $i/30..."
+        sleep 2
+      done
+    # nginx + certbot 기동 (upstream IP는 nginx.conf의 resolver가 10초 내 자동 갱신)
+    - docker compose up -d nginx certbot
+    # 이전 이미지 정리
+    - docker image prune -af --filter "until=1h"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
+  environment:
+    name: production
+    url: https://$EC2_HOST
