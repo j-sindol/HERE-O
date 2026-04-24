@@ -1,107 +1,132 @@
-# Embedded 개발 환경 셋업 노트
+# Embedded 개발 환경 셋업 가이드
 
-팀원 온보딩 시 반드시 확인해야 할 사항들을 정리한 문서.
+팀원 온보딩 시 이 문서의 지침을 순서대로 이행할 것.
 
 ---
 
-## 1. 개발 환경 요구사항
+## 1. 필수 환경 (반드시 통일)
 
 | 구성 요소 | 버전 | 비고 |
 |---|---|---|
-| ESP-IDF | v5.x | 버전 통일 필요 — 팀 내 동일 버전 사용 권장 |
-| Python | 3.11+ | ESP-IDF 내부 툴체인 및 edge-gateway |
-| CMake | 3.16+ | ESP-IDF 설치 시 자동 포함 |
+| **ESP-IDF** | **v5.5.4** | 버전 상이 시 CSI 데이터 포맷 및 라이브러리 충돌 발생 |
+| **Python** | 3.11+ | 설치 경로: `C:\Espressif\python_env\...` 확인 |
+| **Terminal** | **PowerShell** | Git Bash 사용 금지 (환경 변수 로드 및 경로 인식 불가) |
 
-> ESP-IDF 설치: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/
-
----
-
-## 2. .gitignore 관련 — 반드시 읽을 것
-
-### sdkconfig가 커밋되지 않는다
-
-`sdkconfig` 파일은 `.gitignore`에 포함되어 있다. clone 직후 빌드하면 에러가 난다.
-
-**각 프로젝트 디렉토리에서 최초 1회 실행 필요:**
-```bash
-# tx
-cd embedded/occupancy-node/tx
-idf.py set-target esp32s3
-idf.py menuconfig   # 저장 후 종료
-
-# rx
-cd embedded/occupancy-node/rx
-idf.py set-target esp32s3
-idf.py menuconfig
-
-# fire-detection-node
-cd embedded/fire-detection-node
-idf.py set-target esp32c3
-idf.py menuconfig
-```
-
-### build/ 디렉토리가 커밋되지 않는다
-
-빌드 산출물 전체(`build/`, `*.bin`, `*.elf`, `*.map` 등)는 gitignore 처리되어 있다. 매번 로컬에서 빌드해야 한다.
-
-### secrets.h / secrets.py는 커밋하지 않는다
-
-WiFi SSID, 서버 IP 등 민감 정보는 `secrets.h` (ESP) 또는 `secrets.py` (RPi)로 분리하고 gitignore에 포함되어 있다. 각자 로컬에 생성해서 사용한다.
-
-### AI 모델 파일은 커밋되지 않는다
-
-`edge-gateway/src/edge-inference/models/` 안의 `.pt`, `.onnx`, `.tflite`, `.h5` 파일은 모두 gitignore 처리되어 있다. 모델 파일은 별도 경로(S3 또는 팀 공유 드라이브)에서 받아서 로컬에 배치한다.
+> ESP-IDF 설치: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/windows-setup.html
 
 ---
 
-## 3. 빌드 방법
+## 2. VS Code 초기 설정 (IDF 인식 오류 해결)
+
+`idf.py`는 ESP-IDF 설치 시 함께 제공되는 전역 CLI 도구다. 프로젝트 폴더 안에 존재하지 않으며, 환경 변수가 로드된 상태에서만 사용 가능하다.
+
+인식되지 않을 경우 아래 설정으로 경로를 수동 할당한다.
+
+1. **Extensions**: `Espressif IDF` 확장 프로그램 설치 확인.
+2. **Settings.json 설정**:
+   - `Ctrl + Shift + P` → `Open User Settings (JSON)` 선택.
+   - 아래 항목을 기존 설정 끝에 추가. (경로의 역슬래시 `\\` 유지)
+   ```json
+   "idf.espIdfPath": "C:\\Espressif\\frameworks\\esp-idf-v5.5.4",
+   "idf.toolsPath": "C:\\Espressif\\tools",
+   "idf.pythonBinPath": "C:\\Espressif\\python_env\\idf5.5_py3.11_env\\Scripts\\python.exe"
+   ```
+3. **PowerShell 스크립트 실행 권한 해제**:
+   - 시작 메뉴에서 PowerShell을 관리자 권한으로 실행.
+   - 아래 명령어 입력 후 Y 선택.
+   ```powershell
+   Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+   ```
+
+---
+
+## 3. Git Clone 직후 조치 사항
+
+### ⚠️ sdkconfig 생성 및 타겟 설정
+
+`sdkconfig`는 `.gitignore`에 포함되어 있어 clone 직후 존재하지 않는다. 빌드 전 반드시 생성해야 한다.
+
+**VS Code 하단 상태 표시줄 이용:**
+
+1. **프로젝트 선택**: 하단 바의 `ESP-IDF: Select current project` 클릭 → 작업할 폴더(예: `fire-detection-node`) 선택.
+2. **장치 타겟 설정**:
+   - 하단 바의 `[ESP32]` 텍스트 클릭.
+   - `tx`, `rx` 프로젝트 → `esp32s3` 선택.
+   - `fire-detection-node` → `esp32c3` 선택.
+3. **Menuconfig 실행**:
+   - 하단 바의 `[톱니바퀴 아이콘]` 클릭.
+   - 설정 창에서 별도 수정 없이 `[Save]` 후 닫기.
+   - 프로젝트 루트에 `sdkconfig` 파일 생성 여부 확인.
+
+### ⚠️ 보안 및 모델 파일 수동 배치
+
+- **`secrets.h` 생성**: 각 ESP 프로젝트의 `main/` 폴더 안에 직접 생성. WiFi SSID, PW, 서버 IP 등 정의. **절대 Git에 Push 하지 않음.**
+- **AI 모델 배치**: 팀 공유 드라이브에서 `.onnx` 파일을 `edge-gateway/src/edge-inference/models/` 경로에 수동 배치.
+
+---
+
+## 4. 빌드 및 플래싱 (윈도우 기준)
 
 ### ESP 프로젝트 (tx / rx / fire-detection-node)
 
-반드시 **각 프로젝트 루트 디렉토리**에서 실행해야 한다.
+반드시 **프로젝트 루트** (`.vscode`와 `CMakeLists.txt`가 있는 폴더) 에서 실행해야 한다. `EXTRA_COMPONENT_DIRS`가 상대 경로(`../shared/components`)로 설정되어 있어 다른 경로에서 빌드하면 shared 컴포넌트를 찾지 못한다.
 
-```bash
-# 예: tx 빌드
-cd embedded/occupancy-node/tx
+**방법 1: VS Code GUI (권장)**
+
+| 아이콘 | 동작 |
+|---|---|
+| 망치 | Build (컴파일) |
+| 콘센트 | COM 포트 선택 (장치 관리자에서 확인, 예: `COM3`) |
+| 번개 | Flash (펌웨어 업로드) |
+| 모니터 | Monitor (로그 확인, 탈출: `Ctrl + ]`) |
+
+**방법 2: PowerShell 터미널**
+
+```powershell
+# 터미널 새로 열 때마다 실행 (환경 변수 로드)
+. C:\Espressif\frameworks\esp-idf-v5.5.4\export.ps1
+
+# 빌드 및 플래시
 idf.py build
-
-# 플래시
-idf.py -p /dev/ttyUSB0 flash monitor
+idf.py -p COM3 flash monitor
 ```
 
-> `EXTRA_COMPONENT_DIRS`가 상대 경로(`../shared/components`)로 설정되어 있어서, tx/rx 루트가 아닌 다른 경로에서 빌드하면 shared 컴포넌트를 찾지 못한다.
+### edge-gateway (Raspberry Pi / Jetson)
 
-### edge-gateway (Raspberry Pi)
+리눅스 환경에서 실행.
 
 ```bash
 cd embedded/edge-gateway
-pip install -r requirements.txt   # requirements.txt 작성 후 사용
+pip install -r requirements.txt
 python src/main.py
 ```
 
 ---
 
-## 4. 미완성 / 개발 필요 항목
-
-아래 항목들은 폴더·파일 구조만 잡혀 있고 실제 구현이 없다.
+## 5. 현재 개발 현황 (구현 필요 항목)
 
 ### ESP 프로젝트
-| 파일 | 상태 | 내용 |
-|---|---|---|
-| `*/main/main.c` | 뼈대만 존재 | `app_main()` 비어 있음 |
-| `*/components/*/include/*.h` | `#pragma once`만 존재 | 구조체·함수 선언 필요 |
-| `*/components/*/*.c` | include만 존재 | 실제 로직 구현 필요 |
-| `shared/components/node-config/` | 뼈대만 존재 | WiFi SSID, 서버 IP 등 공통 설정 정의 필요 |
-| `*/test/` | 빈 폴더 | ESP-IDF Unity 기반 테스트 미작성 |
 
-### edge-gateway (Raspberry Pi)
+| 항목 | 상태 |
+|---|---|
+| `*/main/main.c` | `app_main()` 비어 있음 |
+| `*/components/*/include/*.h` | `#pragma once`만 존재, 구조체·함수 선언 필요 |
+| `*/components/*/*.c` | include만 존재, 실제 로직 구현 필요 |
+| `shared/components/node-config/` | UDP 포트, MQTT 주소 등 공통 설정 정의 필요 |
+| `rx/main/main.c` | WiFi CSI 인터럽트 핸들러 등록 및 데이터 시리얼라이즈 로직 미구현 |
+| `*/test/` | ESP-IDF Unity 기반 테스트 미작성 |
+
+### edge-gateway
+
 | 항목 | 상태 |
 |---|---|
 | `requirements.txt` | 미생성 |
 | `src/main.py` | 미생성 |
-| `src/` 하위 모든 `.py` 파일 | 미생성 |
+| `src/` 하위 전체 `.py` | 미생성 |
+| MQTT 수신 → AI 추론 → 웹 전송 로직 | 미작성 |
 
 ### shared/protocol/
+
 | 항목 | 상태 |
 |---|---|
 | UDP 패킷 포맷 명세 | 미작성 |
@@ -109,8 +134,10 @@ python src/main.py
 
 ---
 
-## 5. 주의사항
+## 6. 주의사항 및 에러 대응
 
-- **ESP-IDF 버전 반드시 통일**: v5.0과 v5.2 간에도 CSI API 차이가 있으므로 팀 전체 동일 버전 사용.
-- **컴포넌트명 하이픈 포함**: `signal-transmitter`, `csi-measurement` 등 하이픈이 포함된 컴포넌트명은 ESP-IDF v5.x에서 지원하나, 일부 구버전 툴과 IDE에서 인식 못 할 수 있음.
+- **포트 인식 불능**: 장치 관리자 → 포트(COM & LPT) 확인. 드라이버 미설치 시 CP210x 또는 CH340 드라이버 설치.
+- **빌드 클린**: 원인 불명의 빌드 에러 발생 시 `[쓰레기통 아이콘 (Full Clean)]` 후 재빌드.
+- **shared/ 코드 수정 시 공지 필수**: `shared/` 폴더 수정은 tx/rx 양쪽 빌드에 즉각 영향을 미치므로 수정 전 단톡방에 반드시 공지.
 - **tx/rx 동시 플래시 주의**: 같은 WiFi 채널에서 여러 보드를 플래시할 때 충돌 가능. 한 번에 하나씩 진행.
+- **ESP-IDF 버전 반드시 통일**: v5.0과 v5.2 간에도 CSI API 차이 존재. 팀 전체 v5.5.4 고정.
