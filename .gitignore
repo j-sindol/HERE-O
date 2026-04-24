@@ -328,3 +328,7 @@ mydocs/
 AI/
 *.aar
 *.onnx
+
+**/CLAUDE.md
+.tmp-design
+.mcp.json
