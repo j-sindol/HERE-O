@@ -6,7 +6,7 @@
 
 ## 구성 요소별 핀맵
 
-### ESP32-S3 (occupancy-node)
+### ESP32-S3 (occupancy-node tx / rx)
 
 | 핀 | 연결 대상 | 용도 |
 |---|---|---|
