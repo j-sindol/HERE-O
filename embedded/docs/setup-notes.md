@@ -1,4 +1,4 @@
-# Embedded 개발 환경 셋업 가이드
+# Embedded 개발 환경 셋업 가이드 (v1.3)
 
 팀원 온보딩 시 이 문서의 지침을 순서대로 이행할 것.
 
@@ -59,9 +59,26 @@
    - 프로젝트 루트에 `sdkconfig` 파일 생성 여부 확인.
 
 ### ⚠️ 보안 및 모델 파일 수동 배치
+.gitignore에 등록된 파일들은 팀원이 각자 로컬 환경에 맞게 수동으로 생성/배치해야 한다.
 
-- **`secrets.h` 생성**: 각 ESP 프로젝트의 `main/` 폴더 안에 직접 생성. WiFi SSID, PW, 서버 IP 등 정의. **절대 Git에 Push 하지 않음.**
-- **AI 모델 배치**: 팀 공유 드라이브에서 `.onnx` 파일을 `edge-gateway/src/edge-inference/models/` 경로에 수동 배치.
+### `secrets.h` 생성
+   - 각 ESP 프로젝트의 `main/` 폴더 안에 직접 생성. 
+   - 관리 항목: WiFi SSID, 비밀번호, 개인 서버(MQTT Broker) IP 등.
+   - 파일 내용 예시 (`secrets.h`)
+   
+   ```C
+      #pragma once
+
+      /* 각자 환경에 맞게 수동으로 수정하여 사용 */
+      #define WIFI_SSID "본인_와이파이_이름"
+      #define WIFI_PASS "본인_와이파이_비번"
+      #define MQTT_BROKER_IP "192.168.x.x" // 본인 PC 또는 서버 IP
+   ```
+
+   - **절대 Git에 Push 하지 않음.**
+   
+### AI 모델 배치
+   - 팀 공유 드라이브에서 `.tflite/.onnx` 파일을 `edge-gateway/src/edge-inference/models/` 경로에 수동 배치.
 
 ---
 
@@ -136,6 +153,7 @@ python src/main.py
 
 ## 6. 주의사항 및 에러 대응
 
+- **민감 정보 유출 방지**: shared/ 컴포넌트에는 공통 규격(포트, 토픽 등)만 적고, 개인 IP나 비번은 반드시 main/secrets.h에서 관리할 것.
 - **포트 인식 불능**: 장치 관리자 → 포트(COM & LPT) 확인. 드라이버 미설치 시 CP210x 또는 CH340 드라이버 설치.
 - **빌드 클린**: 원인 불명의 빌드 에러 발생 시 `[쓰레기통 아이콘 (Full Clean)]` 후 재빌드.
 - **shared/ 코드 수정 시 공지 필수**: `shared/` 폴더 수정은 tx/rx 양쪽 빌드에 즉각 영향을 미치므로 수정 전 단톡방에 반드시 공지.
