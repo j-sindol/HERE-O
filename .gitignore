@@ -333,3 +333,13 @@ AI/
 .tmp-design
 .mcp.json
 AGENTS.md
+
+# ------------Custom------------
+/docs/
+/docs/_synced/
+/temp/
+/temp.md
+/archive/
+/.agents/
+/presentation/
+/scripts/
