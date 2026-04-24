@@ -1,0 +1,85 @@
+# ─── ESP-IDF Build ────────────────────────────────────────────────
+**/build/
+build/
+*.bin
+*.elf
+*.map
+flasher_args.json
+sdkconfig.old
+sdkconfig
+managed_components/
+.espressif/
+/components/.idf/
+**/components/.idf/
+
+# ─── CMake ────────────────────────────────────────────────────────
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+
+# ─── Compiled objects ─────────────────────────────────────────────
+*.o
+*.a
+*.out
+*.exe
+
+# ─── Python (Raspberry Pi / edge-gateway) ─────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+venv/
+.venv/
+env/
+
+# ─── AI 모델 바이너리 ─────────────────────────────────────────────
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.h5
+edge-gateway/src/edge-inference/models/*
+
+# ─── 수집 데이터 / 패킷 캡처 ──────────────────────────────────────
+*.csv
+*.pcap
+data/
+
+# ─── 환경 설정 (민감 정보) ────────────────────────────────────────
+.env
+*.env.*
+secrets.h
+secrets.py
+
+# ─── Language Server ──────────────────────────────────────────────
+.clangd/
+.ccls-cache/
+compile_commands.json
+.clang_complete
+.ccls
+
+# ─── IDE / OS ─────────────────────────────────────────────────────
+.vscode/
+.idea/
+.DS_Store
+.AppleDouble
+.LSOverride
+.directory
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.user
+*.suo
+*.workspace
+
+# ─── Temp / Log ───────────────────────────────────────────────────
+*.log
+*.swp
+*.swo
+*.bak
+*.tmp
+*~

@@ -332,6 +332,7 @@ AI/
 **/CLAUDE.md
 .tmp-design
 .mcp.json
+AGENTS.md
 
 # ------------Custom------------
 /docs/
@@ -340,6 +341,5 @@ AI/
 /temp.md
 /archive/
 /.agents/
-/AGENTS.md
 /presentation/
 /scripts/
