@@ -332,3 +332,14 @@ AI/
 **/CLAUDE.md
 .tmp-design
 .mcp.json
+
+# ------------Custom------------
+/docs/
+/docs/_synced/
+/temp/
+/temp.md
+/archive/
+/.agents/
+/AGENTS.md
+/presentation/
+/scripts/
