@@ -1,75 +1,81 @@
-export type RoomStatus = 'critical' | 'person' | 'fire' | 'clear' | 'unknown'
-export type FireRisk = 'NONE' | 'LOW' | 'MEDIUM' | 'HIGH'
-export type RoomType = 'room' | 'corridor' | 'stair'
+export type Status = 'critical' | 'person' | 'fire' | 'clear' | 'unknown'
 
-export type OccupantZone = {
+export type RoomLayoutType =
+  | 'apt_2bed'
+  | 'apt_1bed'
+  | 'cafe'
+  | 'store'
+  | 'lobby'
+  | 'utility'
+  | 'rooftop'
+  | 'stair'
+
+export type LayoutZone = {
   id: string
   name: string
-  cx: number
-  cy: number
-  r: number
-  conf: number
-  count: number
-}
-
-export type Room = {
-  id: string
-  label: string
-  name: string
-  type: RoomType
-  status: RoomStatus
-  priority?: number | null
-  personProb?: number
-  personCount?: number
-  fireRisk?: FireRisk
-  signal: number
-  note?: string
-  /** position & size in the floor-plan SVG (viewBox 800x460) */
   x: number
   y: number
   w: number
   h: number
-  /** weight for building-overview row layout */
-  rowW: number
-  /** interior layout key (for RoomInterior drill-down) */
-  layout?: string
-  occupants?: number
-  zones?: OccupantZone[]
 }
 
-export type TeamMarker = {
+export type RoomLayout = {
+  cols: number
+  rows: number
+  zones: LayoutZone[]
+}
+
+export type OccupantZone = {
   id: string
-  label: string
-  x: number
-  y: number
+  cx: number
+  cy: number
+  r: number
+  count: number
+  confidence: number
+  zoneName?: string
+}
+
+export type Building = {
+  id: string
+  name: string
+  address: string
+  reportedAt: string
+  floors: Floor[]
 }
 
 export type Floor = {
   id: number
   label: string
   name: string
+  status: Status
+  summary: string
+  signalCoverage: number
+  stripRooms: StripRoom[]
   rooms: Room[]
-  teams: TeamMarker[]
-  signalLost: string[]
 }
 
-export type InteriorZone = {
+export type StripRoom = {
+  id: string
+  label: string
+  subLabel?: string
+  status: Status
+  width: number
+  isStair?: boolean
+}
+
+export type Room = {
   id: string
   name: string
+  status: Status
+  occupants: number
+  signal: number
+  note?: string
+  personProb?: number
+  isCorridorOrStair?: boolean
   x: number
   y: number
   w: number
   h: number
-}
-
-export type InteriorLayout = {
-  cols: number
-  rows: number
-  zones: InteriorZone[]
-}
-
-export type TickerItem = {
-  id: number
-  msg: string
-  tag: 'ALERT' | 'WARNING' | 'INFO' | 'UPDATE'
+  layoutType?: RoomLayoutType
+  zones?: OccupantZone[]
 }

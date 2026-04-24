@@ -15,10 +15,7 @@ export default function HomePage() {
         >
           count: {count}
         </button>
-        <button
-          onClick={reset}
-          className="rounded-md border px-4 py-2 hover:bg-gray-100"
-        >
+        <button onClick={reset} className="rounded-md border px-4 py-2 hover:bg-gray-100">
           reset
         </button>
       </div>
