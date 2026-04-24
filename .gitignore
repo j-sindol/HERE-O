@@ -325,7 +325,6 @@ mydocs/
 *.mp4
 *.pt
 *.ptl
-AI/
 *.aar
 *.onnx
 
@@ -335,11 +334,10 @@ AI/
 AGENTS.md
 
 # ------------Custom------------
-/docs/
-/docs/_synced/
-/temp/
-/temp.md
-/archive/
-/.agents/
-/presentation/
-/scripts/
+docs/
+temp/
+temp.md
+archive/
+.agents/
+presentation/
+scripts/
