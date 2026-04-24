@@ -343,3 +343,6 @@ AGENTS.md
 /.agents/
 /presentation/
 /scripts/
+
+# AI 모듈 코드 — 상위 AI/ 패턴(모델 바이너리용) 오버라이드
+!/ai/
