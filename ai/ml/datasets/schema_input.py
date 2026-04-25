@@ -30,7 +30,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ---------- 기본 설정 ----------
@@ -64,11 +64,25 @@ class CSIFrame(_DTOBase):
     amplitude: list[float]
     phase: list[float]
 
-    channel: int = Field(ge=1, le=14)
+    channel: int = Field(ge=1, le=13)  # spec §2-1: 1~13 for 2.4GHz
     rssi_dbm: int
 
     antenna_index: int = 0
     bandwidth_mhz: int = 20
+
+    @model_validator(mode="after")
+    def _check_subcarrier_lengths(self) -> CSIFrame:
+        if len(self.amplitude) != self.subcarrier_count:
+            raise ValueError(
+                f"amplitude length ({len(self.amplitude)}) "
+                f"!= subcarrier_count ({self.subcarrier_count})"
+            )
+        if len(self.phase) != self.subcarrier_count:
+            raise ValueError(
+                f"phase length ({len(self.phase)}) "
+                f"!= subcarrier_count ({self.subcarrier_count})"
+            )
+        return self
 
 
 # ---------- 2. ModuleHeartbeat ----------
@@ -228,6 +242,15 @@ class InferenceRequest(_DTOBase):
     requested_models: list[Literal["m1", "m2", "m3", "m5"]] = Field(
         default_factory=lambda: ["m1", "m2", "m3"]
     )
+
+    @model_validator(mode="after")
+    def _check_window_order(self) -> InferenceRequest:
+        if self.window_start_ms > self.window_end_ms:
+            raise ValueError(
+                f"window_start_ms ({self.window_start_ms}) "
+                f"must be <= window_end_ms ({self.window_end_ms})"
+            )
+        return self
 
 
 __all__ = [

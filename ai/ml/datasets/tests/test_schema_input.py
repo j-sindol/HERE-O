@@ -55,10 +55,26 @@ class TestCSIFrame:
             CSIFrame.model_validate(data)
 
     def test_channel_range_2_4ghz(self, csi_frame):
+        # spec §2-1: 1~13 for 2.4GHz (channel 14는 일본 전용, spec 외)
         data = csi_frame.model_dump()
-        data["channel"] = 15  # invalid for 2.4GHz (1~14)
-        with pytest.raises(ValidationError):
+        for invalid in (0, 14, 15):
+            data["channel"] = invalid
+            with pytest.raises(ValidationError):
+                CSIFrame.model_validate(data)
+
+    def test_amplitude_length_must_match_subcarrier_count(self, csi_frame):
+        data = csi_frame.model_dump()
+        data["amplitude"] = [1.0] * 32  # subcarrier_count=64인데 32개 → 거부
+        with pytest.raises(ValidationError) as exc_info:
             CSIFrame.model_validate(data)
+        assert "amplitude length" in str(exc_info.value)
+
+    def test_phase_length_must_match_subcarrier_count(self, csi_frame):
+        data = csi_frame.model_dump()
+        data["phase"] = [0.0] * 30  # subcarrier_count=64인데 30개 → 거부
+        with pytest.raises(ValidationError) as exc_info:
+            CSIFrame.model_validate(data)
+        assert "phase length" in str(exc_info.value)
 
     def test_extra_field_forbidden(self, csi_frame):
         data = csi_frame.model_dump()
@@ -188,3 +204,29 @@ class TestInferenceRequest:
                 frames=[],
                 requested_models=["m99"],  # invalid
             )
+
+    def test_window_start_must_be_before_or_equal_end(self):
+        with pytest.raises(ValidationError) as exc_info:
+            InferenceRequest(
+                request_id="r",
+                building_id="b",
+                household_id="h",
+                mode="normal",
+                window_start_ms=2_000,
+                window_end_ms=1_000,  # start > end → 거부
+                frames=[],
+            )
+        assert "window_start_ms" in str(exc_info.value)
+
+    def test_window_start_equal_end_allowed(self):
+        # 0-duration 윈도우 (start == end)는 허용 (boundary case)
+        req = InferenceRequest(
+            request_id="r",
+            building_id="b",
+            household_id="h",
+            mode="normal",
+            window_start_ms=1_000,
+            window_end_ms=1_000,
+            frames=[],
+        )
+        assert req.window_start_ms == req.window_end_ms
