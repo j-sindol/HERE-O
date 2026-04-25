@@ -14,7 +14,8 @@ dependencies = [
     "optuna>=3.6",
     "mlflow>=2.12",
     # 딥러닝 (CPU 기본, CUDA는 별도 설치)
-    "torch>=2.2",
+    # ⚠️ torch 2.11+은 Windows shm.dll 로드 실패 (WinError 127) → 2.5~2.7 안정 채널 강제
+    "torch>=2.5,<2.8",
     # 시계열 보조
     "prophet>=1.1",
     # 서빙
@@ -23,6 +24,10 @@ dependencies = [
     "pydantic>=2.9",
     # 설정·직렬화
     "pyyaml>=6.0",
+    # 도면 영역분할 (M4 segmentation 파이프라인)
+    "opencv-python>=4.10",
+    "Pillow>=10.0",
+    "segmentation_models_pytorch>=0.2,<0.3",
 ]
 
 [dependency-groups]
