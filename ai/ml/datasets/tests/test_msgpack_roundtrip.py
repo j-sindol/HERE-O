@@ -19,7 +19,6 @@ from ml.datasets.schema_input import (
     LayoutRecommendationRequest,
     ModuleHeartbeat,
     RadarReading,
-    SyncSignal,
 )
 
 
@@ -37,7 +36,6 @@ def _roundtrip(model: BaseModel) -> BaseModel:
     [
         "csi_frame",
         "heartbeat",
-        "sync_signal",
         "gas_reading",
         "floorplan_req",
         "layout_req",
@@ -80,7 +78,7 @@ def test_optional_none_fields_preserved(heartbeat):
     minimal_hb = ModuleHeartbeat(
         building_id="bld",
         household_id="hh",
-        node_id="n",
+        node_id=1,
         timestamp_ms=1,
         status="dead",
     )

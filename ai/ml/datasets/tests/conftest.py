@@ -14,7 +14,6 @@ from ml.datasets.schema_input import (
     LayoutRecommendationRequest,
     ModuleHeartbeat,
     RadarReading,
-    SyncSignal,
 )
 
 
@@ -23,8 +22,8 @@ def csi_frame() -> CSIFrame:
     return CSIFrame(
         building_id="bld_001",
         household_id="hh_001",
-        node_id="node_a",
-        link_id="node_a_to_node_b",
+        node_id=1,
+        link_id="link_1_to_2",
         timestamp_ms=1_700_000_000_000,
         sequence_number=1,
         subcarrier_count=64,
@@ -40,7 +39,7 @@ def heartbeat() -> ModuleHeartbeat:
     return ModuleHeartbeat(
         building_id="bld_001",
         household_id="hh_001",
-        node_id="node_a",
+        node_id=1,
         timestamp_ms=1_700_000_000_000,
         status="alive",
         battery_pct=87.5,
@@ -50,24 +49,11 @@ def heartbeat() -> ModuleHeartbeat:
 
 
 @pytest.fixture
-def sync_signal() -> SyncSignal:
-    return SyncSignal(
-        building_id="bld_001",
-        household_id="hh_001",
-        sync_master_node_id="node_a",
-        timestamp_ms=1_700_000_000_000,
-        epoch_id=42,
-        slot_us=1000,
-        drift_ms=0.15,
-    )
-
-
-@pytest.fixture
 def gas_reading() -> GasSensorReading:
     return GasSensorReading(
         building_id="bld_001",
         household_id="hh_001",
-        node_id="node_gas_1",
+        node_id=2,
         timestamp_ms=1_700_000_000_000,
         gas_ppm=120.0,
         smoke_density=0.05,
@@ -127,7 +113,7 @@ def radar_reading() -> RadarReading:
     return RadarReading(
         building_id="bld_001",
         household_id="hh_001",
-        node_id="node_radar_1",
+        node_id=3,
         timestamp_ms=1_700_000_000_000,
         presence_detected=True,
         motion_detected=False,

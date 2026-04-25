@@ -13,13 +13,11 @@ from .schema_input import (
     LayoutRecommendationRequest,
     ModuleHeartbeat,
     RadarReading,
-    SyncSignal,
 )
 
 __all__ = [
     "CSIFrame",
     "ModuleHeartbeat",
-    "SyncSignal",
     "GasSensorReading",
     "FloorplanRequest",
     "LayoutConstraint",

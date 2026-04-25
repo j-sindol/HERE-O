@@ -21,10 +21,10 @@ from ml.datasets.schema_input import (
 # ---------- schema_version 일관성 ----------
 
 class TestSchemaVersion:
-    def test_default_is_semver_1_0_0(self, csi_frame, heartbeat, sync_signal,
+    def test_default_is_semver_1_0_0(self, csi_frame, heartbeat,
                                       gas_reading, floorplan_req, layout_req,
                                       ftm_reading, radar_reading, inference_req):
-        for dto in (csi_frame, heartbeat, sync_signal, gas_reading,
+        for dto in (csi_frame, heartbeat, gas_reading,
                     floorplan_req, layout_req, ftm_reading, radar_reading,
                     inference_req):
             assert dto.schema_version == "1.0.0"
@@ -102,7 +102,7 @@ class TestModuleHeartbeat:
         hb = ModuleHeartbeat(
             building_id="bld",
             household_id="hh",
-            node_id="n",
+            node_id=1,
             timestamp_ms=1,
             status="degraded",
         )

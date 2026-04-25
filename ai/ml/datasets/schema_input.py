@@ -3,11 +3,10 @@
 Source spec: docs/02-설계/AI-접점-DTO.md §2
 경계: Edge(RasPi/ESP32) → BE(Spring Boot) → ai/ FastAPI 입력 계약.
 
-DTO 구성 (9):
-  MVP (7):
+DTO 구성 (8):
+  MVP (6):
     - CSIFrame                       — ESP32 CSI 1프레임
     - ModuleHeartbeat                — 노드 생존 신호
-    - SyncSignal                     — TDMA 동기화
     - GasSensorReading               — 가스/연기 센서 (Cold/Warm 판정)
     - FloorplanRequest               — 도면 OCR 요청 (M4)
     - InferenceRequest               — 통합 추론 요청 (CSIFrame 묶음)
@@ -19,6 +18,8 @@ DTO 구성 (9):
 
   Helper:
     - LayoutConstraint               — LayoutRecommendationRequest sub-model
+
+Note (2026-04-25): SyncSignal 제거 — 노션 통신 명세상 NTP+802.11 헤더 사용 (TDMA 미사용).
 
 직렬화 정책 (spec §1-2):
   - JSON: REST API
@@ -50,11 +51,14 @@ class _DTOBase(BaseModel):
 # ---------- 1. CSIFrame ----------
 
 class CSIFrame(_DTOBase):
-    """ESP32 1프레임 CSI (RasPi → BE → ai/)."""
+    """ESP32 1프레임 CSI (RasPi → BE → ai/).
+
+    노션 통신 명세 §3 WebSocket csi_frame 페이로드 정합 — node_id는 정수.
+    """
 
     building_id: str
     household_id: str
-    node_id: str
+    node_id: int  # 노션 통신 명세 정합 (csi_frame.node_id: integer)
     link_id: str
 
     timestamp_ms: int
@@ -92,7 +96,7 @@ class ModuleHeartbeat(_DTOBase):
 
     building_id: str
     household_id: str
-    node_id: str
+    node_id: int  # 노션 통신 명세 정합
     timestamp_ms: int
 
     status: Literal["alive", "degraded", "dead"]
@@ -104,36 +108,21 @@ class ModuleHeartbeat(_DTOBase):
     humidity_pct: float | None = Field(default=None, ge=0.0, le=100.0)
 
 
-# ---------- 3. SyncSignal ----------
-
-class SyncSignal(_DTOBase):
-    """노드 간 시간 동기화 (TDMA 측정 시)."""
-
-    building_id: str
-    household_id: str
-    sync_master_node_id: str
-    timestamp_ms: int
-
-    epoch_id: int
-    slot_us: int = Field(ge=1)
-    drift_ms: float
-
-
-# ---------- 4. GasSensorReading ----------
+# ---------- 3. GasSensorReading ----------
 
 class GasSensorReading(_DTOBase):
     """MQ-2 가스/연기 센서 (M5 Cold/Warm 판정)."""
 
     building_id: str
     household_id: str
-    node_id: str
+    node_id: int  # 노션 통신 명세 정합
     timestamp_ms: int
 
     gas_ppm: float = Field(ge=0.0)
     smoke_density: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
-# ---------- 5. FloorplanRequest ----------
+# ---------- 4. FloorplanRequest ----------
 
 class FloorplanRequest(_DTOBase):
     """도면 업로드 → M4 OCR 요청."""
@@ -206,7 +195,7 @@ class RadarReading(_DTOBase):
 
     building_id: str
     household_id: str
-    node_id: str
+    node_id: int  # 노션 통신 명세 정합
     timestamp_ms: int
 
     presence_detected: bool
@@ -256,7 +245,6 @@ class InferenceRequest(_DTOBase):
 __all__ = [
     "CSIFrame",
     "ModuleHeartbeat",
-    "SyncSignal",
     "GasSensorReading",
     "FloorplanRequest",
     "LayoutConstraint",
