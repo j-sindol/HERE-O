@@ -6,11 +6,11 @@ import RescueDashboardPage from '@/pages/RescueDashboardPage'
 export const router = createBrowserRouter([
   {
     path: '/',
-    element: <RescueDashboardPage />,
+    element: <HomePage />,
   },
   {
-    path: '/home',
-    element: <HomePage />,
+    path: '/demo',
+    element: <RescueDashboardPage />,
   },
   {
     path: '*',
