@@ -132,7 +132,7 @@ class FloorplanRequest(_DTOBase):
     floor_number: int
 
     image_s3_url: str
-    image_format: Literal["png", "jpg", "pdf"]
+    image_format: Literal["png", "jpg"]
 
     target_resolution_dpi: int = Field(default=200, ge=72, le=600)
     enable_polygon_simplification: bool = True
@@ -222,7 +222,7 @@ class InferenceRequest(_DTOBase):
     window_start_ms: int
     window_end_ms: int
 
-    frames: list[CSIFrame]
+    frames: list[CSIFrame] = Field(min_length=1)
 
     gas_readings: list[GasSensorReading] = Field(default_factory=list)
     ftm_readings: list[FTMReading] = Field(default_factory=list)

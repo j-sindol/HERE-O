@@ -10,16 +10,7 @@ import msgpack
 import pytest
 from pydantic import BaseModel
 
-from ml.datasets.schema_input import (
-    CSIFrame,
-    FloorplanRequest,
-    FTMReading,
-    GasSensorReading,
-    InferenceRequest,
-    LayoutRecommendationRequest,
-    ModuleHeartbeat,
-    RadarReading,
-)
+from ml.datasets.schema_input import ModuleHeartbeat
 
 
 def _roundtrip(model: BaseModel) -> BaseModel:
