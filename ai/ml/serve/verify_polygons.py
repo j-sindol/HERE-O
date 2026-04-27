@@ -36,6 +36,11 @@ from .refinement import refine_polygons
 
 
 STR_CLASS_NAMES: dict[int, str] = {1: "door", 2: "window", 3: "wall"}
+
+# 핵심 클래스 — overall mean이 통과해도 이 클래스 중 하나라도 임계 미달이면 FAIL.
+# STR(구조) 핵심: wall/door/window — 도면 구조 + 배치 추천 정확도에 직결.
+# SPA(공간)는 희소 클래스 표본 부족으로 과한 fail 위험 → 현재 제외.
+DEFAULT_CRITICAL_CLASSES: frozenset[str] = frozenset({"STR.wall", "STR.door", "STR.window"})
 SPA_CLASS_NAMES: dict[int, str] = {
     1: "multipurpose",
     2: "elevator_hall",
@@ -265,11 +270,15 @@ def evaluate_set(
     refine: bool = False,
     refine_kwargs: dict | None = None,
     threshold: float = 0.8,
+    critical_classes: frozenset[str] | set[str] = DEFAULT_CRITICAL_CLASSES,
 ) -> dict:
-    """다수 sample 평가 → 클래스별 집계 + overall mean IoU 기반 threshold 판정.
+    """다수 sample 평가 → 클래스별 집계 + overall mean IoU + critical class gate.
 
-    threshold_pass 기준은 overall_mean_iou >= threshold 단일 조건.
-    클래스별 mean이 임계 미달이면 below_threshold_classes 경고 리스트에 표시(게이트 X).
+    threshold_pass = (overall_mean_iou >= threshold) AND (모든 critical class >= threshold).
+    critical_classes는 "MODEL.class" 형식(예: "STR.wall"). 부재 클래스는 게이트에서 제외.
+    critical 미달이 아닌 일반 클래스 미달은 below_threshold_classes 경고만 (게이트 X).
+
+    critical_classes=frozenset() 으로 비활성화 가능 — overall만으로 게이트.
     """
     per_sample = [
         evaluate_sample(stem, output_dir, refine=refine, refine_kwargs=refine_kwargs)
@@ -287,11 +296,30 @@ def evaluate_set(
         all_ious.extend(sample["SPA"].values())
     overall = float(np.nanmean(all_ious)) if all_ious else float("nan")
 
+    # critical class gate
+    critical_failures: list[str] = []
+    for fq in critical_classes:
+        if "." not in fq:
+            continue
+        model_key, cname = fq.split(".", 1)
+        stats = summary.get(model_key, {}).get(cname)
+        if stats is None:
+            continue   # 부재 클래스 → critical 체크에서 제외
+        if stats["mean"] < threshold:
+            critical_failures.append(f"{fq}={stats['mean']:.4f}")
+
+    # 일반 클래스 경고 — critical 미포함 항목만
     below: list[str] = []
     for model_key, classes in summary.items():
         for cname, stats in classes.items():
+            fq = f"{model_key}.{cname}"
+            if fq in critical_classes:
+                continue   # critical로 이미 게이트 처리
             if stats["mean"] < threshold:
-                below.append(f"{model_key}.{cname}={stats['mean']:.4f}")
+                below.append(f"{fq}={stats['mean']:.4f}")
+
+    overall_ok = (not np.isnan(overall)) and overall >= threshold
+    critical_ok = len(critical_failures) == 0
 
     return {
         "n_samples": len(sample_stems),
@@ -300,7 +328,8 @@ def evaluate_set(
         "summary": summary,
         "overall_mean_iou": overall,
         "threshold": threshold,
-        "threshold_pass": (not np.isnan(overall)) and overall >= threshold,
+        "threshold_pass": overall_ok and critical_ok,
+        "critical_failures": critical_failures,
         "below_threshold_classes": below,
     }
 
@@ -320,22 +349,32 @@ def _format_mean_iou(values: list[float]) -> str:
 
 
 def report_to_markdown(result: dict) -> str:
-    """evaluate_set 결과 → Markdown 리포트 문자열."""
+    """evaluate_set 결과 → Markdown 리포트 문자열.
+
+    출력은 ASCII 전용([PASS]/[FAIL]/FAIL:/WARN:) — Windows 기본 콘솔(cp949) 호환.
+    """
     lines: list[str] = []
     n = result["n_samples"]
     mode = result["mode"]
     overall = result["overall_mean_iou"]
     threshold = result["threshold"]
-    status = "✅ PASS" if result["threshold_pass"] else "❌ FAIL"
+    status = "[PASS]" if result["threshold_pass"] else "[FAIL]"
 
     lines.append(f"# Validation IoU Report (mode={mode}, n={n})")
     lines.append("")
     overall_str = "N/A" if np.isnan(overall) else f"{overall:.4f}"
-    lines.append(f"**Overall mean IoU**: {overall_str} / threshold {threshold:.2f} → {status}")
+    lines.append(f"**Overall mean IoU**: {overall_str} / threshold {threshold:.2f} -> {status}")
     lines.append("")
 
+    if result.get("critical_failures"):
+        lines.append(
+            f"FAIL: 핵심 클래스 임계 미달 (게이트 차단): {', '.join(result['critical_failures'])}"
+        )
+        lines.append("")
     if result["below_threshold_classes"]:
-        lines.append(f"⚠ 임계 미달 클래스(경고, 게이트 X): {', '.join(result['below_threshold_classes'])}")
+        lines.append(
+            f"WARN: 임계 미달 (비핵심, 게이트 통과): {', '.join(result['below_threshold_classes'])}"
+        )
         lines.append("")
 
     for model_key in ("STR", "SPA"):

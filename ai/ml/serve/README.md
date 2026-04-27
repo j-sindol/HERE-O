@@ -239,10 +239,26 @@ uv run python -m ml.serve.verify_polygons set \
 
 ### threshold 게이트 정책
 
-- `threshold_pass` = `overall_mean_iou >= threshold` **단일 조건**
-- 클래스별 mean이 임계 미달이어도 `below_threshold_classes` 경고만 표시 (게이트 X)
-- 희소 클래스(window/elevator/other 등) 표본 부족으로 인한 과한 fail 방지
+- `threshold_pass` = `(overall_mean_iou >= threshold)` **AND** `(모든 critical class >= threshold)`
+- **핵심 클래스 default**: `STR.wall`, `STR.door`, `STR.window` (도면 구조 + 배치 추천 정확도 직결)
+- 핵심 클래스 임계 미달 시 `critical_failures`에 표시 + 게이트 차단 (`[FAIL]`)
+- 비핵심 클래스 임계 미달은 `below_threshold_classes` 경고만 (게이트 통과 가능)
+- `critical_classes=frozenset()` 명시 시 게이트 비활성 — overall만 확인 가능
+- 부재 클래스(NaN)는 critical 체크에서도 자동 제외 (희소 클래스 과한 fail 방지)
 - **`set` 서브커맨드 exit code**: PASS=0, FAIL=1 — CI/품질 게이트에서 활용 가능
+- **출력 인코딩**: ASCII 전용 (`[PASS]` / `[FAIL]` / `FAIL:` / `WARN:`) — Windows 기본 콘솔(cp949) 호환
+
+### refinement 적용 범위 (실 샘플 회귀 보호)
+
+`refine_polygons`는 default `skip_classes={"wall"}` — **STR.wall은 refinement 미적용** (raw pass-through).
+
+근거: 5-1 `extract_polygons`에서 wall만 `RETR_CCOMP` + holes로 처리되는 복잡 구조 — DP/grid 단순화가 외곽+inner contour를 손상시켜 IoU 회귀 발생. 실측 `APT_FP_STR_013947302`에서 wall IoU `0.9610 → 0.6471` 하락 확인 후 default skip 적용.
+
+door / window / SPA 13 클래스는 refinement 적용. 외부 override 가능:
+```python
+refine_polygons(polygons, h, w, skip_classes=frozenset())   # 모두 refine
+refine_polygons(polygons, h, w, skip_classes={"wall", "stairs"})   # 추가 skip
+```
 
 ### Validation set 측정 (TBD — 데이터 압축 해제 후 별도 evidence)
 

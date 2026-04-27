@@ -212,8 +212,8 @@ def test_evaluate_set_excludes_nan_in_aggregation(monkeypatch, tmp_path: Path):
     assert result["summary"]["STR"]["wall"]["n"] == 2
 
 
-def test_evaluate_set_threshold_pass_uses_overall_only(monkeypatch, tmp_path: Path):
-    """클래스별 mean이 임계 미달이어도 overall이 통과하면 PASS — below_threshold_classes에 경고만."""
+def test_evaluate_set_threshold_pass_uses_overall_only_when_critical_disabled(monkeypatch, tmp_path: Path):
+    """critical_classes=frozenset() 비활성 시 overall_mean_iou만으로 게이트 — door 임계 미달이어도 PASS."""
     # door는 0.7대로 낮음, wall/living_room은 0.99로 높음 → overall mean ≈ 0.92 (>= 0.8)
     per_stem = {
         "s0": {"STR": {"door": 0.70, "wall": 0.99}, "SPA": {"living_room": 0.99}},
@@ -221,12 +221,46 @@ def test_evaluate_set_threshold_pass_uses_overall_only(monkeypatch, tmp_path: Pa
     }
     monkeypatch.setattr(vp, "evaluate_sample", _fake_eval_factory(per_stem))
 
-    result = evaluate_set(["s0", "s1"], tmp_path, threshold=0.8)
+    result = evaluate_set(["s0", "s1"], tmp_path, threshold=0.8, critical_classes=frozenset())
 
     assert result["threshold_pass"] is True
     assert result["overall_mean_iou"] >= 0.8
-    # door는 임계 미달 → 경고에 표시
+    # door는 임계 미달 → 경고에 표시 (critical 비활성이라 below에 들어감)
     assert any("door" in entry for entry in result["below_threshold_classes"])
+    assert result["critical_failures"] == []
+
+
+def test_evaluate_set_critical_gate_fails_when_wall_below(monkeypatch, tmp_path: Path):
+    """STR.wall 임계 미달 → overall PASS여도 critical gate에서 FAIL.
+
+    실측 P1 회귀(refined wall 0.6471, raw 0.9610)에 대응한 게이트.
+    """
+    # wall만 0.6대, 나머지는 0.95+ → overall mean이 0.8 이상이지만 critical 차단
+    per_stem = {
+        "s0": {"STR": {"door": 0.96, "window": 0.95, "wall": 0.65}, "SPA": {"living_room": 0.99}},
+        "s1": {"STR": {"door": 0.95, "window": 0.94, "wall": 0.64}, "SPA": {"living_room": 0.99}},
+    }
+    monkeypatch.setattr(vp, "evaluate_sample", _fake_eval_factory(per_stem))
+
+    result = evaluate_set(["s0", "s1"], tmp_path, threshold=0.8)   # default critical_classes
+
+    assert result["overall_mean_iou"] >= 0.8, "overall은 통과해야 critical gate 효과 검증 의미"
+    assert result["threshold_pass"] is False
+    assert any("STR.wall" in entry for entry in result["critical_failures"])
+    # critical로 처리된 항목은 below에 중복 등장 X
+    assert not any("STR.wall" in entry for entry in result["below_threshold_classes"])
+
+
+def test_evaluate_set_critical_absent_class_skipped(monkeypatch, tmp_path: Path):
+    """critical class가 sample에서 부재(NaN) → 게이트에서 제외, 다른 critical만 평가."""
+    per_stem = {
+        "s0": {"STR": {"wall": 0.95, "door": 0.95}, "SPA": {}},   # window 부재
+    }
+    monkeypatch.setattr(vp, "evaluate_sample", _fake_eval_factory(per_stem))
+
+    result = evaluate_set(["s0"], tmp_path, threshold=0.8)
+    assert result["threshold_pass"] is True
+    assert result["critical_failures"] == []   # window 부재 → critical 체크 skip
 
 
 def test_evaluate_set_threshold_fails_when_overall_below(monkeypatch, tmp_path: Path):
@@ -268,38 +302,83 @@ def test_report_to_markdown_format_pass():
         "overall_mean_iou": 0.965,
         "threshold": 0.8,
         "threshold_pass": True,
+        "critical_failures": [],
         "below_threshold_classes": [],
     }
     md = report_to_markdown(fake)
     assert "Validation IoU Report (mode=refined, n=2)" in md
-    assert "✅ PASS" in md
+    assert "[PASS]" in md
+    # 이모지/em-dash 미포함 → cp949 호환
+    for ch in ("✅", "❌", "⚠"):
+        assert ch not in md, f"리포트에 cp949 비호환 문자 {ch} 포함"
+    # markdown 내부 -> 화살표는 ASCII
+    assert "->" in md
     assert "0.9650" in md  # overall
     assert "## STR" in md and "## SPA" in md
     assert "| door |" in md
     assert "| s0 |" in md and "| s1 |" in md
 
 
-def test_report_to_markdown_warns_below_threshold():
+def test_report_to_markdown_critical_failure_section():
+    """critical_failures 있으면 FAIL: 라인 출력 + 게이트 [FAIL]."""
+    fake = {
+        "n_samples": 1,
+        "mode": "refined",
+        "per_sample": [
+            {"sample": "s0", "STR": {"wall": 0.65, "door": 0.95, "window": 0.94},
+             "SPA": {}, "polygon_count_str": 3, "polygon_count_spa": 0, "mode": "refined"},
+        ],
+        "summary": {
+            "STR": {
+                "wall": {"mean": 0.65, "std": 0.0, "min": 0.65, "max": 0.65, "n": 1},
+                "door": {"mean": 0.95, "std": 0.0, "min": 0.95, "max": 0.95, "n": 1},
+                "window": {"mean": 0.94, "std": 0.0, "min": 0.94, "max": 0.94, "n": 1},
+            },
+            "SPA": {},
+        },
+        "overall_mean_iou": 0.846,
+        "threshold": 0.8,
+        "threshold_pass": False,
+        "critical_failures": ["STR.wall=0.6500"],
+        "below_threshold_classes": [],
+    }
+    md = report_to_markdown(fake)
+    assert "[FAIL]" in md
+    assert "FAIL: 핵심 클래스" in md
+    assert "STR.wall" in md
+
+
+def test_report_to_markdown_warns_below_non_critical():
+    """비핵심 임계 미달 → WARN: 라인만, 게이트는 통과 가능."""
     fake = {
         "n_samples": 1,
         "mode": "raw",
         "per_sample": [
-            {"sample": "s0", "STR": {"door": 0.5}, "SPA": {"living_room": 0.95},
-             "polygon_count_str": 1, "polygon_count_spa": 1, "mode": "raw"},
+            {"sample": "s0", "STR": {"door": 0.95, "window": 0.94, "wall": 0.96},
+             "SPA": {"bedroom": 0.5},
+             "polygon_count_str": 3, "polygon_count_spa": 1, "mode": "raw"},
         ],
         "summary": {
-            "STR": {"door": {"mean": 0.5, "std": 0.0, "min": 0.5, "max": 0.5, "n": 1}},
-            "SPA": {"living_room": {"mean": 0.95, "std": 0.0, "min": 0.95, "max": 0.95, "n": 1}},
+            "STR": {
+                "door": {"mean": 0.95, "std": 0.0, "min": 0.95, "max": 0.95, "n": 1},
+                "window": {"mean": 0.94, "std": 0.0, "min": 0.94, "max": 0.94, "n": 1},
+                "wall": {"mean": 0.96, "std": 0.0, "min": 0.96, "max": 0.96, "n": 1},
+            },
+            "SPA": {"bedroom": {"mean": 0.5, "std": 0.0, "min": 0.5, "max": 0.5, "n": 1}},
         },
-        "overall_mean_iou": 0.725,
+        "overall_mean_iou": 0.838,
         "threshold": 0.8,
-        "threshold_pass": False,
-        "below_threshold_classes": ["STR.door=0.5000"],
+        "threshold_pass": True,
+        "critical_failures": [],
+        "below_threshold_classes": ["SPA.bedroom=0.5000"],
     }
     md = report_to_markdown(fake)
-    assert "❌ FAIL" in md
-    assert "임계 미달" in md
-    assert "STR.door" in md
+    assert "[PASS]" in md
+    assert "WARN: 임계 미달" in md
+    assert "SPA.bedroom" in md
+    # 이모지 X
+    for ch in ("✅", "❌", "⚠"):
+        assert ch not in md
 
 
 # ---------------------------------------------------------------------

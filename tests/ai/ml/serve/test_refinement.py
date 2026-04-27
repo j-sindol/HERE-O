@@ -4,6 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from ml.serve.refinement import (
+    DEFAULT_SKIP_CLASSES,
     refine_polygon,
     refine_polygons,
     simplify_dp,
@@ -53,8 +54,8 @@ def test_snap_to_grid_disabled_when_grid_le_1():
 # ---- refine_polygon ----
 
 
-def _make_polygon(points, **extras):
-    base = {"class_id": 4, "class_name": "living_room", "area": 0.0, "points": points}
+def _make_polygon(points, *, class_id=4, class_name="living_room", area=0.0, **extras):
+    base = {"class_id": class_id, "class_name": class_name, "area": area, "points": points}
     base.update(extras)
     return base
 
@@ -149,6 +150,50 @@ def test_refine_polygons_dynamic_min_area_filters_small():
     )
     assert len(out) == 1
     assert out[0]["area"] >= 800
+
+
+def test_refine_polygons_skips_wall_by_default():
+    """wall 클래스는 default skip_classes에 포함 → raw 그대로 pass-through.
+
+    근거: 5-1 extract가 RETR_CCOMP + holes로 처리한 wall을 DP/grid가 손상시킴
+    (실측 IoU 회귀 0.9610 → 0.6471). 안전한 default는 wall pass-through.
+    """
+    assert "wall" in DEFAULT_SKIP_CLASSES
+
+    wall_poly = _make_polygon(
+        [[0, 0], [100, 0], [100, 100], [0, 100]],   # grid-non-aligned (100→96 snap 회피)
+        class_id=3, class_name="wall", area=10000.0,
+    )
+    door_poly = _make_polygon(
+        [[10, 10], [90, 10], [90, 30], [10, 30]],
+        class_id=1, class_name="door", area=1600.0,
+    )
+
+    out = refine_polygons([wall_poly, door_poly], image_height=200, image_width=200)
+
+    # wall: 좌표/area 변경 없이 pass-through (refine 미적용)
+    wall_out = next(p for p in out if p["class_name"] == "wall")
+    assert wall_out["points"] == wall_poly["points"], "wall이 refine되어 좌표가 변경됨"
+    assert wall_out["area"] == 10000.0, "wall area가 재계산되어 변경됨"
+
+    # door: refine 적용됨 — area는 refined 좌표 기준 재계산
+    door_out = next(p for p in out if p["class_name"] == "door")
+    # door는 grid=8 snap으로 [10,10]→[8,8], [90,10]→[88,8] 등 좌표 이동
+    assert door_out["points"] != door_poly["points"], "door는 refine되어 좌표 변경되어야 함"
+
+
+def test_refine_polygons_skip_classes_override():
+    """skip_classes 명시 override — wall도 refine 적용 가능."""
+    wall_poly = _make_polygon(
+        [[0, 0], [100, 0], [100, 100], [0, 100]],
+        class_id=3, class_name="wall", area=10000.0,
+    )
+    out = refine_polygons(
+        [wall_poly], image_height=200, image_width=200,
+        skip_classes=frozenset(),   # empty → 모두 refine
+    )
+    assert len(out) == 1
+    assert out[0]["points"] != wall_poly["points"], "skip 비활성 시 wall도 refine 적용"
 
 
 def test_refine_polygons_uses_absolute_floor_for_small_images():

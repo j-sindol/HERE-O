@@ -31,6 +31,11 @@ DEFAULT_MIN_AREA_ABS: int = 200
 DEFAULT_MIN_AREA_REL: float = 0.00005   # 0.005% of image area
 DEFAULT_HOLE_MIN_AREA: int = 100
 
+# wall 클래스는 5-1 extract 단계에서 RETR_CCOMP + holes로 처리됨 (polygon_utils:136~).
+# DP simplify가 외곽+inner contour 구조를 손상시켜 IoU 회귀 발생 (실측 0.9610 → 0.6471).
+# 안전한 default: refinement 적용 대상에서 wall 제외 (raw 그대로 pass-through).
+DEFAULT_SKIP_CLASSES: frozenset[str] = frozenset({"wall"})
+
 
 def simplify_dp(points: list[Point], epsilon_factor: float = DEFAULT_DP_EPSILON_FACTOR) -> list[Point]:
     """Douglas-Peucker 단순화. ε = max(1.0, perimeter × factor). 입력 < 4점은 그대로."""
@@ -117,17 +122,24 @@ def refine_polygons(
     min_area_rel: float = DEFAULT_MIN_AREA_REL,
     min_area_abs: int = DEFAULT_MIN_AREA_ABS,
     hole_min_area: int = DEFAULT_HOLE_MIN_AREA,
+    skip_classes: frozenset[str] | set[str] = DEFAULT_SKIP_CLASSES,
 ) -> list[dict]:
     """polygon 리스트 일괄 refine.
 
     동적 min_area = max(min_area_abs, image_height × image_width × min_area_rel).
     refine 후 None인 항목은 결과에서 제외.
+
+    `skip_classes`에 포함된 class_name은 refine 대상에서 제외 — 입력 그대로 pass-through
+    (얕은 복사). 기본값은 wall — RETR_CCOMP holes 구조 보존 목적.
     """
     image_area = image_height * image_width
     min_area = max(min_area_abs, int(image_area * min_area_rel))
 
     refined: list[dict] = []
     for polygon in polygons:
+        if polygon.get("class_name") in skip_classes:
+            refined.append(dict(polygon))   # pass-through (얕은 복사)
+            continue
         out = refine_polygon(
             polygon,
             epsilon_factor=epsilon_factor,
