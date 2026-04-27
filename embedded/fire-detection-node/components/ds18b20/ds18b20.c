@@ -21,6 +21,9 @@ static void release(void)
 
 static ds18b20_err_t onewire_reset(void)
 {
+    if (!gpio_get_level(s_pin)) {
+        ESP_LOGW(TAG, "bus stuck LOW before reset");
+    }
     portDISABLE_INTERRUPTS();
     pull_low();
     esp_rom_delay_us(480);
@@ -52,12 +55,12 @@ static int onewire_read_bit(void)
 {
     portDISABLE_INTERRUPTS();
     pull_low();
-    esp_rom_delay_us(1);
+    esp_rom_delay_us(3);
     release();
-    esp_rom_delay_us(14);
+    esp_rom_delay_us(7);  /* sample at t=10us from falling edge, well inside 15us window */
     int bit = gpio_get_level(s_pin);
     portENABLE_INTERRUPTS();
-    esp_rom_delay_us(45);
+    esp_rom_delay_us(50); /* recovery: total slot = 3+7+50 = 60us */
     return bit;
 }
 
@@ -131,6 +134,10 @@ ds18b20_err_t ds18b20_read_temp(float *out_celsius)
     for (int i = 0; i < 9; i++) {
         data[i] = onewire_read_byte();
     }
+
+    ESP_LOGI(TAG, "scratchpad: %02x %02x %02x %02x %02x %02x %02x %02x | crc=%02x (calc=%02x)",
+             data[0], data[1], data[2], data[3], data[4],
+             data[5], data[6], data[7], data[8], crc8(data, 8));
 
     if (crc8(data, 8) != data[8]) return DS18B20_ERR_CRC;
 
