@@ -6,6 +6,7 @@ from .floorplan_converter import (
 )
 from .labels import SPA_LABEL_KO, STR_LABEL_KO, annotate_polygons_ko, to_ko
 from .polygon_utils import extract_polygons, render_mask_from_polygons
+from .refinement import refine_polygon, refine_polygons
 
 __all__ = [
     "FloorplanConverter",
@@ -17,4 +18,6 @@ __all__ = [
     "annotate_polygons_ko",
     "extract_polygons",
     "render_mask_from_polygons",
+    "refine_polygon",
+    "refine_polygons",
 ]
