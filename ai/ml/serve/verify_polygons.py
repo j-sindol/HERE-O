@@ -64,11 +64,19 @@ def decode_scaled_mask(mask_image: np.ndarray, class_names: dict[int, str]) -> n
 
 
 def compute_iou(gt_mask: np.ndarray, pred_mask: np.ndarray, class_id: int) -> float:
+    """class_id의 IoU.
+
+    양쪽 mask 모두에서 해당 class가 부재(union==0)일 경우 NaN 반환.
+    이전 동작(1.0 반환)은 평균 IoU를 부풀려 검증 신뢰도를 떨어뜨림.
+    caller는 np.nanmean / np.isnan 으로 부재 클래스를 평균에서 제외.
+    """
     gt_pixels = gt_mask == class_id
     pred_pixels = pred_mask == class_id
     intersection = np.logical_and(gt_pixels, pred_pixels).sum()
     union = np.logical_or(gt_pixels, pred_pixels).sum()
-    return float(intersection / union) if union > 0 else 1.0
+    if union == 0:
+        return float("nan")
+    return float(intersection / union)
 
 
 def draw_diff_image(gt_mask: np.ndarray, pred_mask: np.ndarray) -> np.ndarray:
@@ -117,11 +125,14 @@ def rebuild(sample_stem: str, output_dir: Path) -> dict:
     print("\nClass IoU")
     for class_id, class_name in STR_CLASS_NAMES.items():
         iou = compute_iou(str_mask, rebuilt_str_mask, class_id)
-        iou_results["STR"][class_name] = iou
-        print(f"  STR {class_name:12s}: {iou:.4f}")
+        if not np.isnan(iou):
+            iou_results["STR"][class_name] = iou
+            print(f"  STR {class_name:12s}: {iou:.4f}")
+        else:
+            print(f"  STR {class_name:12s}: N/A (absent)")
     for class_id, class_name in SPA_CLASS_NAMES.items():
         iou = compute_iou(spa_mask, rebuilt_spa_mask, class_id)
-        if (spa_mask == class_id).any() or (rebuilt_spa_mask == class_id).any():
+        if not np.isnan(iou):
             iou_results["SPA"][class_name] = iou
             print(f"  SPA {class_name:12s}: {iou:.4f}")
 
