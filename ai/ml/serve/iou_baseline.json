@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "_note": "5-2.1 도면 IoU 회귀 감지 baseline. tolerance/sample 갱신 시 git blame 추적 가능하도록 PR 단위 변경.",
+  "tolerance": {
+    "critical_classes": ["STR.wall", "STR.door", "STR.window"],
+    "tolerance_abs_critical": 0.03,
+    "tolerance_abs_default": 0.05
+  },
+  "samples": {
+    "APT_FP_STR_013947302": {
+      "_source": "5-2 fix(a2ac252) refined evaluate_sample 결과 — wall pass-through 적용 후 측정",
+      "STR": {
+        "door":   0.9835,
+        "window": 0.9517,
+        "wall":   0.9610
+      },
+      "SPA": {
+        "living_room": 0.9827,
+        "bedroom":     0.9924,
+        "kitchen":     0.9954,
+        "entrance":    0.9912,
+        "balcony":     0.9916,
+        "bathroom":    0.9915,
+        "dressroom":   0.9893,
+        "other":       0.9890
+      }
+    }
+  }
+}

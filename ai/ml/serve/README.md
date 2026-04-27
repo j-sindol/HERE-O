@@ -106,6 +106,7 @@ ai/ml/serve/
 ├── refinement.py                # 5-1 raw polygon → DP/grid/min_area/hole 후처리 (5-2)
 ├── labels.py                    # SPA/STR 영문 → 한글 라벨 매핑 (5-2)
 ├── verify_polygons.py           # raster ↔ polygon IoU 검증 + Validation set 리포트 (5-1+5-2)
+├── iou_baseline.json            # IoU 회귀 감지 골든값 + tolerance (5-2.1)
 ├── outputs/                     # 추론 산출물 (.gitignore — 큰 mask/overlay PNG)
 ├── .gitignore
 └── README.md (본 문서)
@@ -277,6 +278,42 @@ uv run python -m ml.serve.verify_polygons set \
 ```
 
 > 결과는 별도 commit에서 evidence로 첨부 예정 — **본 5-2 commit에는 미포함**.
+
+## 5-2.1 (S14P31A206-316) — IoU 회귀 게이트 자동화
+
+5-2 fix 사례(wall refined 0.6471 vs raw 0.9610)가 합성 입력 pytest로 잡히지 않은 이력 → 실 샘플 회귀 자동 감지 도입.
+
+### 구성
+
+- **`iou_baseline.json`** — sample × class refined IoU 골든값 + tolerance 정책
+- **`tests/ai/ml/serve/test_iou_regression.py`** — pytest 통합 (모델 weight + sample 도면 모두 보유 시 실행, 미보유 시 auto-skip)
+
+### tolerance 정책
+
+| 분류 | tolerance_abs | 대상 |
+|---|---|---|
+| **critical** | 0.03 | `STR.wall`, `STR.door`, `STR.window` (구조 + 배치 추천 직결) |
+| **default** | 0.05 | 그 외 모든 SPA 클래스 |
+
+**판정**: `actual >= baseline - tolerance` → PASS, 아니면 회귀로 fail.
+
+### baseline 갱신 정책
+
+모델 weight 변경 / 5-2 후처리 파라미터 변경 / sample 추가 시:
+1. 본인 환경에서 `evaluate_sample(stem, out, refine=True)` 결과 측정
+2. `iou_baseline.json`의 해당 sample 수치 갱신 (PR 단위 변경, git blame으로 변경 사유 추적)
+3. tolerance 조정 시 `tolerance` 섹션 + 본 README 표 동시 갱신
+
+### 자동화 효과 증명
+
+`test_regression_detection_catches_wall_corruption` — `skip_classes=frozenset()`로 5-2 fix 이전 wall 동작 재현 → wall IoU가 baseline tolerance 초과해야 PASS. 즉 이번 회귀 사례가 **앞으로 자동으로 잡힘**을 검증.
+
+```bash
+cd ai
+uv run pytest ../tests/ai/ml/serve/test_iou_regression.py -v
+```
+
+> weight + sample 미보유 환경(CI·팀원)에선 auto-skip — 진입 장벽 X.
 
 ## 자료 출처 / 라이선스
 
