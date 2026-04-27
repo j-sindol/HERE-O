@@ -74,21 +74,38 @@ uv run python -m ml.serve.floorplan_converter \
 
 #### 검증 (raster mask vs rebuilt polygon IoU)
 
+기존 단일 sample 호출(legacy 호환):
+
 ```bash
 cd ai
 uv run python -m ml.serve.verify_polygons --sample APT_FP_STR_013947302 --out ml/serve/outputs
 ```
 
-→ 각 클래스별 IoU + `<stem>_polygons_clean.json` (검증된 결과) 출력.
+5-2 확장 — `single` / `set` 서브커맨드 (자세한 옵션은 §5-2 참조):
+
+```bash
+# 단일 sample (raw, 비파괴 — IoU만 출력)
+uv run python -m ml.serve.verify_polygons single \
+    --sample APT_FP_STR_013947302 --out ml/serve/outputs
+
+# Validation set 자동 발견 + Markdown 리포트
+uv run python -m ml.serve.verify_polygons set \
+    --samples-glob --out ml/serve/outputs --refine \
+    --threshold 0.8 --report ml/serve/outputs/iou_report.md
+```
+
+→ 각 클래스별 IoU + (단일 sample, `--write-artifacts` 시) `<stem>_polygons_clean.json` 출력.
 
 ## 디렉토리 구조
 
 ```
 ai/ml/serve/
 ├── __init__.py                  # public API re-export
-├── floorplan_converter.py       # FloorplanConverter (메인 추론 + polygon)
-├── polygon_utils.py             # mask → orthogonal polygon 유틸 (재사용)
-├── verify_polygons.py           # raster ↔ polygon IoU 검증 CLI
+├── floorplan_converter.py       # FloorplanConverter (메인 추론 + polygon, 5-1)
+├── polygon_utils.py             # mask → orthogonal polygon 유틸 (5-1, 재사용)
+├── refinement.py                # 5-1 raw polygon → DP/grid/min_area/hole 후처리 (5-2)
+├── labels.py                    # SPA/STR 영문 → 한글 라벨 매핑 (5-2)
+├── verify_polygons.py           # raster ↔ polygon IoU 검증 + Validation set 리포트 (5-1+5-2)
 ├── outputs/                     # 추론 산출물 (.gitignore — 큰 mask/overlay PNG)
 ├── .gitignore
 └── README.md (본 문서)
@@ -132,15 +149,118 @@ ai/ml/serve/
 > IoU 측정 방식: `verify_polygons.py`가 저장된 mask PNG를 다시 polygon으로 재구성 + `render_mask_from_polygons`로 raster 복원 → 원 mask와 픽셀 수준 비교 (`compute_iou`).
 > 본 baseline은 단일 sample 기준. Validation set 전체 IoU는 5-2에서 측정.
 
-## 5-2 (후속 — `m4-polygon-refinement`) 예정 작업
+## 5-2 (S14P31A206-266) — refinement + labels + Validation IoU
 
-본 5-1은 raw polygon 추출까지. 5-2에서 추가:
-- Douglas-Peucker 추가 단순화 (현재 grid-snap orthogonal만 적용됨)
-- 작은 hole/노이즈 제거 강화 (min_area 동적 결정)
-- 인접 polygon 병합/분리
-- 방 라벨 영→한 매핑 (`living_room` → `거실` 등)
-- (선택) PaddleOCR fallback — SPA 카테고리 외 라벨 보강
-- IoU 검증 리포트 자동 생성 (Validation set)
+5-1 raw polygon 출력에 후처리 안정화 + 한글 라벨 매핑 + 다수 sample IoU 검증 추가.
+
+### 후처리 파이프라인
+
+```
+5-1 raw polygon (orthogonal grid-snap)
+        ↓
+1. Douglas-Peucker simplify (cv2.approxPolyDP, ε = perimeter × 0.002)
+        ↓
+2. 90° grid 재snap (DP가 깨뜨릴 수 있는 직각 정렬 복원)
+        ↓
+3. collinear/duplicate 제거 (polygon_utils 헬퍼 재사용)
+        ↓
+4. 동적 min_area 필터 (max(절대 하한, 이미지면적 × 비율))
+        ↓
+5. hole 필터 (hole_min_area 미달 inner contour 제거)
+        ↓
+refined polygon (schema 동일, 비파괴 — 입력 dict 추가 key 보존)
+```
+
+### 모듈
+
+- **`refinement.py`** — `refine_polygon` / `refine_polygons` (단일/배치)
+- **`labels.py`** — `SPA_LABEL_KO` (13종) / `STR_LABEL_KO` (3종) / `to_ko` / `annotate_polygons_ko`
+- **`verify_polygons.py` 확장** — `evaluate_sample` / `evaluate_set` / `report_to_markdown`
+
+### refinement 기본값 (보수적 — 5-1 IoU baseline 보존 우선)
+
+| 파라미터 | default | 설명 |
+|---|---|---|
+| `epsilon_factor` | 0.002 | DP ε = perimeter × factor |
+| `grid` | 8 | 90° 재snap 격자 |
+| `min_area_abs` | 200 | 절대 하한 (px²) |
+| `min_area_rel` | 0.00005 | 이미지 면적 비율 (0.005%) |
+| `hole_min_area` | 100 | hole 임계 (px²) |
+
+> `dynamic min_area = max(min_area_abs, image_area × min_area_rel)`
+
+### 한글 라벨 매핑
+
+| 영문 (`class_name`) | 한글 (`class_name_ko`) |
+|---|---|
+| **STR** | |
+| door | 문 |
+| window | 창문 |
+| wall | 벽 |
+| **SPA** | |
+| multipurpose | 다목적실 |
+| utility | 다용도실 |
+| living_room | 거실 |
+| bedroom | 침실 |
+| kitchen | 주방 |
+| bathroom | 욕실 |
+| balcony | 발코니 |
+| dressroom | 드레스룸 |
+| entrance | 현관 |
+| stairs | 계단 |
+| elevator | 엘리베이터 |
+| elevator_hall | 엘리베이터홀 |
+| other | 기타 |
+
+> `multipurpose`(다목적실) vs `utility`(다용도실)는 의도적 분리 — 통계·UI 클래스 구분 보존.
+
+### Validation IoU 평가 CLI
+
+```bash
+cd ai
+
+# 단일 sample (raw, 비파괴 — IoU만 출력)
+uv run python -m ml.serve.verify_polygons single \
+    --sample APT_FP_STR_013947302 --out ml/serve/outputs
+
+# 단일 sample (refined + artifact 저장)
+uv run python -m ml.serve.verify_polygons single \
+    --sample APT_FP_STR_013947302 --out ml/serve/outputs \
+    --refine --write-artifacts
+
+# Validation set 자동 발견 + Markdown 리포트
+uv run python -m ml.serve.verify_polygons set \
+    --samples-glob --out ml/serve/outputs \
+    --refine --threshold 0.8 \
+    --report ml/serve/outputs/iou_report.md
+```
+
+> 기존 `--sample <stem> --out <dir>` 호출도 그대로 동작 (자동으로 `single` 서브커맨드로 라우팅).
+
+### threshold 게이트 정책
+
+- `threshold_pass` = `overall_mean_iou >= threshold` **단일 조건**
+- 클래스별 mean이 임계 미달이어도 `below_threshold_classes` 경고만 표시 (게이트 X)
+- 희소 클래스(window/elevator/other 등) 표본 부족으로 인한 과한 fail 방지
+- **`set` 서브커맨드 exit code**: PASS=0, FAIL=1 — CI/품질 게이트에서 활용 가능
+
+### Validation set 측정 (TBD — 데이터 압축 해제 후 별도 evidence)
+
+briefing §10에 명시된 `~/Downloads/239.건축 도면 데이터/01-1.정식개방데이터/Validation/01.원천데이터/` 압축 해제 후, 10건+ 도면에 대해:
+
+```bash
+cd ai
+
+# 각 도면별 segmentation + polygon 추출 (반복)
+uv run python -m ml.serve.floorplan_converter --image "<path>" --out-dir ml/serve/outputs
+
+# 일괄 IoU 평가 + Markdown 리포트
+uv run python -m ml.serve.verify_polygons set \
+    --samples-glob --out ml/serve/outputs \
+    --refine --report ml/serve/outputs/iou_report.md
+```
+
+> 결과는 별도 commit에서 evidence로 첨부 예정 — **본 5-2 commit에는 미포함**.
 
 ## 자료 출처 / 라이선스
 
