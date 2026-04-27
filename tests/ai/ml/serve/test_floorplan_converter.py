@@ -1,15 +1,89 @@
-"""FloorplanConverter smoke test — 모델 + sample 도면 둘 다 있을 때만 실행."""
+"""FloorplanConverter smoke test — 모델 + sample 도면 둘 다 있을 때만 실행.
+
+postprocess() 단위 테스트는 모델 무관(합성 numpy)이라 항상 실행.
+"""
 from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from ml.serve.floorplan_converter import (
     SPA_CLASS_NAMES,
     STR_CLASS_NAMES,
     FloorplanConverter,
+    postprocess,
 )
+
+
+# ---------- postprocess() 단위 테스트 (모델 무관, 합성 입력) ----------
+
+# meta = (base_h, base_w, frame_w, frame_h, resized_h, resized_w)
+# 32×32 단일 해상도 — frame=resized=base, crop align ok
+_META_32 = (32, 32, 32, 32, 32, 32)
+_SHAPE_32 = (32, 32, 3)
+
+
+def test_postprocess_logits_argmax_to_class_id():
+    """raw logits 입력 — 가장 큰 채널 logit이 1-indexed class_id로 변환."""
+    pred = np.full((3, 32, 32), -5.0, dtype=np.float32)
+    pred[1, :, :] = 10.0  # channel index 1 → class_id 2 (1-indexed)
+
+    mask = postprocess(pred, _META_32, _SHAPE_32)
+
+    assert mask.shape == (32, 32)
+    assert mask.dtype == np.uint8
+    assert (mask == 2).all(), "class_id 2가 모든 픽셀에 매핑되어야 함"
+
+
+def test_postprocess_low_confidence_is_background():
+    """모든 채널 동일 확률 → max conf = 1/C < 0.5 → 0 (background)."""
+    prob = np.full((3, 32, 32), 1.0 / 3.0, dtype=np.float32)  # max = 0.333 < 0.5
+
+    mask = postprocess(prob, _META_32, _SHAPE_32)
+
+    assert (mask == 0).all(), "낮은 confidence 픽셀은 background(0)이어야 함"
+
+
+def test_postprocess_probability_input_preserves_argmax():
+    """[0,1] 확률 입력 — softmax 미적용, argmax 그대로 사용."""
+    prob = np.zeros((3, 32, 32), dtype=np.float32)
+    prob[2, :, :] = 0.9  # channel 2 → class_id 3
+    prob[0, :, :] = 0.05
+    prob[1, :, :] = 0.05
+
+    mask = postprocess(prob, _META_32, _SHAPE_32)
+
+    assert (mask == 3).all(), "확률 입력에서 argmax가 그대로 class_id로 매핑되어야 함"
+
+
+def test_postprocess_conf_threshold_override():
+    """conf_threshold 명시 — 기본 0.5보다 낮춰 confidence 0.4를 채택."""
+    prob = np.zeros((3, 32, 32), dtype=np.float32)
+    prob[0, :, :] = 0.4   # default 0.5에선 background, 0.3에선 채택
+
+    mask_default = postprocess(prob, _META_32, _SHAPE_32)
+    mask_lower = postprocess(prob, _META_32, _SHAPE_32, conf_threshold=0.3)
+
+    assert (mask_default == 0).all(), "기본 임계 0.5에서 max conf 0.4는 background"
+    assert (mask_lower == 1).all(), "임계 0.3에서 channel 0 → class_id 1"
+
+
+def test_postprocess_logits_softmax_idempotent_on_probabilities():
+    """이미 [0,1] 범위 입력은 softmax 재적용 X — argmax 결과 동일."""
+    # 확률처럼 [0,1] 범위지만 합이 1이 아닌 경우(sigmoid 출력 패턴)도 그대로 처리
+    prob = np.array(
+        [[[0.7]], [[0.1]], [[0.2]]],
+        dtype=np.float32,
+    ).repeat(32, axis=1).repeat(32, axis=2)
+
+    mask = postprocess(prob, _META_32, _SHAPE_32)
+
+    assert (mask == 1).all(), "channel 0 max=0.7 ≥ 0.5 → class_id 1"
+
+
+# ---------- FloorplanConverter integration (모델 weight 필요) ----------
 
 
 def test_class_name_constants():

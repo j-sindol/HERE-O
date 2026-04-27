@@ -46,3 +46,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["backend", "ml"]
+
+[tool.pytest.ini_options]
+testpaths = [
+    "ml",
+    "../tests/ai/ml/serve",
+]
