@@ -16,6 +16,7 @@ esp_err_t baseline_storage_init(void)
         return err;
     }
 
+    // The version key makes namespace initialization idempotent without storing placeholder CSI data yet.
     uint32_t version = 0;
     err = nvs_get_u32(nvs_handle, KEY_VERSION, &version);
     if (err == ESP_ERR_NVS_NOT_FOUND) {

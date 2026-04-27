@@ -11,16 +11,17 @@
 #include "esp_wifi.h"
 
 #include "node_config.h"
-#include "node_sync.h"
+#include "wifi_frame_sync.h"
 
 static const char *TAG = "csi_rx";
 static csi_measurement_callback_t s_callback = NULL;
 
 static void csi_cb(void *ctx, wifi_csi_info_t *data);
+static bool extract_frame_info_from_csi(const wifi_csi_info_t *data, wifi_frame_sync_frame_info_t *out_frame_info);
 
 static void enable_csi(void)
 {
-    // Split CSI setup into explicit steps so the failing WiFi API is obvious in the boot log.
+    // Keep CSI setup split into explicit steps so the boot log shows the exact failing Wi-Fi API.
     wifi_csi_config_t csi_config = {
         .lltf_en = true,
         .htltf_en = true,
@@ -44,7 +45,7 @@ static void enable_csi(void)
         ESP_ERROR_CHECK(err);
     }
 
-    // CSI capture is tied to promiscuous reception on ESP32, so the callback may stay silent if this is skipped.
+    // ESP32 CSI capture depends on promiscuous reception, even though the callback later filters aggressively.
     err = esp_wifi_set_promiscuous(true);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_wifi_set_promiscuous(true) failed: %s", esp_err_to_name(err));
@@ -108,31 +109,47 @@ static void log_iq_pairs(const int8_t *buf, int len)
     ESP_LOGI(TAG, "%s", line);
 }
 
+static bool extract_frame_info_from_csi(const wifi_csi_info_t *data, wifi_frame_sync_frame_info_t *out_frame_info)
+{
+    if (data == NULL || data->hdr == NULL || out_frame_info == NULL) {
+        return false;
+    }
+
+    return wifi_frame_sync_parse_header(data->hdr, data->rx_ctrl.sig_len, out_frame_info);
+}
+
 static void csi_cb(void *ctx, wifi_csi_info_t *data)
 {
-    uint8_t expected_tx_mac[6] = {0};
-    if (node_sync_get_tx_mac(expected_tx_mac)) {
-        if (memcmp(data->mac, expected_tx_mac, sizeof(expected_tx_mac)) != 0) {
-            return;
-        }
+    (void)ctx;
+
+    wifi_frame_sync_frame_info_t frame_info = {0};
+    if (!extract_frame_info_from_csi(data, &frame_info)) {
+        ESP_LOGW(TAG, "failed to parse 802.11 header from CSI packet");
+        return;
     }
+
+    // Only packets from the currently associated AP should contribute to downstream CSI summaries.
+    if (!wifi_frame_sync_is_expected_transmitter(frame_info.transmitter_mac)) {
+        return;
+    }
+
+    wifi_frame_sync_record_frame(&frame_info);
 
     csi_measurement_summary_t summary = {
         .rssi = data->rx_ctrl.rssi,
-        // The latest TX seq is attached as a hint so RPi can loosely line up PING and CSI observations.
-        .sequence_hint = node_sync_get_last_sequence(),
+        .sequence_number = frame_info.sequence_number,
         .csi_len = data->len,
     };
 
-    memcpy(summary.source_mac, data->mac, sizeof(summary.source_mac));
+    memcpy(summary.source_mac, frame_info.transmitter_mac, sizeof(summary.source_mac));
 
     ESP_LOGI(
         TAG,
-        "CSI received: src=" MACSTR " len=%d rssi=%d seq_hint=%u",
+        "CSI received: src=" MACSTR " len=%d rssi=%d seq=%u",
         MAC2STR(summary.source_mac),
         summary.csi_len,
         summary.rssi,
-        summary.sequence_hint
+        summary.sequence_number
     );
     log_iq_pairs((const int8_t *)data->buf, data->len);
 
@@ -143,6 +160,8 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
+    (void)arg;
+
     if (event_base != WIFI_EVENT) {
         return;
     }
@@ -150,17 +169,28 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
     if (event_id == WIFI_EVENT_STA_START) {
         ESP_ERROR_CHECK(esp_wifi_connect());
     } else if (event_id == WIFI_EVENT_STA_CONNECTED) {
+        wifi_event_sta_connected_t *event = (wifi_event_sta_connected_t *)event_data;
         const occupancy_radio_config_t *radio_config = node_config_get_radio_config();
 
-        ESP_LOGI(TAG, "connected to AP, enabling CSI");
+        // The connected AP BSSID is the transmitter identity that wifi-frame-sync will accept.
+        wifi_frame_sync_set_expected_transmitter(event->bssid);
+
+        ESP_LOGI(
+            TAG,
+            "connected to AP: channel=%u bssid=" MACSTR,
+            event->channel,
+            MAC2STR(event->bssid)
+        );
+
         if (radio_config->disable_power_save) {
             ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
         }
 
-        // CSI callback is enabled only after the STA link is up, so samples match the target AP traffic.
+        // CSI is enabled only after association so parsed headers belong to the serving AP.
         enable_csi();
     } else if (event_id == WIFI_EVENT_STA_DISCONNECTED) {
         ESP_LOGW(TAG, "disconnected from AP, retrying");
+        wifi_frame_sync_reset();
         ESP_ERROR_CHECK(esp_wifi_connect());
     }
 }
@@ -170,7 +200,7 @@ esp_err_t csi_measurement_start(csi_measurement_callback_t callback)
     const occupancy_sta_config_t *sta_config = node_config_get_sta_config();
     s_callback = callback;
 
-    // esp_netif/event loop are initialized once in app_main before this component starts.
+    // app_main already performs global netif and event loop setup, so this component only adds STA-specific pieces.
     esp_netif_create_default_wifi_sta();
 
     wifi_init_config_t init_config = WIFI_INIT_CONFIG_DEFAULT();
@@ -190,6 +220,7 @@ esp_err_t csi_measurement_start(csi_measurement_callback_t callback)
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
     ESP_ERROR_CHECK(esp_wifi_start());
 
+    // RX joins the dedicated TX AP so CSI summaries always describe one RF source.
     ESP_LOGI(TAG, "connecting to AP: ssid=%s", sta_config->ssid);
     return ESP_OK;
 }

@@ -17,7 +17,6 @@
 #include "lwip/sockets.h"
 
 #include "node_config.h"
-#include "node_sync.h"
 
 static const char *TAG = "signal_tx";
 
@@ -39,12 +38,14 @@ static void set_tx_debug_led_green(void)
         return;
     }
 
-    // TX role indicator stays behind config so it can be disabled later without touching transmitter flow.
+    // TX role indication stays behind config so it can be disabled without touching the RF flow.
     ESP_ERROR_CHECK(gpio_set_level((gpio_num_t)led_config->gpio_num, led_config->active_high ? 1 : 0));
 }
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
+    (void)arg;
+
     if (event_base != WIFI_EVENT) {
         return;
     }
@@ -70,10 +71,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
 
 static void udp_send_task(void *pv_parameters)
 {
-    const occupancy_udp_config_t *udp_config = node_config_get_tx_udp_config();
-    uint8_t mac[6] = {0};
+    (void)pv_parameters;
 
-    esp_wifi_get_mac(WIFI_IF_AP, mac);
+    const occupancy_udp_config_t *udp_config = node_config_get_tx_udp_config();
     vTaskDelay(pdMS_TO_TICKS(udp_config->startup_delay_ms));
 
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
@@ -86,7 +86,8 @@ static void udp_send_task(void *pv_parameters)
     int broadcast = 1;
     setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast));
 
-    // TX는 AP 네트워크 내부 전체에 PING을 뿌려서, RX가 같은 포트에서 seq를 관측하게 한다.
+    // TX keeps sending periodic UDP traffic to stimulate CSI on the air.
+    // RX no longer trusts the payload for synchronization and instead parses the actual 802.11 header.
     struct sockaddr_in destination = {
         .sin_family = AF_INET,
         .sin_port = htons(udp_config->destination_port),
@@ -96,13 +97,10 @@ static void udp_send_task(void *pv_parameters)
     char payload[128];
 
     while (1) {
-        uint16_t seq = node_sync_next_sequence();
         int written = snprintf(
             payload,
             sizeof(payload),
-            "PING seq=%u tx_mac=" MACSTR " uptime_ms=%lu",
-            seq,
-            MAC2STR(mac),
+            "PING uptime_ms=%lu",
             (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS)
         );
 
@@ -116,7 +114,7 @@ static void udp_send_task(void *pv_parameters)
         );
 
         if (sent < 0) {
-            ESP_LOGE(TAG, "UDP send failed for seq=%u", seq);
+            ESP_LOGE(TAG, "UDP send failed");
         } else {
             ESP_LOGI(TAG, "UDP broadcast sent: %s", payload);
         }
@@ -160,9 +158,9 @@ esp_err_t signal_transmitter_start(void)
         ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     }
 
-    node_sync_reset();
     xTaskCreate(udp_send_task, "udp_send_task", 4096, NULL, 5, NULL);
 
+    // The AP mostly exists to generate stable Wi-Fi traffic whose MAC header can be parsed on the RX node.
     ESP_LOGI(TAG, "AP started: ssid=%s channel=%u", ap_config->ssid, ap_config->channel);
     return ESP_OK;
 }

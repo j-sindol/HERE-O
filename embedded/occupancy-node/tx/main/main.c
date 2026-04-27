@@ -15,6 +15,7 @@ static void initialize_nvs(void)
 
 void app_main(void)
 {
+    // NVS is initialized once at boot because the Wi-Fi stack depends on it for calibration and credentials.
     initialize_nvs();
     ESP_ERROR_CHECK(signal_transmitter_start());
 }

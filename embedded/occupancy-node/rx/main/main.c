@@ -1,6 +1,6 @@
 #include "csi_measurement.h"
 #include "baseline_storage.h"
-#include "node_sync.h"
+#include "wifi_frame_sync.h"
 #include "data_uplink.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
@@ -9,6 +9,7 @@
 
 static void handle_csi_summary(const csi_measurement_summary_t *summary)
 {
+    // app_main owns the top-level wiring; the callback only hands each parsed CSI sample to the uplink.
     data_sender_send_csi_summary(summary);
 }
 
@@ -27,15 +28,14 @@ void app_main(void)
 {
     initialize_nvs();
 
-    // System network/event initialization should happen only once in app_main.
+    // Global event-loop and netif setup must happen once before any Wi-Fi component starts.
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-    node_sync_reset();
+    wifi_frame_sync_reset();
     ESP_ERROR_CHECK(baseline_storage_init());
 
-    // RX observes tx seq, measures CSI, and sends the combined summary to the RPi.
+    // RX joins the TX AP, parses 802.11 headers from CSI packets, and forwards compact summaries upstream.
     ESP_ERROR_CHECK(data_sender_init());
-    data_sender_start_sequence_listener();
     ESP_ERROR_CHECK(csi_measurement_start(handle_csi_summary));
 }

@@ -8,6 +8,7 @@
 #define OCCUPANCY_WIFI_PASSWORD_MAX_LEN 64
 #define OCCUPANCY_IPV4_STR_MAX_LEN 16
 
+// AP config is used by the TX role, while the same credentials are mirrored into the RX STA config below.
 typedef struct {
     char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN];
     char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN];
@@ -51,6 +52,7 @@ typedef struct {
     bool active_high;
 } occupancy_tx_debug_led_config_t;
 
+// Config getters expose read-only singletons so every component reads the same deployment values.
 const occupancy_ap_config_t *node_config_get_ap_config(void);
 const occupancy_sta_config_t *node_config_get_sta_config(void);
 const occupancy_udp_config_t *node_config_get_tx_udp_config(void);

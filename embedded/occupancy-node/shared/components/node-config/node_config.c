@@ -1,5 +1,6 @@
 #include "node_config.h"
 
+// Keep the testbed configuration centralized so TX, RX, and the gateway-facing uplink stay aligned.
 static const occupancy_ap_config_t AP_CONFIG = {
     .ssid = "CSI_TEST_AP",
     .password = "12345678",
