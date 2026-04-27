@@ -2,7 +2,7 @@
 
 #include <stdbool.h>
 
-#define FIRE_THRESHOLD_CELSIUS 35.0f
+#define FIRE_THRESHOLD_CELSIUS 30.0f
 
 typedef struct {
     float temperature;

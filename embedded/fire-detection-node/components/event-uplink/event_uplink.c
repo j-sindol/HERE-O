@@ -93,16 +93,23 @@ static void wifi_start(void)
 static void sntp_sync(void)
 {
     esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, "pool.ntp.org");
+    esp_sntp_setservername(0, "time.google.com");
+    esp_sntp_setservername(1, "time.cloudflare.com");
+    esp_sntp_setservername(2, "pool.ntp.org");
     esp_sntp_init();
 
     time_t now = 0;
     int retry = 0;
-    while (now < 1000000000LL && retry++ < 30) {
+    while (now < 1000000000LL && retry++ < 60) {
         vTaskDelay(pdMS_TO_TICKS(1000));
         time(&now);
     }
-    ESP_LOGI(TAG, "NTP synced");
+
+    if (now < 1000000000LL) {
+        ESP_LOGW(TAG, "NTP sync failed, timestamp will be inaccurate");
+    } else {
+        ESP_LOGI(TAG, "NTP synced");
+    }
 }
 
 /* ── MQTT ── */
