@@ -1,20 +1,22 @@
 #include "ds18b20.h"
 #include "esp_rom_sys.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/portmacro.h"
+
+static const char *TAG = "ds18b20";
 
 static gpio_num_t s_pin;
 
 static void pull_low(void)
 {
-    gpio_set_direction(s_pin, GPIO_MODE_OUTPUT);
     gpio_set_level(s_pin, 0);
 }
 
 static void release(void)
 {
-    gpio_set_direction(s_pin, GPIO_MODE_INPUT);
+    gpio_set_level(s_pin, 1);
 }
 
 static ds18b20_err_t onewire_reset(void)
@@ -97,8 +99,14 @@ static uint8_t crc8(const uint8_t *data, size_t len)
 ds18b20_err_t ds18b20_init(gpio_num_t pin)
 {
     s_pin = pin;
-    gpio_reset_pin(pin);
-    gpio_set_pull_mode(pin, GPIO_PULLUP_ONLY); /* internal pull-up for testing; external 4.7k is preferred */
+    gpio_config_t cfg = {
+        .pin_bit_mask   = (1ULL << pin),
+        .mode           = GPIO_MODE_INPUT_OUTPUT_OD,
+        .pull_up_en     = GPIO_PULLUP_DISABLE,
+        .pull_down_en   = GPIO_PULLDOWN_DISABLE,
+        .intr_type      = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&cfg);
     release();
     return DS18B20_OK;
 }
