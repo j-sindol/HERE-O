@@ -1,0 +1,21 @@
+import { ApiError, toApiError } from '@/lib/apiError'
+import { toast } from '@/lib/toast'
+
+const MESSAGE_BY_CODE: Record<string, string> = {
+  BUILDING_NOT_FOUND: '해당 건물을 찾을 수 없습니다.',
+  HOME_NOT_FOUND: '해당 세대를 찾을 수 없습니다.',
+  FLOOR_PLAN_NOT_FOUND: '도면을 찾을 수 없습니다.',
+  HOME_PLAN_NOT_MAPPED: '집 도면을 먼저 매핑해 주세요.',
+  INCIDENT_ALREADY_ACTIVE: '이미 진행 중인 이벤트가 있습니다.',
+  NETWORK_ERROR: '네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
+}
+
+export function handleApiError(
+  err: unknown,
+  fallback = '요청 처리 중 오류가 발생했습니다.',
+): ApiError {
+  const apiError = toApiError(err)
+  const message = MESSAGE_BY_CODE[apiError.code] ?? apiError.message ?? fallback
+  toast.error(message)
+  return apiError
+}

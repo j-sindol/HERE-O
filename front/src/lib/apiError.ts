@@ -21,7 +21,7 @@ export function toApiError(err: unknown): ApiError {
   if (axios.isAxiosError<ErrorResponse>(err)) {
     const status = err.response?.status ?? 0
     const body = err.response?.data?.error
-    const code = body?.code ?? (err.code ?? 'NETWORK_ERROR')
+    const code = body?.code ?? err.code ?? 'NETWORK_ERROR'
     const message = body?.message ?? err.message ?? '요청 처리 중 오류가 발생했습니다.'
     return new ApiError(status, code, message, body?.details)
   }
