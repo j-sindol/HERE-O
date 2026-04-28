@@ -1,5 +1,5 @@
 import type { IsoDateTime } from '@/types/api'
-import type { EspNode, RpiNode } from '@/types/device'
+import type { EspNode, FireSensor, RpiNode } from '@/types/device'
 import type { FloorPlanCategory, FloorPlanPolygonJson, FloorPlanRef } from '@/types/floorPlan'
 import type { ActiveIncidentSummary, LiveState } from '@/types/incident'
 
@@ -9,6 +9,7 @@ export type Home = {
   homePlanRef: FloorPlanRef | null
   floorPlanZoneId: string | null
   rpi: RpiNode | null
+  fireSensor: FireSensor | null
   espNodes: EspNode[]
   liveState: LiveState | null
 }
