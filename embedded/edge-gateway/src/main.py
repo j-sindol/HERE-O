@@ -8,7 +8,6 @@ from mqtt_client import MQTTClient
 from node_tracker import NodeTracker
 from state import Mode, State
 from store import load_home_id, load_layout
-from switch_controller import SwitchController
 from ws_uploader import BaselineUploader
 
 logging.basicConfig(
@@ -23,7 +22,6 @@ async def main():
     state        = State()
     node_tracker = NodeTracker()
     engine       = InferenceEngine()
-    switch       = SwitchController()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
 
     # 이전 실행에서 저장된 home_id 복구 (LWT 설정 및 빠른 부팅을 위해)
@@ -68,15 +66,6 @@ async def main():
                 result = engine.detect(mqtt.baseline, mqtt.layout)
                 mqtt.publish_occupancy(result)
 
-    async def switch_loop():
-        """스캔 중 SWITCH_ROLE 사이클 제어 [device-device 4]"""
-        while True:
-            if state.is_scanning:
-                node_ids = [n["esp_num"] for n in (mqtt.layout or {}).get("esp_nodes", [])]
-                await switch.run_cycle(node_ids)
-            else:
-                await asyncio.sleep(0.5)
-
     await start_csi_receiver(node_tracker, engine, state, ws_queue)
     log.info("gateway running — mode: IDLE")
 
@@ -84,12 +73,10 @@ async def main():
         await asyncio.gather(
             healthcheck_loop(),
             occupancy_loop(),
-            switch_loop(),
         )
     except asyncio.CancelledError:
         pass
     finally:
-        switch.close()
         mqtt.disconnect()
         log.info("gateway stopped")
 
