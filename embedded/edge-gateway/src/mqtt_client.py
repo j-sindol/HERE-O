@@ -1,12 +1,13 @@
 import asyncio
 import json
 import logging
+import ssl
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
 import paho.mqtt.client as mqtt
 
-from config import DEVICE_SERIAL, MQTT_BROKER, MQTT_PORT
+from config import DEVICE_SERIAL, MQTT_BROKER, MQTT_PATH, MQTT_PORT, MQTT_USE_TLS
 from node_tracker import NodeTracker
 from state import State
 from store import load_baseline, load_home_id, save_baseline, save_home_id, save_layout
@@ -40,7 +41,11 @@ class MQTTClient:
             client_id=f"edge-{DEVICE_SERIAL}",
             clean_session=True,
             callback_api_version=mqtt.CallbackAPIVersion.VERSION1,
+            transport="websockets",
         )
+        self._client.ws_set_options(path=MQTT_PATH)
+        if MQTT_USE_TLS:
+            self._client.tls_set(cert_reqs=ssl.CERT_REQUIRED)
         self._client.on_connect    = self._on_connect
         self._client.on_message    = self._on_message
         self._client.on_disconnect = self._on_disconnect

@@ -5,8 +5,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-MQTT_BROKER   = os.getenv("MQTT_BROKER", "localhost")
-MQTT_PORT     = int(os.getenv("MQTT_PORT", "1883"))
+MQTT_BROKER   = os.getenv("MQTT_BROKER", "k14a206.p.ssafy.io")
+MQTT_PORT     = int(os.getenv("MQTT_PORT", "443"))
+MQTT_PATH     = os.getenv("MQTT_PATH", "/mqtt")
+MQTT_USE_TLS  = os.getenv("MQTT_USE_TLS", "true").lower() == "true"
 DEVICE_SERIAL = os.environ["DEVICE_SERIAL"]
 WS_SERVER     = os.getenv("WS_SERVER", "ws://localhost:8080")
 
