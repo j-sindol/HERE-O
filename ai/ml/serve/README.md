@@ -282,6 +282,100 @@ uv run python -m ml.serve.verify_polygons set \
 
 > 결과는 별도 commit에서 evidence로 첨부 예정 — **본 5-2 commit에는 미포함**.
 
+## 5-4.1 (S14P31A206-346) — 도면 메타데이터 OCR 파이프라인
+
+5-4 polygon E2E 이후 도면 내 텍스트 메타데이터(단지·평형·세대·면적·도면명)를
+OCR로 추출해 BE 저장·추천·분석을 위한 입력 단위를 구조화.
+
+### 산출물 (B2 — 본 task)
+
+- `metadata_schema.py` — Pydantic v2 schema (필수/선택 포함 12개 필드 + source enum)
+- `ocr_paddleocr.py` — PaddleOCR lazy-load wrapper (한글 OCR + 한글 path)
+- `metadata_extractor.py` — OCR raw → schema 변환 + 필드별 패턴 + 파일명 fallback
+- `extract_metadata.py` — CLI (`python -m ml.serve.extract_metadata --image ...`)
+
+### 의존성 (optional `ocr` extra)
+
+PaddleOCR/paddlepaddle은 무거우므로 **optional dependency**로 분리. 기본 dev/test 환경엔 미포함.
+
+```bash
+cd ai
+uv sync --extra ocr            # 또는 pip install -e ".[ocr]"
+```
+
+> 첫 OCR 호출 시 PaddleOCR이 모델 weight 자동 다운로드 (~수십 MB, `~/.paddleocr/` 캐시).
+> 미설치 환경에서 `PaddleOCRWrapper.ocr` 접근 시 친절한 ImportError + 위 설치 안내.
+
+### metadata schema (필수/선택 포함 12개 필드 + source enum)
+
+| 분류 | 필드 | 타입 | 필수 |
+|---|---|---|---|
+| 식별 | `complex_name` | str | ✅ |
+| 식별 | `drawing_title` | str | ✅ |
+| 식별 | `building_type` (APT/DEH 등) | str | ✅ |
+| 식별 | `unit_type` (84A 등) | str | ✅ |
+| 식별 | `area_sqm` | float? | 선택 |
+| 식별 | `pyeong` | float? | 선택 |
+| 식별 | `household_or_unit_id` | str? | 선택 |
+| Confidence | `field_confidence` | dict[str, float] | 자동 |
+| Confidence | `overall_confidence` | float (0~1) | 자동 |
+| 메타 | `needs_review` | bool | 자동 |
+| 메타 | `source` | enum: `ocr`/`ocr_llm`/`manual` | 자동 |
+| 메타 | `raw_ocr_text` | list[OCRRawEntry] | 자동 |
+
+### overall_confidence 계산 정책
+
+```
+overall_confidence = mean(field_confidence.get(k, 0.0) for k in REQUIRED_FIELDS)
+REQUIRED_FIELDS = (complex_name, drawing_title, building_type, unit_type)
+```
+
+- 필수 4 필드의 동일 가중 평균
+- 누락 또는 추출 실패(`UNKNOWN_PLACEHOLDER`) 필드는 0.0으로 간주
+- 선택 필드(area_sqm/pyeong/...)는 overall에 미포함 (있으면 field_confidence엔 기록)
+
+### needs_review 트리거 (3 조건 OR)
+
+1. `overall_confidence < 0.7` (기본 임계)
+2. REQUIRED_FIELDS 중 어느 하나라도 `UNKNOWN_PLACEHOLDER`
+3. REQUIRED_FIELDS 중 어느 하나의 `field_confidence < 0.5`
+
+→ BE는 `needs_review=True` 도면을 사용자 검토 큐로 분기.
+
+### 파일명 fallback (`building_type`)
+
+파일명 prefix 매칭으로 `building_type` 자동 추출 (OCR 실패 보완):
+
+| Prefix | building_type | confidence |
+|---|---|---|
+| `APT_FP_STR_*` | `APT` | 0.95 |
+| `DEH_FP_STR_*` | `DEH` | 0.95 |
+| `OFC_FP_STR_*` / `VIL_FP_STR_*` | 동일 | 0.95 |
+| 미매칭 | `UNKNOWN_PLACEHOLDER` + needs_review | — |
+
+### CLI
+
+```bash
+cd ai
+
+# 단일 도면 → metadata JSON
+uv run python -m ml.serve.extract_metadata \
+    --image "<path>/APT_FP_STR_007564746.PNG" \
+    --out outputs/floorplan_metadata.json
+```
+
+표준 출력 — 핵심 필드 요약 (complex_name/drawing_title/building_type/unit_type +
+overall_confidence + needs_review + ocr_box_count). 전체 schema는 `--out` JSON.
+
+### Scope 외 / 후속
+
+- **5-4.2 (B2.1) — LLM normalization 보조**: `tentative backlog`. OCR 결과 정규화·구조화에 LLM
+  도입. **이미지 직접 판독 X** (비용·재현성·개인정보/라이선스). source 필드 `ocr` → `ocr_llm`
+  으로 갱신. LLM 응답은 redacted/summary/hash 중 하나로만 보존(원문 X).
+- 학습형 metadata 분류 — 실 데이터 부재로 본 task scope 외.
+- 원본 도면 / OCR weight / 라이선스 리스크 evidence는 repo commit X
+  (수치/텍스트 evidence 또는 MR body 첨부).
+
 ## 5-2.1 (S14P31A206-316) — IoU 회귀 게이트 자동화
 
 5-2 fix 사례(wall refined 0.6471 vs raw 0.9610)가 합성 입력 pytest로 잡히지 않은 이력 → 실 샘플 회귀 자동 감지 도입.

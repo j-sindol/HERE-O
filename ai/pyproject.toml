@@ -39,6 +39,15 @@ dependencies = [
     "segmentation_models_pytorch>=0.2,<0.3",
 ]
 
+[project.optional-dependencies]
+# M4 도면 메타데이터 OCR (5-4.1) — paddleocr/paddlepaddle 무거움, 기본 미포함
+# 설치: uv sync --extra ocr  (또는 pip install -e ".[ocr]")
+# 모델 weight는 첫 호출 시 ~/.paddleocr/ 자동 다운로드
+ocr = [
+    "paddleocr>=2.7,<3.0",
+    "paddlepaddle>=2.6,<3.0",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.3",
