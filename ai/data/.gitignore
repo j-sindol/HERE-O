@@ -1,0 +1,8 @@
+# 원본 데이터 파일 (용량 큼)
+raw/
+*.dat
+*.csv
+*.h5
+
+# MLflow 실험 결과
+mlruns/

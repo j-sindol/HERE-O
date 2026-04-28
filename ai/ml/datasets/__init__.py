@@ -60,3 +60,11 @@ __all__ = [
     "RoomPolygon",
     "FloorplanPolygon",
 ]
+
+# M2 호흡 감지 목업 생성기
+from .mock_breathing import (
+    generate_dataset,
+    generate_breathing,
+    generate_no_breathing,
+    frames_to_numpy,
+)

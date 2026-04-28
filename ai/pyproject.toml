@@ -25,6 +25,8 @@ dependencies = [
     # 설정·직렬화
     "pyyaml>=6.0",
     "msgpack>=1.1",
+    # Intel CSI 파싱 (M2 데이터 로더)
+    "csiread>=1.3",
     # 도면 영역분할 (M4 segmentation 파이프라인)
     "opencv-python>=4.10",
     "Pillow>=10.0",

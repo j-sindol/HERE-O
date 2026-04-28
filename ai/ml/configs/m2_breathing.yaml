@@ -1,0 +1,35 @@
+# M2 호흡 감지 하이퍼파라미터
+# ai/ml/configs/m2_breathing.yaml
+
+model:
+  name: fft_rule          # fft_rule | lstm | tcn
+  fs: 10                  # 샘플링 주파수 (Hz)
+  top_k_subcarriers: 10   # 민감 서브캐리어 수
+
+preprocessing:
+  bandpass_low: 0.1       # Hz
+  bandpass_high: 0.5      # Hz
+  bandpass_order: 4
+  dc_removal: true
+  phase_unwrap: true
+
+data:
+  window_sec: 30          # 판단 윈도우 크기 (초)
+  window_frames: 300      # = window_sec × fs
+  n_sessions_per_class: 50
+  train_ratio: 0.8
+  seed: 42
+
+mlflow:
+  experiment_name: m2_breathing
+  tracking_uri: mlruns
+
+# LSTM 설정 (model.name=lstm 일 때)
+lstm:
+  input_size: 128         # amplitude 64 + phase 64
+  hidden_size: 128
+  num_layers: 2
+  dropout: 0.3
+  lr: 0.001
+  epochs: 50
+  batch_size: 32
