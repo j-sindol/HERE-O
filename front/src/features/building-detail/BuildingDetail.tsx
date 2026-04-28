@@ -7,8 +7,14 @@ import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
-import { FloorPlanUploadCard } from '@/features/floor-plan'
-import type { BuildingDetail as BuildingDetailType, Floor, Home } from '@/types/building'
+import { toast } from '@/lib/toast'
+import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan } from '@/features/floor-plan'
+import type {
+  BuildingDetail as BuildingDetailType,
+  Floor,
+  FloorPlanRefMapEntry,
+  Home,
+} from '@/types/building'
 import type { FloorPlanCategory } from '@/types/floorPlan'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
@@ -127,7 +133,7 @@ export function BuildingDetail({ buildingId }: Props) {
 }
 
 // ---------------------------------------------------------------------------
-// Install view ([301])
+// Install view ([301] + [304] + [305])
 // ---------------------------------------------------------------------------
 type InstallViewProps = {
   detail: BuildingDetailType
@@ -137,22 +143,26 @@ type InstallViewProps = {
 function InstallView({ detail, onRefresh }: InstallViewProps) {
   const [selectedFloor, setSelectedFloor] = useState<number>(detail.floors[0]?.floorNumber ?? 0)
   const [planCategory, setPlanCategory] = useState<FloorPlanCategory>('FLOOR')
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
 
   const floor = detail.floors.find((f) => f.floorNumber === selectedFloor) ?? detail.floors[0]
-
   const floorPlanEntries = Object.values(detail.floorPlans)
   const homePlanEntries = Object.values(detail.homePlans)
   const currentEntries = planCategory === 'FLOOR' ? floorPlanEntries : homePlanEntries
 
+  function handleFloorSelect(floorNumber: number) {
+    setSelectedFloor(floorNumber)
+    setSelectedZoneId(null)
+  }
+
   return (
     <div className="flex flex-1 flex-col gap-8">
-      {/* Section: Floor Plan Upload */}
+      {/* Section 1: Floor Plan Upload */}
       <section className="flex flex-col gap-3">
         <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
           도면 관리
         </h3>
 
-        {/* Category tabs */}
         <div className="flex gap-0 border-b border-border-subtle">
           {(['FLOOR', 'HOME'] as const).map((cat) => (
             <button
@@ -170,7 +180,6 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
           ))}
         </div>
 
-        {/* Registered plan types */}
         {currentEntries.length > 0 && (
           <div className="flex flex-col gap-1">
             <span className="text-[11px] text-text-muted">등록된 타입</span>
@@ -195,10 +204,10 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
         />
       </section>
 
-      {/* Section: Floor-by-floor home status */}
+      {/* Section 2: Floor mapping [304 + 305] */}
       <section className="flex flex-col gap-3">
         <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-          층별 세대 현황
+          층별 매핑
         </h3>
 
         {/* Floor tabs */}
@@ -209,7 +218,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
               <button
                 key={f.floorNumber}
                 type="button"
-                onClick={() => setSelectedFloor(f.floorNumber)}
+                onClick={() => handleFloorSelect(f.floorNumber)}
                 className={`flex items-center gap-1 rounded px-3 py-1 text-[12px] font-semibold transition ${
                   f.floorNumber === selectedFloor
                     ? 'bg-action-secondary/15 text-action-secondary'
@@ -218,7 +227,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
               >
                 {f.floorNumber}층
                 {!f.floorPlanRef && (
-                  <span className="text-[9px] text-status-fire" title="층 도면 미등록">
+                  <span className="text-[9px] text-status-fire" title="층 도면 미지정">
                     ●
                   </span>
                 )}
@@ -227,28 +236,298 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
         </div>
 
         {floor && (
-          <div className="flex flex-col gap-3">
-            {/* Floor plan mapping status */}
-            <div className="flex items-center gap-2 text-[12px]">
-              <span className="text-text-secondary">층 도면:</span>
-              {floor.floorPlanRef ? (
-                <span className="rounded bg-action-secondary/10 px-1.5 py-0.5 font-mono text-[11px] text-action-secondary">
-                  {floor.floorPlanRef}
-                </span>
-              ) : (
-                <span className="text-[11px] text-text-muted">미매핑 (MR-I에서 설정)</span>
-              )}
-            </div>
-
-            {/* Home grid */}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {floor.homes.map((home) => (
-                <InstallHomeCard key={home.homeId} home={home} />
-              ))}
-            </div>
-          </div>
+          <FloorMappingPanel
+            buildingId={detail.buildingId}
+            floor={floor}
+            floorPlans={floorPlanEntries}
+            homePlans={homePlanEntries}
+            selectedZoneId={selectedZoneId}
+            onSelectZone={setSelectedZoneId}
+            onRefresh={() => {
+              onRefresh()
+              setSelectedZoneId(null)
+            }}
+          />
         )}
       </section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Floor mapping panel: [304] floor plan assign + [305] zone mapping
+// ---------------------------------------------------------------------------
+type FloorMappingPanelProps = {
+  buildingId: number
+  floor: Floor
+  floorPlans: FloorPlanRefMapEntry[]
+  homePlans: FloorPlanRefMapEntry[]
+  selectedZoneId: string | null
+  onSelectZone: (zoneId: string | null) => void
+  onRefresh: () => void
+}
+
+function FloorMappingPanel({
+  buildingId,
+  floor,
+  floorPlans,
+  homePlans,
+  selectedZoneId,
+  onSelectZone,
+  onRefresh,
+}: FloorMappingPanelProps) {
+  const floorPlanEntry = floor.floorPlanRef
+    ? floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
+    : null
+
+  // Zone label overrides: show home number for already-mapped zones
+  const zoneLabelOverrides = Object.fromEntries(
+    floor.homes.filter((h) => h.floorPlanZoneId).map((h) => [h.floorPlanZoneId!, h.homeNumber]),
+  )
+
+  // Zone color: STABLE (green) for mapped zones
+  const zoneStatuses: ZoneStatus[] = floor.homes
+    .filter((h) => h.floorPlanZoneId)
+    .map((h) => ({ zoneId: h.floorPlanZoneId!, status: 'STABLE' as LiveStatus }))
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* [304] Floor plan assignment */}
+      <FloorPlanAssignRow
+        key={`${floor.floorNumber}-${floor.floorPlanRef ?? ''}`}
+        buildingId={buildingId}
+        floor={floor}
+        floorPlans={floorPlans}
+        onSaved={onRefresh}
+      />
+
+      {/* [305] Zone mapping canvas */}
+      {floor.floorPlanRef ? (
+        <div className="flex gap-4">
+          <div className="flex flex-1 flex-col gap-1">
+            <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
+              <FloorPlanCanvas
+                polygonJson={floorPlanEntry?.polygonJson ?? null}
+                zoneStatuses={zoneStatuses}
+                selectedZoneId={selectedZoneId}
+                onZoneClick={(id) => onSelectZone(id === selectedZoneId ? null : id)}
+                zoneLabelOverrides={zoneLabelOverrides}
+              />
+            </div>
+            <p className="text-[11px] text-text-muted">
+              zone을 클릭하면 호실을 매핑할 수 있습니다. 녹색 = 매핑 완료.
+            </p>
+          </div>
+
+          {selectedZoneId && (
+            <ZoneMappingPanel
+              key={selectedZoneId}
+              buildingId={buildingId}
+              floor={floor}
+              zoneId={selectedZoneId}
+              homePlans={homePlans}
+              onSaved={onRefresh}
+              onClose={() => onSelectZone(null)}
+            />
+          )}
+        </div>
+      ) : (
+        <p className="rounded-lg border border-border-subtle bg-surface-base px-4 py-3 text-[12px] text-text-muted">
+          층 도면을 먼저 지정하면 세대 위치를 매핑할 수 있습니다.
+        </p>
+      )}
+
+      {/* Home status grid */}
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {floor.homes.map((home) => (
+          <InstallHomeCard key={home.homeId} home={home} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [304] Floor plan assignment row
+// ---------------------------------------------------------------------------
+type FloorPlanAssignRowProps = {
+  buildingId: number
+  floor: Floor
+  floorPlans: FloorPlanRefMapEntry[]
+  onSaved: () => void
+}
+
+function FloorPlanAssignRow({ buildingId, floor, floorPlans, onSaved }: FloorPlanAssignRowProps) {
+  const currentPlanId = floor.floorPlanRef
+    ? (floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
+        ?.floorPlanId ?? null)
+    : null
+
+  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(currentPlanId)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSave() {
+    if (!selectedPlanId) return
+    setSaving(true)
+    try {
+      await mapFloorPlan(buildingId, floor.floorNumber, selectedPlanId)
+      toast.success(`${floor.floorNumber}층 도면이 지정되었습니다.`)
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-[12px] text-text-secondary">층 도면:</span>
+      {floor.floorPlanRef && (
+        <span className="rounded bg-action-secondary/10 px-1.5 py-0.5 font-mono text-[11px] text-action-secondary">
+          {floor.floorPlanRef}
+        </span>
+      )}
+      <select
+        value={selectedPlanId ?? ''}
+        onChange={(e) => setSelectedPlanId(e.target.value ? Number(e.target.value) : null)}
+        disabled={saving}
+        className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+      >
+        <option value="">-- 선택 --</option>
+        {floorPlans.map((plan) => (
+          <option key={plan.floorPlanId} value={plan.floorPlanId}>
+            FP-{buildingId}-{plan.typeCode}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={handleSave}
+        disabled={!selectedPlanId || saving || selectedPlanId === currentPlanId}
+        className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+      >
+        {saving ? '저장 중…' : '저장'}
+      </button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [305] Zone → home mapping panel
+// ---------------------------------------------------------------------------
+type ZoneMappingPanelProps = {
+  buildingId: number
+  floor: Floor
+  zoneId: string
+  homePlans: FloorPlanRefMapEntry[]
+  onSaved: () => void
+  onClose: () => void
+}
+
+function ZoneMappingPanel({
+  buildingId,
+  floor,
+  zoneId,
+  homePlans,
+  onSaved,
+  onClose,
+}: ZoneMappingPanelProps) {
+  const currentHome = floor.homes.find((h) => h.floorPlanZoneId === zoneId) ?? null
+  const selectableHomes = floor.homes.filter(
+    (h) => !h.floorPlanZoneId || h.floorPlanZoneId === zoneId,
+  )
+  const currentHomePlanId = currentHome?.homePlanRef
+    ? (homePlans.find((p) => `HP-${buildingId}-${p.typeCode}` === currentHome.homePlanRef)
+        ?.floorPlanId ?? null)
+    : null
+
+  const [selectedHomeId, setSelectedHomeId] = useState<string>(currentHome?.homeId ?? '')
+  const [selectedHomePlanId, setSelectedHomePlanId] = useState<number | null>(currentHomePlanId)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSave() {
+    if (!selectedHomeId) return
+    setSaving(true)
+    try {
+      await mapHomePlan(selectedHomeId, {
+        zoneId,
+        ...(selectedHomePlanId !== null ? { floorPlanId: selectedHomePlanId } : {}),
+      })
+      const label =
+        floor.homes.find((h) => h.homeId === selectedHomeId)?.homeNumber ?? selectedHomeId
+      toast.success(`${label} 세대가 매핑되었습니다.`)
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex w-56 flex-shrink-0 flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">구역 매핑</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[16px] leading-none text-text-muted hover:text-text-secondary"
+        >
+          ×
+        </button>
+      </div>
+
+      <span className="rounded bg-surface-base px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+        {zoneId}
+      </span>
+
+      {currentHome && (
+        <span className="text-[11px] text-text-secondary">
+          현재: <strong className="text-text-primary">{currentHome.homeNumber}</strong>
+        </span>
+      )}
+
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] font-semibold text-text-secondary">호실 *</span>
+        <select
+          value={selectedHomeId}
+          onChange={(e) => setSelectedHomeId(e.target.value)}
+          disabled={saving}
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+        >
+          <option value="">-- 선택 --</option>
+          {selectableHomes.map((h) => (
+            <option key={h.homeId} value={h.homeId}>
+              {h.homeNumber}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] font-semibold text-text-secondary">집 도면 타입</span>
+        <select
+          value={selectedHomePlanId ?? ''}
+          onChange={(e) => setSelectedHomePlanId(e.target.value ? Number(e.target.value) : null)}
+          disabled={saving}
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+        >
+          <option value="">-- 선택 안 함 --</option>
+          {homePlans.map((plan) => (
+            <option key={plan.floorPlanId} value={plan.floorPlanId}>
+              HP-{buildingId}-{plan.typeCode}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <button
+        type="button"
+        onClick={handleSave}
+        disabled={!selectedHomeId || saving}
+        className="rounded bg-action-primary px-3 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+      >
+        {saving ? '저장 중…' : '저장'}
+      </button>
     </div>
   )
 }

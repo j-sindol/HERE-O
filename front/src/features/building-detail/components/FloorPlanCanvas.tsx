@@ -84,6 +84,8 @@ type Props = {
   selectedZoneId?: string | null
   /** Zone click handler (hit-test) */
   onZoneClick?: (zoneId: string) => void
+  /** Override zone label text — keyed by zoneId (install mapping mode) */
+  zoneLabelOverrides?: Record<string, string>
   /** Live state overlays (monitoring HOME plan) */
   liveState?: LiveState | null
   className?: string
@@ -97,6 +99,7 @@ export function FloorPlanCanvas({
   dimmedZoneIds,
   selectedZoneId,
   onZoneClick,
+  zoneLabelOverrides,
   liveState,
   className = '',
   children,
@@ -170,7 +173,7 @@ export function FloorPlanCanvas({
                   textAnchor="middle"
                   dominantBaseline="middle"
                 >
-                  {zone.label}
+                  {zoneLabelOverrides?.[zone.id] ?? zone.label}
                 </text>
                 <text
                   x={centroidX(zone.points)}
@@ -193,7 +196,7 @@ export function FloorPlanCanvas({
                 textAnchor="middle"
                 dominantBaseline="middle"
               >
-                {zone.label}
+                {zoneLabelOverrides?.[zone.id] ?? zone.label}
               </text>
             )}
           </g>
