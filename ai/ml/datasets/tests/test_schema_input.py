@@ -119,6 +119,12 @@ class TestFloorplanRequest:
         with pytest.raises(ValidationError):
             FloorplanRequest.model_validate(data)
 
+    def test_image_format_pdf_rejected(self, floorplan_req):
+        data = floorplan_req.model_dump()
+        data["image_format"] = "pdf"
+        with pytest.raises(ValidationError):
+            FloorplanRequest.model_validate(data)
+
     def test_dpi_default(self, floorplan_req):
         assert floorplan_req.target_resolution_dpi == 200
 
@@ -192,7 +198,7 @@ class TestInferenceRequest:
         assert inference_req.ftm_readings == []
         assert inference_req.radar_readings == []
 
-    def test_requested_model_literal_validation(self):
+    def test_requested_model_literal_validation(self, csi_frame):
         with pytest.raises(ValidationError):
             InferenceRequest(
                 request_id="r",
@@ -201,11 +207,11 @@ class TestInferenceRequest:
                 mode="normal",
                 window_start_ms=0,
                 window_end_ms=1,
-                frames=[],
+                frames=[csi_frame],
                 requested_models=["m99"],  # invalid
             )
 
-    def test_window_start_must_be_before_or_equal_end(self):
+    def test_window_start_must_be_before_or_equal_end(self, csi_frame):
         with pytest.raises(ValidationError) as exc_info:
             InferenceRequest(
                 request_id="r",
@@ -214,11 +220,26 @@ class TestInferenceRequest:
                 mode="normal",
                 window_start_ms=2_000,
                 window_end_ms=1_000,  # start > end → 거부
-                frames=[],
+                frames=[csi_frame],
             )
         assert "window_start_ms" in str(exc_info.value)
 
-    def test_window_start_equal_end_allowed(self):
+    def test_frames_must_be_non_empty(self, csi_frame):
+        """CSI 추론은 최소 1개 frame 필요 — frames=[]는 거부."""
+        with pytest.raises(ValidationError) as exc_info:
+            InferenceRequest(
+                request_id="r",
+                building_id="b",
+                household_id="h",
+                mode="normal",
+                window_start_ms=0,
+                window_end_ms=1,
+                frames=[],
+            )
+        assert "frames" in str(exc_info.value)
+        assert "too_short" in str(exc_info.value)
+
+    def test_window_start_equal_end_allowed(self, csi_frame):
         # 0-duration 윈도우 (start == end)는 허용 (boundary case)
         req = InferenceRequest(
             request_id="r",
@@ -227,6 +248,6 @@ class TestInferenceRequest:
             mode="normal",
             window_start_ms=1_000,
             window_end_ms=1_000,
-            frames=[],
+            frames=[csi_frame],
         )
         assert req.window_start_ms == req.window_end_ms

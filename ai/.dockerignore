@@ -1,0 +1,23 @@
+# 빌드 컨텍스트 축소 — 컨테이너 외부 파일 제외
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+
+.venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# 추론 산출물 (사용자 로컬 outputs)
+ml/serve/outputs
+
+# 노트북 출력 (재현성 위해 build 시점엔 stripped notebook만 포함)
+**/.ipynb_checkpoints
+
+# 기타
+.git
+.gitignore
+.env
+.env.example
+*.log

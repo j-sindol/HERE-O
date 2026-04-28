@@ -9,7 +9,6 @@ WiFi 패킷을 주기적으로 송신하여 rx 노드가 CSI를 측정할 수 �
 | 폴더 | 역할 |
 |---|---|
 | `signal-transmitter` | WiFi 패킷 주기적 송신 |
-| `node-sync` | seq_num 생성·관리 |
 | `config` | 채널, 송신 주기 등 설정 |
 
 ## rx — CSI 수신·측정 노드
@@ -20,7 +19,7 @@ tx가 보낸 패킷에서 CSI를 추출·처리하고, 결과를 Raspberry Pi로
 |---|---|
 | `csi-measurement` | CSI 수집·진폭·위상 처리 |
 | `baseline-storage` | 평시 베이스라인 NVS 저장·로드 |
-| `node-sync` | 802.11 헤더(tx_mac + seq_num) 기반 패킷 정렬 |
+| `wifi-frame-sync` | CSI packet의 802.11 헤더에서 `tx_mac` + `seq_num` 추출 및 정렬 |
 | `data-uplink` | UDP로 Raspberry Pi 전송 |
 | `config` | 서버 IP, 채널 등 설정 |
 

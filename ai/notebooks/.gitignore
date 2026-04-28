@@ -1,0 +1,8 @@
+# Jupyter 캐시·실행 출력
+.ipynb_checkpoints/
+*.ipynb~
+
+# 본인 GPU 서버 실행 결과 evidence (별도 commit에서 docs/05/ 등으로 이관)
+gpu_validation_evidence.json
+gpu_benchmark_headless.json
+*_evidence.json
