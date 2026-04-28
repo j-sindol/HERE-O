@@ -121,18 +121,38 @@ def postprocess(
     pred_mask: np.ndarray,
     meta: tuple[int, int, int, int, int, int],
     original_shape: tuple[int, ...],
+    *,
+    conf_threshold: float = 0.5,
 ) -> np.ndarray:
-    """모델 logits → 원본 해상도 class id mask."""
+    """모델 출력 (C, H, W) → 원본 해상도 class id mask.
+
+    전제 (STR/SPA 모델 모두 채널 간 exclusive multi-class segmentation):
+        - 각 픽셀은 단일 클래스로만 매핑된다 (multi-label sigmoid 아님).
+        - 따라서 채널 axis 기준 softmax + argmax + confidence threshold 조합이 정합.
+
+    입력 처리:
+        pred_mask 값이 [0, 1] 밖이면 raw logits로 간주하고 softmax 적용.
+        이미 softmax/sigmoid 후 값이면 그대로 사용 (idempotent).
+        픽셀 max confidence < conf_threshold → 0 (background).
+    """
     base_height, base_width = original_shape[:2]
     _bh, _bw, _fw, _fh, resized_height, resized_width = meta
 
-    pred_vis = np.max(pred_mask.transpose(1, 2, 0), axis=-1).round() * (
-        np.argmax(pred_mask.transpose(1, 2, 0), axis=-1) + 1
-    ).astype(int)
+    # logits 감지 → softmax (channel axis = 0). 이미 [0,1] 범위면 그대로.
+    if pred_mask.min() < 0.0 or pred_mask.max() > 1.0:
+        shifted = pred_mask - pred_mask.max(axis=0, keepdims=True)
+        exp = np.exp(shifted)
+        prob = exp / exp.sum(axis=0, keepdims=True)
+    else:
+        prob = pred_mask
+
+    max_conf = prob.max(axis=0)            # (H, W)
+    cls_idx = prob.argmax(axis=0)          # (H, W) — 0-indexed
+    pred_vis = np.where(max_conf >= conf_threshold, cls_idx + 1, 0).astype(np.uint8)
 
     crop_height = base_height // 32 * 32
     crop_width = base_width // 32 * 32
-    pred_crop = pred_vis[:resized_height, :resized_width].astype(np.uint8)
+    pred_crop = pred_vis[:resized_height, :resized_width]
     pred_full = cv2.resize(pred_crop, (crop_width, crop_height), interpolation=cv2.INTER_NEAREST)
 
     full_mask = np.zeros((base_height, base_width), dtype=np.uint8)

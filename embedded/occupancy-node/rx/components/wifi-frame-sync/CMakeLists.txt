@@ -1,4 +1,4 @@
 idf_component_register(
-    SRCS "node_sync.c"
+    SRCS "wifi_frame_sync.c"
     INCLUDE_DIRS "include"
 )
