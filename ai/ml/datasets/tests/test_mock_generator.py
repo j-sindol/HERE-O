@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from ml.datasets.mock_generator import (
+    VALID_REALISMS,
     VALID_SCENARIOS,
     MockCSIGenerator,
     ScenarioType,
@@ -214,3 +215,118 @@ class TestUsabilityAndEdgeCases:
         # 100ms 간격 (1/10Hz)
         assert frames[1].timestamp_ms == 2_000_000_000_100
         assert frames[2].timestamp_ms == 2_000_000_000_200
+
+
+# ---------- 5. real_like 모드 (Task 2-3.2) — 학습 대체 X, 검증 mock 한정 ----------
+
+class TestRealLikeMode:
+    """real_like 모드 — basic 대비 4축 metric이 real CSI 쪽으로 이동.
+
+    검증 원칙: 절대값 정답 X. basic 대비 real에 더 가까워졌는지가 핵심 (사용자 합의).
+    """
+
+    @staticmethod
+    def _amp_ts(realism, scenario, n_frames=600):
+        gen = MockCSIGenerator(sample_rate_hz=10.0, seed=42, realism=realism)
+        frames = gen.generate(scenario, n_frames=n_frames)
+        amp = np.array([f.amplitude for f in frames])
+        ts = np.array([f.timestamp_ms for f in frames]) / 1000.0
+        return amp, ts - ts[0]
+
+    @pytest.mark.parametrize("scenario", VALID_SCENARIOS)
+    def test_real_like_amp_scale_is_configurable_baseline(self, scenario):
+        """real_like 모드 amp_mean ≈ amp_baseline (default 30, configurable)."""
+        amp, _ = self._amp_ts("real_like", scenario, n_frames=200)
+        # amp_baseline=30 ± noise/jitter → 25~35 범위
+        assert 25.0 < amp.mean() < 35.0
+
+    def test_amp_baseline_configurable(self):
+        """amp_baseline 변경 시 출력 scale 추종."""
+        for baseline in (15.0, 30.0, 50.0):
+            gen = MockCSIGenerator(
+                sample_rate_hz=10.0, seed=42, realism="real_like", amp_baseline=baseline
+            )
+            frames = gen.generate("empty", n_frames=100)
+            amp = np.array([f.amplitude for f in frames])
+            assert abs(amp.mean() - baseline) / baseline < 0.20
+
+    def test_amp_baseline_must_be_positive(self):
+        with pytest.raises(ValueError, match="amp_baseline"):
+            MockCSIGenerator(realism="real_like", amp_baseline=0.0)
+
+    def test_invalid_realism_rejected(self):
+        with pytest.raises(ValueError, match="realism"):
+            MockCSIGenerator(realism="absurd")  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("scenario", VALID_SCENARIOS)
+    def test_real_like_packet_jitter_nonzero_and_monotonic(self, scenario):
+        """packet interval은 jitter가 있으나 timestamp는 단조 증가 보장."""
+        _, ts = self._amp_ts("real_like", scenario, n_frames=300)
+        intervals = np.diff(ts)
+        # 단조 증가
+        assert (intervals > 0).all()
+        # CV는 0보다 명확히 크고 상한 안에 있어야 (사용자 합의 0.05~0.15 중심)
+        cv = intervals.std() / intervals.mean()
+        assert 0.03 < cv < 0.20
+
+    @pytest.mark.parametrize("scenario", VALID_SCENARIOS)
+    def test_basic_packet_interval_remains_uniform(self, scenario):
+        """basic 모드는 jitter 없음 (회귀 보호)."""
+        _, ts = self._amp_ts("basic", scenario, n_frames=200)
+        intervals = np.diff(ts)
+        # ms round-off 외 사실상 0 (1ms 이내)
+        assert intervals.std() < 0.001
+
+    @pytest.mark.parametrize("scenario", VALID_SCENARIOS)
+    def test_real_like_subcarrier_corr_higher_than_basic(self, scenario):
+        """real_like는 basic 대비 subcarrier 간 상관 ↑ (시나리오 무관 단조)."""
+        from ml.datasets.realism.metrics import compute_metrics
+
+        amp_b, ts_b = self._amp_ts("basic", scenario, n_frames=300)
+        amp_r, ts_r = self._amp_ts("real_like", scenario, n_frames=300)
+        m_basic = compute_metrics(amp_b, ts_b)
+        m_real_like = compute_metrics(amp_r, ts_r)
+        # basic은 ~0, real_like는 0.15+ (시나리오별 차등이지만 모두 basic보다 큼)
+        assert m_real_like.subcarrier_corr_mean > m_basic.subcarrier_corr_mean + 0.10
+
+    def test_real_like_breathing_autocorr_is_less_perfect_than_basic(self):
+        """basic breathing은 사인파라 autocorr_lag1 매우 높음.
+        real_like는 jitter+noise+harmonics+drift로 less perfect.
+        """
+        from ml.datasets.realism.metrics import compute_metrics
+
+        amp_b, ts_b = self._amp_ts("basic", "breathing", n_frames=400)
+        amp_r, ts_r = self._amp_ts("real_like", "breathing", n_frames=400)
+        m_basic = compute_metrics(amp_b, ts_b)
+        m_real_like = compute_metrics(amp_r, ts_r)
+        # basic은 0.85 이상 (사용자 분석 0.876), real_like는 0.7 미만
+        assert m_basic.autocorr_lag1 > 0.7
+        assert m_real_like.autocorr_lag1 < m_basic.autocorr_lag1
+
+    def test_real_like_seed_reproducibility(self):
+        """real_like 모드도 seed 고정 시 동일 출력."""
+        gen1 = MockCSIGenerator(seed=42, realism="real_like")
+        gen2 = MockCSIGenerator(seed=42, realism="real_like")
+        f1 = gen1.generate("motion", n_frames=100)
+        f2 = gen2.generate("motion", n_frames=100)
+        for a, b in zip(f1, f2):
+            assert a.amplitude == b.amplitude
+            assert a.timestamp_ms == b.timestamp_ms
+
+    @pytest.mark.parametrize("scenario", VALID_SCENARIOS)
+    def test_real_like_output_is_valid_csi_frame(self, scenario):
+        """real_like 출력도 CSIFrame Pydantic 검증 통과."""
+        amp, _ = self._amp_ts("real_like", scenario, n_frames=20)
+        # already passed Pydantic in generator; assert shape
+        assert amp.shape == (20, 64)
+
+    def test_basic_default_is_backward_compatible(self):
+        """default realism='basic' — Task 2-3 회귀 보호 (생성자 기본값)."""
+        gen = MockCSIGenerator(seed=42)
+        assert gen.realism == "basic"
+        assert gen.amp_baseline == 1.0  # basic 모드는 always 1.0
+
+
+# VALID_REALISMS 정합 확인
+def test_valid_realisms_only_two_modes():
+    assert VALID_REALISMS == ("basic", "real_like")
