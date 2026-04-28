@@ -23,6 +23,23 @@ from .metadata_schema import (
     MetadataSource,
     OCRRawEntry,
 )
+from .preview_assigner import (
+    assign_ocr_to_regions,
+    assign_polygons_to_regions,
+    recompute_bbox_from_assigned,
+)
+from .preview_pipeline import detect_split_bboxes, run_preview_pipeline
+from .preview_schema import FloorplanPreviewResult, FloorplanRegionResult
+from .preview_split import (
+    ANCHOR_PRIORITY,
+    diagnose_internal_whitespace,
+    merge_overlapping_bboxes,
+    refine_region_by_internal_whitespace,
+    sort_bboxes_reading_order,
+    split_by_anchor,
+    split_by_whitespace,
+    split_single_region,
+)
 from .refinement import refine_polygon, refine_polygons
 from .verify_polygons import evaluate_sample, evaluate_set, report_to_markdown
 
@@ -53,4 +70,20 @@ __all__ = [
     "extract_metadata",
     "compute_overall_confidence",
     "compute_needs_review",
+    # 5-4.3 preview split
+    "FloorplanPreviewResult",
+    "FloorplanRegionResult",
+    "ANCHOR_PRIORITY",
+    "split_by_anchor",
+    "split_by_whitespace",
+    "split_single_region",
+    "refine_region_by_internal_whitespace",
+    "merge_overlapping_bboxes",
+    "diagnose_internal_whitespace",
+    "sort_bboxes_reading_order",
+    "assign_polygons_to_regions",
+    "assign_ocr_to_regions",
+    "recompute_bbox_from_assigned",
+    "detect_split_bboxes",
+    "run_preview_pipeline",
 ]
