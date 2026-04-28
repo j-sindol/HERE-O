@@ -19,7 +19,22 @@ def _default_serial() -> str:
             continue
     return "RPI-UNKNOWN"
 
-DEVICE_SERIAL = os.getenv("DEVICE_SERIAL") or _default_serial()
+def _resolve_serial() -> str:
+    serial = os.getenv("DEVICE_SERIAL")
+    if serial:
+        return serial
+    serial = _default_serial()
+    env_path = Path(__file__).parent.parent / ".env"
+    try:
+        lines = env_path.read_text().splitlines() if env_path.exists() else []
+        lines = [l for l in lines if not l.startswith("DEVICE_SERIAL=")]
+        lines.append(f"DEVICE_SERIAL={serial}")
+        env_path.write_text("\n".join(lines) + "\n")
+    except OSError:
+        pass
+    return serial
+
+DEVICE_SERIAL = _resolve_serial()
 WS_SERVER     = os.getenv("WS_SERVER", "ws://localhost:8080")
 
 CSI_UDP_PORT   = 5001
