@@ -1,4 +1,6 @@
 #include "signal_transmitter.h"
+#include "role_control.h"
+#include "role_manager.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
 
@@ -18,4 +20,6 @@ void app_main(void)
     // NVS is initialized once at boot because the Wi-Fi stack depends on it for calibration and credentials.
     initialize_nvs();
     ESP_ERROR_CHECK(signal_transmitter_start());
+    role_control_start(NODE_ROLE_TX);
+    role_control_resume_pending_state();
 }

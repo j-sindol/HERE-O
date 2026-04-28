@@ -41,7 +41,6 @@ def infer_occupancy(frames: List[CsiFrame], layout: dict | None):
         "person_count":  0,
         "status":        "UNKNOWN",
         "location_zone": [],
-        "tmp":           0.0,
     }
 
 
@@ -72,8 +71,12 @@ def main() -> None:
             home_id = mqtt_client.get_home_id()
             n_nodes = len(registry.all_nodes())
             if home_id:
-                baseline_ws = BaselineWsClient(home_id, n_nodes)
-                baseline_ws.run_session()   # blocks in background thread
+                baseline_ws = BaselineWsClient(
+                    home_id,
+                    n_nodes,
+                    on_session_closed=lambda: mode_mgr.set_mode(GatewayMode.IDLE),
+                )
+                baseline_ws.run_session()
         elif old == GatewayMode.BASELINE_LEARNING:
             baseline_ws = None
 
@@ -117,7 +120,6 @@ def main() -> None:
                 status        = result["status"],
                 location_zone = result["location_zone"],
                 alive_node    = registry.alive_node_ids(),
-                tmp           = result["tmp"],
             )
             last_occupancy = now
 

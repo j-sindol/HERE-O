@@ -16,7 +16,7 @@ class CsiFrame:
     tx_node_id: int
     raw_csi: List[int]   # [I,Q,I,Q,...] flat int8 array
     rssi: int
-    timestamp: int       # Unix ms from ESP32 (NTP-corrected via server_time_ms)
+    timestamp: str       # ISO 8601 UTC from ESP32 uplink payload
 
 
 CsiCallback = Callable[[str, CsiFrame], None]  # (src_ip, frame) -> None
@@ -26,7 +26,7 @@ class CsiCollector:
     """Receives CSI JSON packets from RX nodes on UDP port 5001.
 
     ESP32 payload format:
-      {"rx_node_id":2,"tx_node_id":1,"rssi":-42,"timestamp":1713781200000,"raw_csi":[12,-4,...]}
+      {"rx_node_id":2,"tx_node_id":1,"rssi":-42,"timestamp":"2026-04-22T15:30:00.123Z","raw_csi":[12,-4,...]}
     """
 
     def __init__(self, callback: CsiCallback) -> None:
@@ -43,7 +43,7 @@ class CsiCollector:
                 tx_node_id=int(data["tx_node_id"]),
                 raw_csi=list(data["raw_csi"]),
                 rssi=int(data["rssi"]),
-                timestamp=int(data["timestamp"]),
+                timestamp=str(data["timestamp"]),
             )
         except (json.JSONDecodeError, KeyError, ValueError, TypeError):
             return None

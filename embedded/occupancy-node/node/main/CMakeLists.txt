@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "main.c"
     INCLUDE_DIRS "."
-    REQUIRES
+    REQUIRES 
         role-manager
         role-control
         signal-transmitter
@@ -13,5 +13,5 @@ idf_component_register(
         nvs_flash
         esp_netif
         esp_event
-        esp_log
+        log  # esp_log 대신 log로 작성 (v5.0+ 권장)
 )

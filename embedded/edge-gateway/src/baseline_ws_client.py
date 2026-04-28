@@ -15,7 +15,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 import websockets
 
@@ -30,19 +30,21 @@ _EXPECTED_FRAMES = int(_SAMPLING_RATE_HZ * _SESSION_DURATION_S)
 
 
 def _utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + \
-           f"{datetime.now(timezone.utc).microsecond // 1000:03d}Z"
+    now = datetime.now(timezone.utc)
+    return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
 class BaselineWsClient:
     """Streams raw CSI frames to the EC2 server over WebSocket for baseline computation."""
 
-    def __init__(self, home_id: str, n_nodes: int) -> None:
+    def __init__(self, home_id: str, n_nodes: int, on_session_closed: Callable[[], None] | None = None) -> None:
         self._home_id  = home_id
         self._n_nodes  = n_nodes
         self._frames: List[CsiFrame] = []
         self._lock = threading.Lock()
         self._session_id: Optional[str] = None
+        self._on_session_closed = on_session_closed
+        self._thread: Optional[threading.Thread] = None
 
     def feed_frame(self, frame: CsiFrame) -> None:
         """Called by CsiCollector callback while BASELINE_LEARNING mode is active."""
@@ -50,16 +52,21 @@ class BaselineWsClient:
             self._frames.append(frame)
 
     def run_session(self) -> None:
-        """Blocking call. Runs the full WebSocket session in a new thread."""
-        t = threading.Thread(target=self._run, daemon=True, name="baseline_ws")
-        t.start()
-        t.join()
+        """Starts the full WebSocket session in a background thread."""
+        if self._thread and self._thread.is_alive():
+            logger.warning("baseline WS session already running")
+            return
+        self._thread = threading.Thread(target=self._run, daemon=True, name="baseline_ws")
+        self._thread.start()
 
     def _run(self) -> None:
         try:
             asyncio.run(self._async_session())
         except Exception as exc:
             logger.error("baseline WS session failed: %s", exc)
+        finally:
+            if self._on_session_closed:
+                self._on_session_closed()
 
     async def _async_session(self) -> None:
         url = f"{SERVER_WS_URL}/ws/baseline/{self._home_id}"
@@ -106,7 +113,7 @@ class BaselineWsClient:
                         "rssi":        frame.rssi,
                         "noise_floor": -90,
                         "iq":          frame.raw_csi,
-                        "timestamp":   _utcnow(),
+                        "timestamp":   frame.timestamp,
                     }
                     await ws.send(json.dumps(msg))
                     sent += 1

@@ -2,12 +2,12 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "lwip/sockets.h"
 
 #include "node_config.h"
@@ -15,10 +15,36 @@
 static const char *TAG = "data_uplink";
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
-
-// Static buffer for JSON payload.
-// Worst case: 256 int8 values × 5 chars each + ~150 chars overhead ≈ 1430 bytes.
 static char s_json_buf[1600];
+
+static void format_iso8601_utc(int64_t unix_ms, char *buf, size_t buf_len)
+{
+    if (buf == NULL || buf_len == 0) {
+        return;
+    }
+
+    if (unix_ms < 0) {
+        unix_ms = 0;
+    }
+
+    time_t seconds = (time_t)(unix_ms / 1000);
+    int millis = (int)(unix_ms % 1000);
+    struct tm utc_tm = {0};
+    gmtime_r(&seconds, &utc_tm);
+
+    snprintf(
+        buf,
+        buf_len,
+        "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
+        utc_tm.tm_year + 1900,
+        utc_tm.tm_mon + 1,
+        utc_tm.tm_mday,
+        utc_tm.tm_hour,
+        utc_tm.tm_min,
+        utc_tm.tm_sec,
+        millis
+    );
+}
 
 esp_err_t data_sender_init(void)
 {
@@ -30,13 +56,11 @@ esp_err_t data_sender_init(void)
         return ESP_FAIL;
     }
 
-    // CSI data is broadcast on the AP subnet so the RPi receives it
-    // regardless of which DHCP address it was assigned.
     int bc = 1;
     setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
 
-    s_dest.sin_family      = AF_INET;
-    s_dest.sin_port        = htons(udp->uplink_port);
+    s_dest.sin_family = AF_INET;
+    s_dest.sin_port = htons(udp->uplink_port);
     s_dest.sin_addr.s_addr = htonl(INADDR_BROADCAST);
 
     ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
@@ -52,22 +76,32 @@ void data_sender_send_csi_summary(
         return;
     }
 
-    // Build JSON header
-    int pos = snprintf(s_json_buf, sizeof(s_json_buf),
-        "{\"rx_node_id\":%u,\"tx_node_id\":%u,\"rssi\":%d,\"timestamp\":%lld,\"raw_csi\":[",
+    char timestamp[32];
+    format_iso8601_utc(unix_ms, timestamp, sizeof(timestamp));
+
+    int pos = snprintf(
+        s_json_buf,
+        sizeof(s_json_buf),
+        "{\"rx_node_id\":%u,\"tx_node_id\":%u,\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
         summary->rx_node_id,
         tx_node_id,
         summary->rssi,
-        (long long)unix_ms);
+        timestamp
+    );
 
-    // Append [I,Q,I,Q,...] flat array
     for (int i = 0; i < summary->csi_len && pos < (int)sizeof(s_json_buf) - 12; i++) {
-        int n = snprintf(s_json_buf + pos, sizeof(s_json_buf) - (size_t)pos, "%d,", summary->raw_csi[i]);
-        if (n < 0) break;
+        int n = snprintf(
+            s_json_buf + pos,
+            sizeof(s_json_buf) - (size_t)pos,
+            "%d,",
+            summary->raw_csi[i]
+        );
+        if (n < 0) {
+            break;
+        }
         pos += n;
     }
 
-    // Replace trailing comma with closing bracket
     if (summary->csi_len > 0 && pos > 0 && s_json_buf[pos - 1] == ',') {
         pos--;
     }
@@ -75,6 +109,12 @@ void data_sender_send_csi_summary(
 
     sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
 
-    ESP_LOGD(TAG, "uplink sent: rx=%u tx=%u len=%d rssi=%d",
-             summary->rx_node_id, tx_node_id, summary->csi_len, summary->rssi);
+    ESP_LOGD(
+        TAG,
+        "uplink sent: rx=%u tx=%u len=%d rssi=%d",
+        summary->rx_node_id,
+        tx_node_id,
+        summary->csi_len,
+        summary->rssi
+    );
 }

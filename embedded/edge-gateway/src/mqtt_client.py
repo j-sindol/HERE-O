@@ -134,7 +134,6 @@ class MqttGatewayClient:
         status: str,
         location_zone: list,
         alive_node: list,
-        tmp: float,
     ) -> None:
         home_id = self._home_id
         if not home_id or not self._connected:
@@ -145,7 +144,6 @@ class MqttGatewayClient:
             "status":        status,
             "location_zone": location_zone,
             "alive_node":    alive_node,
-            "tmp":           tmp,
             "timestamp":     _utcnow(),
         })
         self._client.publish(topic_occupancy(home_id), payload, qos=0)

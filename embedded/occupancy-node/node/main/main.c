@@ -5,6 +5,7 @@
 #include "baseline_storage.h"
 #include "data_uplink.h"
 #include "wifi_frame_sync.h"
+#include "node_config.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -15,6 +16,10 @@ static const char *TAG = "main";
 
 static void handle_csi_summary(const csi_measurement_summary_t *summary)
 {
+    if (!role_control_has_sync()) {
+        return;
+    }
+
     // tx_node_id and unix_ms come from role_control (updated on each SWITCH_ROLE).
     data_sender_send_csi_summary(
         summary,
@@ -59,4 +64,5 @@ void app_main(void)
     // role_control binds the command socket and broadcasts HELLO.
     // First HELLO is sent immediately; subsequent ones every 10 s.
     role_control_start(role);
+    role_control_resume_pending_state();
 }
