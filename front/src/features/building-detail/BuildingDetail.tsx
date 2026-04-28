@@ -9,6 +9,9 @@ import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
 import { toast } from '@/lib/toast'
 import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan } from '@/features/floor-plan'
+import { registerRpi } from '@/features/building-install/api/registerRpi'
+import { registerFireSensor } from '@/features/building-install/api/registerFireSensor'
+import { deleteFireSensor } from '@/features/building-install/api/deleteFireSensor'
 import type {
   BuildingDetail as BuildingDetailType,
   Floor,
@@ -144,6 +147,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
   const [selectedFloor, setSelectedFloor] = useState<number>(detail.floors[0]?.floorNumber ?? 0)
   const [planCategory, setPlanCategory] = useState<FloorPlanCategory>('FLOOR')
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
+  const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null)
 
   const floor = detail.floors.find((f) => f.floorNumber === selectedFloor) ?? detail.floors[0]
   const floorPlanEntries = Object.values(detail.floorPlans)
@@ -153,6 +157,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
   function handleFloorSelect(floorNumber: number) {
     setSelectedFloor(floorNumber)
     setSelectedZoneId(null)
+    setSelectedHomeId(null)
   }
 
   return (
@@ -243,9 +248,12 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
             homePlans={homePlanEntries}
             selectedZoneId={selectedZoneId}
             onSelectZone={setSelectedZoneId}
+            selectedHomeId={selectedHomeId}
+            onSelectHome={setSelectedHomeId}
             onRefresh={() => {
               onRefresh()
               setSelectedZoneId(null)
+              setSelectedHomeId(null)
             }}
           />
         )}
@@ -255,7 +263,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Floor mapping panel: [304] floor plan assign + [305] zone mapping
+// Floor mapping panel: [304] floor plan assign + [305] zone mapping + [306/307] device
 // ---------------------------------------------------------------------------
 type FloorMappingPanelProps = {
   buildingId: number
@@ -264,6 +272,8 @@ type FloorMappingPanelProps = {
   homePlans: FloorPlanRefMapEntry[]
   selectedZoneId: string | null
   onSelectZone: (zoneId: string | null) => void
+  selectedHomeId: string | null
+  onSelectHome: (homeId: string | null) => void
   onRefresh: () => void
 }
 
@@ -274,21 +284,23 @@ function FloorMappingPanel({
   homePlans,
   selectedZoneId,
   onSelectZone,
+  selectedHomeId,
+  onSelectHome,
   onRefresh,
 }: FloorMappingPanelProps) {
   const floorPlanEntry = floor.floorPlanRef
     ? floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
     : null
 
-  // Zone label overrides: show home number for already-mapped zones
   const zoneLabelOverrides = Object.fromEntries(
     floor.homes.filter((h) => h.floorPlanZoneId).map((h) => [h.floorPlanZoneId!, h.homeNumber]),
   )
 
-  // Zone color: STABLE (green) for mapped zones
   const zoneStatuses: ZoneStatus[] = floor.homes
     .filter((h) => h.floorPlanZoneId)
     .map((h) => ({ zoneId: h.floorPlanZoneId!, status: 'STABLE' as LiveStatus }))
+
+  const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
 
   return (
     <div className="flex flex-col gap-4">
@@ -337,11 +349,35 @@ function FloorMappingPanel({
         </p>
       )}
 
-      {/* Home status grid */}
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {floor.homes.map((home) => (
-          <InstallHomeCard key={home.homeId} home={home} />
-        ))}
+      {/* [306/307] Home device grid + install panel */}
+      <div className="flex gap-4">
+        <div className="flex-1">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {floor.homes.map((home) => (
+              <button
+                key={home.homeId}
+                type="button"
+                onClick={() => onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)}
+                className={`rounded-lg border text-left transition ${
+                  home.homeId === selectedHomeId
+                    ? 'border-action-secondary/60 ring-1 ring-action-secondary/30'
+                    : 'border-transparent hover:border-border-default'
+                }`}
+              >
+                <InstallHomeCard home={home} />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {selectedHome && (
+          <HomeInstallPanel
+            key={selectedHome.homeId}
+            home={selectedHome}
+            onSaved={onRefresh}
+            onClose={() => onSelectHome(null)}
+          />
+        )}
       </div>
     </div>
   )
@@ -536,7 +572,11 @@ function ZoneMappingPanel({
 // Home registration status card (install mode)
 // ---------------------------------------------------------------------------
 function InstallHomeCard({ home }: { home: Home }) {
-  const allReady = home.homePlanRef !== null && home.rpi !== null && home.espNodes.length > 0
+  const allReady =
+    home.homePlanRef !== null &&
+    home.rpi !== null &&
+    home.fireSensor !== null &&
+    home.espNodes.length > 0
 
   return (
     <div
@@ -558,6 +598,11 @@ function InstallHomeCard({ home }: { home: Home }) {
           detail={home.homePlanRef ?? undefined}
         />
         <InstallStatusRow label="RPi" ok={home.rpi !== null} detail={home.rpi?.rpiDeviceId} />
+        <InstallStatusRow
+          label="경보기"
+          ok={home.fireSensor !== null}
+          detail={home.fireSensor?.serialNumber}
+        />
         <InstallStatusRow
           label="ESP"
           ok={home.espNodes.length > 0}
@@ -583,6 +628,169 @@ function InstallStatusRow({ label, ok, detail }: StatusRowProps) {
         <span className="truncate font-mono text-[10px] text-text-muted">{detail}</span>
       ) : (
         <span className="text-text-muted">미등록</span>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [306] RPi + [307] 화재경보기 — home install panel
+// ---------------------------------------------------------------------------
+type HomeInstallPanelProps = {
+  home: Home
+  onSaved: () => void
+  onClose: () => void
+}
+
+function HomeInstallPanel({ home, onSaved, onClose }: HomeInstallPanelProps) {
+  return (
+    <div className="flex w-60 flex-shrink-0 flex-col gap-4 rounded-lg border border-border-default bg-surface-raised p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">{home.homeNumber}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[16px] leading-none text-text-muted hover:text-text-secondary"
+        >
+          ×
+        </button>
+      </div>
+
+      <RpiSection home={home} onSaved={onSaved} />
+      <FireSensorSection home={home} onSaved={onSaved} />
+    </div>
+  )
+}
+
+// [306] RPi 등록
+function RpiSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
+  const [serial, setSerial] = useState(home.rpi?.rpiDeviceId ?? '')
+  const [saving, setSaving] = useState(false)
+
+  async function handleRegister() {
+    const value = serial.trim()
+    if (!value) return
+    setSaving(true)
+    try {
+      const res = await registerRpi(home.homeId, value)
+      if (!res.homeAssignmentPublished) {
+        toast.error('RPi 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
+      } else {
+        toast.success('RPi가 등록되었습니다.')
+      }
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">RPi</span>
+      {home.rpi ? (
+        <div className="rounded bg-surface-base px-2 py-1.5 font-mono text-[11px] text-text-secondary">
+          {home.rpi.rpiDeviceId}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <input
+            type="text"
+            value={serial}
+            onChange={(e) => setSerial(e.target.value)}
+            placeholder="RPI-A304-MAC-..."
+            disabled={saving}
+            className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
+          />
+          <button
+            type="button"
+            onClick={handleRegister}
+            disabled={!serial.trim() || saving}
+            className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+          >
+            {saving ? '등록 중…' : '등록'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// [307] 화재경보기 등록 / 해제
+function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
+  const [serial, setSerial] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  async function handleRegister() {
+    const value = serial.trim()
+    if (!value) return
+    setSaving(true)
+    try {
+      const res = await registerFireSensor(home.homeId, value)
+      if (!res.homeAssignmentPublished) {
+        toast.error('화재경보기 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
+      } else {
+        toast.success('화재경보기가 등록되었습니다.')
+      }
+      setSerial('')
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true)
+    try {
+      await deleteFireSensor(home.homeId)
+      toast.success('화재경보기 등록이 해제되었습니다.')
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        화재경보기
+      </span>
+      {home.fireSensor ? (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 rounded bg-surface-base px-2 py-1.5 font-mono text-[11px] text-text-secondary truncate">
+            {home.fireSensor.serialNumber}
+          </div>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="flex-shrink-0 rounded border border-status-fire/50 px-2 py-1 text-[11px] text-status-fire transition hover:bg-status-fire/10 disabled:opacity-40"
+          >
+            {deleting ? '…' : '해제'}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <input
+            type="text"
+            value={serial}
+            onChange={(e) => setSerial(e.target.value)}
+            placeholder="FS-A304-7F12-..."
+            disabled={saving}
+            className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
+          />
+          <button
+            type="button"
+            onClick={handleRegister}
+            disabled={!serial.trim() || saving}
+            className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+          >
+            {saving ? '등록 중…' : '등록'}
+          </button>
+        </div>
       )}
     </div>
   )
