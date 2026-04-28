@@ -86,9 +86,12 @@ async def main():
             occupancy_loop(),
             switch_loop(),
         )
+    except asyncio.CancelledError:
+        pass
     finally:
         switch.close()
         mqtt.disconnect()
+        log.info("gateway stopped")
 
 
 async def _run_baseline(state: State, queue: asyncio.Queue):
@@ -100,4 +103,7 @@ async def _run_baseline(state: State, queue: asyncio.Queue):
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass
