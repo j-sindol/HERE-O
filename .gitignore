@@ -325,10 +325,20 @@ mydocs/
 *.mp4
 *.pt
 *.ptl
-AI/
 *.aar
 *.onnx
 
 **/CLAUDE.md
 .tmp-design
 .mcp.json
+AGENTS.md
+
+# ------------Custom------------
+docs/
+temp/
+temp.md
+archive/
+.agents/
+presentation/
+scripts/
+ai/mlflow_data/

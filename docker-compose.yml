@@ -9,6 +9,7 @@ services:
       - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/.htpasswd:/etc/nginx/.htpasswd:ro
       - certbot_www:/var/www/certbot:ro
       - certbot_conf:/etc/letsencrypt:ro
     environment:
@@ -16,6 +17,7 @@ services:
     depends_on:
       - backend
       - frontend
+      - mlflow
     restart: unless-stopped
 
   # ─── SSL 인증서 (Let's Encrypt) ─────────────────────────────
@@ -91,11 +93,29 @@ services:
       - mosquitto_log:/mosquitto/log
     restart: unless-stopped
 
+  # ─── MLflow Tracking Server ───────────────────────────────────
+  # 외부 노출 없음. nginx 443 /mlflow/ 로 접근 (basic auth)
+  # SQLite + named volume 백엔드. 추후 모델 누적 시 S3/Postgres로 마이그레이션 검토
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.18.0
+    container_name: mlflow
+    volumes:
+      - mlflow_data:/mlflow
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+      --static-prefix /mlflow
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   mongo_data:
   mosquitto_data:
   mosquitto_log:
+  mlflow_data:
   certbot_www:
     external: true
   certbot_conf:

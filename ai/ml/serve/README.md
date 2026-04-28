@@ -1,0 +1,380 @@
+# ai/ml/serve — 서빙 모듈
+
+도면 영역분할 polygon 변환 파이프라인 + (추후) Cold/Warm phase switcher / lifespan warm-up.
+
+## 5-1 (S14P31A206-233) — `floorplan_converter`
+
+`feat/fe/three-d-floorplan-prototype-S14P31A206-157` 브랜치의 `floorplan-ai/` 코드를
+`ai/ml/serve`로 마이그레이션 + 클래스 기반 재구성한 결과.
+
+### 파이프라인
+
+```
+도면 이미지 (.png/.jpg)
+        ↓
+    cv2.imread (한글 path 안전)
+        ↓
+preprocess: 32-배수 crop + 비율 유지 resize (436x620 or 620x436) + frame padding (448x640 or 640x448)
+        ↓
+    STR 모델 추론 ──▶ pred mask ──▶ extract_polygons (door / window / wall)
+    SPA 모델 추론 ──▶ pred mask ──▶ extract_polygons (living_room / bedroom / kitchen / ... 13종)
+        ↓
+postprocess: 원본 해상도 mask + orthogonal polygon (직각 보정)
+        ↓
+    FloorplanPolygon JSON {STR: [...], SPA: [...]}
+```
+
+### 모델
+
+| 모델 | 입력 | 출력 클래스 | weight |
+|------|------|-------------|--------|
+| **STR** (Structure) | 도면 RGB | door / window / wall | `STR_FP_test_model.pth` (~183MB) |
+| **SPA** (Space) | 도면 RGB | multipurpose / living_room / bedroom / ... (13종) | `SPA_FP_test_model.pth` (~183MB) |
+
+> 학습 환경 (AI Hub `시험환경.txt`): Ubuntu 20.04 / CUDA 11.8 / torch 1.13.2 / A100 GPU.
+> 본 모듈은 CPU에서도 추론 가능 (torch 2.5~2.7).
+> `weights_only=False` 사용 — AI Hub 모델은 `nn.Module` 자체를 pickle 직렬화 (신뢰 가능).
+
+### 모델 weight 경로
+
+기본값 (사용자 SSAFY 환경 기준):
+```
+~/Downloads/건축 도면 데이터/AI모델/extracted/STR/STR_FP_test_model.pth
+~/Downloads/건축 도면 데이터/AI모델/extracted/SPA/SPA_FP_test_model.pth
+```
+
+다른 위치 사용 시 `FloorplanConverter(str_model_path=..., spa_model_path=...)` 또는 CLI `--str-model / --spa-model`로 override.
+
+### 사용법
+
+#### Python API
+
+```python
+from ml.serve import FloorplanConverter
+
+converter = FloorplanConverter(
+    str_model_path="<path>/STR_FP_test_model.pth",
+    spa_model_path="<path>/SPA_FP_test_model.pth",
+)
+result = converter.convert("<path>/floorplan.png")
+# result["STR"]["polygons"] → list of {class_id, class_name, area, points, [holes]}
+# result["SPA"]["polygons"] → 동일 구조
+```
+
+#### CLI (디버깅·검증용 artifact까지 출력)
+
+```bash
+cd ai
+uv run python -m ml.serve.floorplan_converter \
+    --image "<path>/APT_FP_STR_013947302.PNG" \
+    --out-dir ml/serve/outputs
+```
+
+→ `outputs/<stem>_{STR,SPA}_mask.png`, `<stem>_{STR,SPA}_overlay.png`, `<stem>_polygons.json` 출력.
+
+#### 검증 (raster mask vs rebuilt polygon IoU)
+
+기존 단일 sample 호출(legacy 호환):
+
+```bash
+cd ai
+uv run python -m ml.serve.verify_polygons --sample APT_FP_STR_013947302 --out ml/serve/outputs
+```
+
+5-2 확장 — `single` / `set` 서브커맨드 (자세한 옵션은 §5-2 참조):
+
+```bash
+# 단일 sample (raw, 비파괴 — IoU만 출력)
+uv run python -m ml.serve.verify_polygons single \
+    --sample APT_FP_STR_013947302 --out ml/serve/outputs
+
+# Validation set 자동 발견 + Markdown 리포트
+uv run python -m ml.serve.verify_polygons set \
+    --samples-glob --out ml/serve/outputs --refine \
+    --threshold 0.8 --report ml/serve/outputs/iou_report.md
+```
+
+→ 각 클래스별 IoU + (단일 sample, `--write-artifacts` 시) `<stem>_polygons_clean.json` 출력.
+
+## 디렉토리 구조
+
+```
+ai/ml/serve/
+├── __init__.py                  # public API re-export
+├── floorplan_converter.py       # FloorplanConverter (메인 추론 + polygon, 5-1)
+├── polygon_utils.py             # mask → orthogonal polygon 유틸 (5-1, 재사용)
+├── refinement.py                # 5-1 raw polygon → DP/grid/min_area/hole 후처리 (5-2)
+├── labels.py                    # SPA/STR 영문 → 한글 라벨 매핑 (5-2)
+├── verify_polygons.py           # raster ↔ polygon IoU 검증 + Validation set 리포트 (5-1+5-2)
+├── iou_baseline.json            # IoU 회귀 감지 골든값 + tolerance (5-2.1)
+├── benchmark.py                 # CPU vs GPU 추론 벤치마크 (5-3)
+├── outputs/                     # 추론 산출물 (.gitignore — 큰 mask/overlay PNG)
+├── .gitignore
+└── README.md (본 문서)
+```
+
+> GPU 검증 노트북: `ai/notebooks/m4_gpu_validation.ipynb` + 실행 가이드 `ai/notebooks/README.md`
+
+## 출력 polygon JSON 스키마
+
+```json
+{
+  "input": "/path/to/image.png",
+  "original_shape": [3509, 4963, 3],
+  "STR": {
+    "inference_time_sec": 1.234,
+    "polygon_count": 12,
+    "polygons": [
+      {
+        "class_id": 3,
+        "class_name": "wall",
+        "area": 12345.6,
+        "points": [[x, y], [x, y], ...],
+        "holes": [[[x, y], ...], ...]   // wall 클래스만 (RETR_CCOMP)
+      }
+    ]
+  },
+  "SPA": { /* 동일 구조 */ }
+}
+```
+
+## 5-1 IoU baseline (Local CPU)
+
+대표 sample (`APT_FP_STR_013947302.PNG`, 4963×3509 해상도) 단일 도면 추론 결과:
+
+| 모델 | 추론 시간 (초) | polygon 수 | 클래스별 IoU (raster mask vs rebuilt polygon) |
+|------|-----------:|----------:|-----------------------------------------------|
+| **STR** | 0.415 | 10 (door 7 / window 2 / wall 1) | door **0.9835** / window **0.9517** / wall **0.9610** |
+| **SPA** | 0.359 | 13 (room 9 / other 4) | living_room **0.9973** / bedroom **0.9969** / kitchen **0.9958** / entrance **0.9912** / balcony **0.9916** / bathroom **0.9918** / dressroom **0.9893** / other **0.9890** |
+
+→ **모든 클래스 IoU ≥ 0.95** — orthogonal polygon 추출이 raster mask를 매우 정확하게 보존.
+→ 5-2(`m4-polygon-refinement`)에서 더 정교한 후처리 적용 시 IoU 추가 향상 가능.
+
+> IoU 측정 방식: `verify_polygons.py`가 저장된 mask PNG를 다시 polygon으로 재구성 + `render_mask_from_polygons`로 raster 복원 → 원 mask와 픽셀 수준 비교 (`compute_iou`).
+> 본 baseline은 단일 sample 기준. Validation set 전체 IoU는 5-2에서 측정.
+
+## 5-2 (S14P31A206-266) — refinement + labels + Validation IoU
+
+5-1 raw polygon 출력에 후처리 안정화 + 한글 라벨 매핑 + 다수 sample IoU 검증 추가.
+
+### 후처리 파이프라인
+
+```
+5-1 raw polygon (orthogonal grid-snap)
+        ↓
+1. Douglas-Peucker simplify (cv2.approxPolyDP, ε = perimeter × 0.002)
+        ↓
+2. 90° grid 재snap (DP가 깨뜨릴 수 있는 직각 정렬 복원)
+        ↓
+3. collinear/duplicate 제거 (polygon_utils 헬퍼 재사용)
+        ↓
+4. 동적 min_area 필터 (max(절대 하한, 이미지면적 × 비율))
+        ↓
+5. hole 필터 (hole_min_area 미달 inner contour 제거)
+        ↓
+refined polygon (schema 동일, 비파괴 — 입력 dict 추가 key 보존)
+```
+
+### 모듈
+
+- **`refinement.py`** — `refine_polygon` / `refine_polygons` (단일/배치)
+- **`labels.py`** — `SPA_LABEL_KO` (13종) / `STR_LABEL_KO` (3종) / `to_ko` / `annotate_polygons_ko`
+- **`verify_polygons.py` 확장** — `evaluate_sample` / `evaluate_set` / `report_to_markdown`
+
+### refinement 기본값 (보수적 — 5-1 IoU baseline 보존 우선)
+
+| 파라미터 | default | 설명 |
+|---|---|---|
+| `epsilon_factor` | 0.002 | DP ε = perimeter × factor |
+| `grid` | 8 | 90° 재snap 격자 |
+| `min_area_abs` | 200 | 절대 하한 (px²) |
+| `min_area_rel` | 0.00005 | 이미지 면적 비율 (0.005%) |
+| `hole_min_area` | 100 | hole 임계 (px²) |
+
+> `dynamic min_area = max(min_area_abs, image_area × min_area_rel)`
+
+### 한글 라벨 매핑
+
+| 영문 (`class_name`) | 한글 (`class_name_ko`) |
+|---|---|
+| **STR** | |
+| door | 문 |
+| window | 창문 |
+| wall | 벽 |
+| **SPA** | |
+| multipurpose | 다목적실 |
+| utility | 다용도실 |
+| living_room | 거실 |
+| bedroom | 침실 |
+| kitchen | 주방 |
+| bathroom | 욕실 |
+| balcony | 발코니 |
+| dressroom | 드레스룸 |
+| entrance | 현관 |
+| stairs | 계단 |
+| elevator | 엘리베이터 |
+| elevator_hall | 엘리베이터홀 |
+| other | 기타 |
+
+> `multipurpose`(다목적실) vs `utility`(다용도실)는 의도적 분리 — 통계·UI 클래스 구분 보존.
+
+### Validation IoU 평가 CLI
+
+```bash
+cd ai
+
+# 단일 sample (raw, 비파괴 — IoU만 출력)
+uv run python -m ml.serve.verify_polygons single \
+    --sample APT_FP_STR_013947302 --out ml/serve/outputs
+
+# 단일 sample (refined + artifact 저장)
+uv run python -m ml.serve.verify_polygons single \
+    --sample APT_FP_STR_013947302 --out ml/serve/outputs \
+    --refine --write-artifacts
+
+# Validation set 자동 발견 + Markdown 리포트
+uv run python -m ml.serve.verify_polygons set \
+    --samples-glob --out ml/serve/outputs \
+    --refine --threshold 0.8 \
+    --report ml/serve/outputs/iou_report.md
+```
+
+> 기존 `--sample <stem> --out <dir>` 호출도 그대로 동작 (자동으로 `single` 서브커맨드로 라우팅).
+
+### threshold 게이트 정책
+
+- `threshold_pass` = `(overall_mean_iou >= threshold)` **AND** `(모든 critical class >= threshold)`
+- **핵심 클래스 default**: `STR.wall`, `STR.door`, `STR.window` (도면 구조 + 배치 추천 정확도 직결)
+- 핵심 클래스 임계 미달 시 `critical_failures`에 표시 + 게이트 차단 (`[FAIL]`)
+- 비핵심 클래스 임계 미달은 `below_threshold_classes` 경고만 (게이트 통과 가능)
+- `critical_classes=frozenset()` 명시 시 게이트 비활성 — overall만 확인 가능
+- 부재 클래스(NaN)는 critical 체크에서도 자동 제외 (희소 클래스 과한 fail 방지)
+- **`set` 서브커맨드 exit code**: PASS=0, FAIL=1 — CI/품질 게이트에서 활용 가능
+- **출력 인코딩**: ASCII 전용 (`[PASS]` / `[FAIL]` / `FAIL:` / `WARN:`) — Windows 기본 콘솔(cp949) 호환
+
+### refinement 적용 범위 (실 샘플 회귀 보호)
+
+`refine_polygons`는 default `skip_classes={"wall"}` — **STR.wall은 refinement 미적용** (raw pass-through).
+
+근거: 5-1 `extract_polygons`에서 wall만 `RETR_CCOMP` + holes로 처리되는 복잡 구조 — DP/grid 단순화가 외곽+inner contour를 손상시켜 IoU 회귀 발생. 실측 `APT_FP_STR_013947302`에서 wall IoU `0.9610 → 0.6471` 하락 확인 후 default skip 적용.
+
+door / window / SPA 13 클래스는 refinement 적용. 외부 override 가능:
+```python
+refine_polygons(polygons, h, w, skip_classes=frozenset())   # 모두 refine
+refine_polygons(polygons, h, w, skip_classes={"wall", "stairs"})   # 추가 skip
+```
+
+### Validation set 측정 (TBD — 데이터 압축 해제 후 별도 evidence)
+
+briefing §10에 명시된 `~/Downloads/239.건축 도면 데이터/01-1.정식개방데이터/Validation/01.원천데이터/` 압축 해제 후, 10건+ 도면에 대해:
+
+```bash
+cd ai
+
+# 각 도면별 segmentation + polygon 추출 (반복)
+uv run python -m ml.serve.floorplan_converter --image "<path>" --out-dir ml/serve/outputs
+
+# 일괄 IoU 평가 + Markdown 리포트
+uv run python -m ml.serve.verify_polygons set \
+    --samples-glob --out ml/serve/outputs \
+    --refine --report ml/serve/outputs/iou_report.md
+```
+
+> 결과는 별도 commit에서 evidence로 첨부 예정 — **본 5-2 commit에는 미포함**.
+
+## 5-2.1 (S14P31A206-316) — IoU 회귀 게이트 자동화
+
+5-2 fix 사례(wall refined 0.6471 vs raw 0.9610)가 합성 입력 pytest로 잡히지 않은 이력 → 실 샘플 회귀 자동 감지 도입.
+
+### 구성
+
+- **`iou_baseline.json`** — sample × class refined IoU 골든값 + tolerance 정책
+- **`tests/ai/ml/serve/test_iou_regression.py`** — pytest 통합 (모델 weight + sample 도면 모두 보유 시 실행, 미보유 시 auto-skip)
+
+### tolerance 정책
+
+| 분류 | tolerance_abs | 대상 |
+|---|---|---|
+| **critical** | 0.03 | `STR.wall`, `STR.door`, `STR.window` (구조 + 배치 추천 직결) |
+| **default** | 0.05 | 그 외 모든 SPA 클래스 |
+
+**판정**: `actual >= baseline - tolerance` → PASS, 아니면 회귀로 fail.
+
+### baseline 갱신 정책
+
+모델 weight 변경 / 5-2 후처리 파라미터 변경 / sample 추가 시:
+1. 본인 환경에서 `evaluate_sample(stem, out, refine=True)` 결과 측정
+2. `iou_baseline.json`의 해당 sample 수치 갱신 (PR 단위 변경, git blame으로 변경 사유 추적)
+3. tolerance 조정 시 `tolerance` 섹션 + 본 README 표 동시 갱신
+
+### 자동화 효과 증명
+
+`test_regression_detection_catches_wall_corruption` — `skip_classes=frozenset()`로 5-2 fix 이전 wall 동작 재현 → wall IoU가 baseline tolerance 초과해야 PASS. 즉 이번 회귀 사례가 **앞으로 자동으로 잡힘**을 검증.
+
+```bash
+cd ai
+uv run pytest ../tests/ai/ml/serve/test_iou_regression.py -v
+```
+
+> weight + sample 미보유 환경(CI·팀원)에선 auto-skip — 진입 장벽 X.
+
+## 5-3 (S14P31A206-268) — GPU 서버 배포 환경
+
+70.12.130.101 device 7 (V100 32GB)에서 STR+SPA segmentation 추론 검증 + CPU 대비 성능 비교.
+
+### 산출물
+
+- **`ai/Dockerfile.gpu`** — `pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime` base + uv + jupyterlab
+- **`ai/.dockerignore`** — 빌드 컨텍스트 축소
+- **`ai/ml/serve/benchmark.py`** — `run_full_benchmark` / `run_inference_benchmark` / `format_benchmark_report` (CPU/GPU 비교, latency/throughput/VRAM)
+- **`ai/notebooks/m4_gpu_validation.ipynb`** — 인터랙티브 검증 (DoD)
+- **`ai/notebooks/README.md`** — GPU 서버 실행 절차 (SSH, 모델 weight 배치, docker build/run, 트러블슈팅)
+
+### CLI
+
+```bash
+# 컨테이너 빌드 (repo 루트)
+docker build -t hereo-ai:gpu -f ai/Dockerfile.gpu .
+
+# Jupyter Lab (인터랙티브)
+docker run --gpus '"device=7"' \
+    -v /data/models:/data/models:ro \
+    -v /data/samples:/data/samples:ro \
+    -v $(pwd)/ai/notebooks:/app/notebooks \
+    -p 8888:8888 \
+    hereo-ai:gpu
+
+# Headless 벤치마크
+docker run --gpus '"device=7"' \
+    -v /data/models:/data/models:ro \
+    -v /data/samples:/data/samples:ro \
+    hereo-ai:gpu \
+    python -m ml.serve.benchmark \
+        --image /data/samples/APT_FP_STR_013947302.PNG \
+        --runs 10 --report /tmp/result.json
+```
+
+### 환경 변수
+
+| 변수 | 기본값 (Dockerfile) | 용도 |
+|---|---|---|
+| `HEREO_STR_MODEL_PATH` | `/data/models/STR_FP_test_model.pth` | STR weight 경로 |
+| `HEREO_SPA_MODEL_PATH` | `/data/models/SPA_FP_test_model.pth` | SPA weight 경로 |
+| `HEREO_SAMPLE_DIR` | `/data/samples` | 샘플 도면 디렉토리 |
+
+### 측정 지표
+
+- **latency**: mean / median / p95 / stdev / min / max (ms)
+- **throughput**: samples/sec
+- **GPU VRAM peak** (cuda 시): `torch.cuda.max_memory_allocated`
+- **speedup**: GPU mean / CPU mean
+- **IoU 정합성**: 5-2.1 baseline 대비 회귀 검증 (refined 모드)
+
+> 실측 evidence는 본인 GPU 서버 실행 후 별도 commit으로 첨부 — **본 5-3 commit엔 코드만 포함**.
+
+## 자료 출처 / 라이선스
+
+- **모델**: AI Hub 건축 도면 데이터 (dataSetSn=71465) — 한국정보화진흥원(NIA) 약관 준수, 연구·개발 비상업 용도
+- **참고 자료** (S14P31A206-231 cancelled scope archive — OCR 후보 비교 결과):
+  - 원격 브랜치: `feat/ai/m4-floorplan-ocr-candidates-S14P31A206-231`
+  - PaddleOCR best (avg 1초, conf 0.89) — 5-2 라벨 매칭 fallback 후보

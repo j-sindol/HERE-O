@@ -1,1 +1,1 @@
-export { RescueDashboard } from './components/RescueDashboard'
+export { RescueDashboard } from './RescueDashboard'

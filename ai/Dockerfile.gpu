@@ -1,0 +1,61 @@
+# HERE:O AI 모듈 GPU 추론 이미지 — STR+SPA segmentation + polygon 후처리.
+# 모델 weight + sample 도면은 컨테이너에 포함 X — 실행 시 -v로 마운트.
+#
+# Build:
+#   cd <repo>
+#   docker build -t hereo-ai:gpu -f ai/Dockerfile.gpu .
+#
+# Run (Jupyter Lab):
+#   docker run --gpus '"device=7"' \
+#       -v /data/models:/data/models:ro \
+#       -v /data/samples:/data/samples:ro \
+#       -v $(pwd)/ai/notebooks:/app/notebooks \
+#       -p 8888:8888 \
+#       hereo-ai:gpu
+#
+# Run (headless 벤치마크):
+#   docker run --gpus '"device=7"' \
+#       -v /data/models:/data/models:ro \
+#       -v /data/samples:/data/samples:ro \
+#       hereo-ai:gpu \
+#       python -m ml.serve.benchmark --image /data/samples/APT_FP_STR_013947302.PNG --runs 10
+
+FROM pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime
+
+# OS 의존 — opencv libGL, libglib
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 \
+        libglib2.0-0 \
+        git \
+    && rm -rf /var/lib/apt/lists/*
+
+# 도구: uv (프로젝트 표준) + jupyterlab
+RUN pip install --no-cache-dir uv jupyterlab
+
+WORKDIR /app
+
+# 의존성 install 단계 (캐시 layer)
+# pyproject 선 복사 — 빈 패키지 경로만 stub으로 만들어 빌드 가능하게 함.
+COPY ai/pyproject.toml ai/uv.lock ./
+RUN mkdir -p backend ml \
+    && : > backend/__init__.py \
+    && : > ml/__init__.py \
+    && uv pip install --system --no-cache .
+
+# 코드 본체 복사 (caсhe invalidate 시점)
+COPY ai/ ./
+
+# 환경변수 — 모델/샘플 외부 마운트 경로
+ENV HEREO_STR_MODEL_PATH=/data/models/STR_FP_test_model.pth \
+    HEREO_SPA_MODEL_PATH=/data/models/SPA_FP_test_model.pth \
+    HEREO_SAMPLE_DIR=/data/samples \
+    PYTHONPATH=/app \
+    PYTHONUNBUFFERED=1
+
+# Jupyter Lab 기본 (headless 벤치마크는 docker run 시 cmd override)
+EXPOSE 8888
+CMD ["jupyter", "lab", \
+     "--ip=0.0.0.0", "--port=8888", \
+     "--no-browser", "--allow-root", \
+     "--ServerApp.token=", "--ServerApp.password=", \
+     "--notebook-dir=/app/notebooks"]

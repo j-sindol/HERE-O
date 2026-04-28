@@ -1,0 +1,13 @@
+# Force LF for all text files — prevents CRLF/LF churn on Windows with autocrlf=true
+* text=auto eol=lf
+
+# Binary files — no line ending conversion
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary

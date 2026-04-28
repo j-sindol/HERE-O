@@ -50,12 +50,14 @@ deploy:
         > ~/app/.env
     - mkdir -p ~/app/mosquitto/config
     - cp mosquitto/config/mosquitto.conf ~/app/mosquitto/config/mosquitto.conf
+    # MLflow basic auth 자격증명 생성 (nginx가 마운트)
+    - docker run --rm httpd:2.4-alpine htpasswd -nbB "$MLFLOW_USER" "$MLFLOW_PASSWORD" > ~/app/nginx/.htpasswd
     - cd ~/app
     # external 볼륨(certbot)이 없으면 생성 — 최초 배포 대응. 이미 있으면 에러 무시
     - docker volume create certbot_www 2>/dev/null || true
     - docker volume create certbot_conf 2>/dev/null || true
     # 인프라 컨테이너가 없으면 먼저 띄우기 (최초 배포 대응)
-    - docker compose up -d postgres mongo mosquitto
+    - docker compose up -d postgres mongo mosquitto mlflow
     # 앱 컨테이너만 업데이트 (postgres/mongo는 유지)
     - docker compose pull backend frontend
     - docker compose up -d --no-deps backend frontend
