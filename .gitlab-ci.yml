@@ -43,11 +43,12 @@ deploy:
     - cp docker-compose.yml ~/app/docker-compose.yml
     - cp nginx/nginx.conf ~/app/nginx/nginx.conf
     - |
-      printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nTAG=%s\nEC2_HOST=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nMONGO_DB=%s\nMONGO_USER=%s\nMONGO_PASSWORD=%s\nRABBITMQ_DEFAULT_USER=%s\nRABBITMQ_DEFAULT_PASS=%s\n' \
+      printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nTAG=%s\nEC2_HOST=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nMONGO_DB=%s\nMONGO_USER=%s\nMONGO_PASSWORD=%s\nRABBITMQ_DEFAULT_USER=%s\nRABBITMQ_DEFAULT_PASS=%s\nAWS_REGION=%s\nAWS_S3_BUCKET=%s\nAWS_ACCESS_KEY=%s\nAWS_SECRET_KEY=%s\n' \
         "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$CI_COMMIT_SHORT_SHA" "$EC2_HOST" \
         "$POSTGRES_DB" "$POSTGRES_USER" "$POSTGRES_PASSWORD" \
         "$MONGO_DB" "$MONGO_USER" "$MONGO_PASSWORD" \
         "$RABBITMQ_DEFAULT_USER" "$RABBITMQ_DEFAULT_PASS" \
+        "$AWS_REGION" "$AWS_S3_BUCKET" "$AWS_ACCESS_KEY" "$AWS_SECRET_KEY" \
         > ~/app/.env
     - mkdir -p ~/app/mosquitto/config
     - cp mosquitto/config/mosquitto.conf ~/app/mosquitto/config/mosquitto.conf
