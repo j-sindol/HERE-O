@@ -83,3 +83,6 @@ Desktop.ini
 *.bak
 *.tmp
 *~
+
+# --- Custom ( Debugging 용 ) ---------------------------------------------------
+README_for_yujin.md
