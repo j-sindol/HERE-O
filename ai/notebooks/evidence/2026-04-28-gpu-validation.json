@@ -1,0 +1,82 @@
+{
+  "task": "S14P31A206-268 (Epic-5 5-3 GPU 배포 검증)",
+  "benchmark": {
+    "image": "/home/j-k14a206/data/samples/APT_FP_STR_013947302.PNG",
+    "n_runs": 10,
+    "n_warmup": 2,
+    "cuda_available": true,
+    "gpu_name": "Tesla V100-PCIE-32GB",
+    "cpu": {
+      "device": "cpu",
+      "n_runs": 10,
+      "n_warmup": 2,
+      "latency_sec": {
+        "mean": 0.39483271557837724,
+        "median": 0.37937031686306,
+        "stdev": 0.031238189739708176,
+        "min": 0.3717843880876899,
+        "max": 0.45448438078165054,
+        "p95": 0.4498253455385566
+      },
+      "throughput_samples_per_sec": 2.53271818809425,
+      "vram_peak_mb": null
+    },
+    "gpu": {
+      "device": "cuda",
+      "n_runs": 10,
+      "n_warmup": 2,
+      "latency_sec": {
+        "mean": 0.03378481101244688,
+        "median": 0.033763057086616755,
+        "stdev": 0.000560023234885918,
+        "min": 0.03326450940221548,
+        "max": 0.03521840646862984,
+        "p95": 0.03393916226923466
+      },
+      "throughput_samples_per_sec": 29.599100010699587,
+      "vram_peak_mb": 498.63818359375
+    },
+    "speedup_gpu_over_cpu": 11.686693035900493
+  },
+  "iou_validation": {
+    "sample": "APT_FP_STR_013947302",
+    "device": "cuda",
+    "actual": {
+      "STR": {
+        "door": 0.9834896639650305,
+        "window": 0.9517398508699254,
+        "wall": 0.9609597109658322
+      },
+      "SPA": {
+        "living_room": 0.9827061263890674,
+        "bedroom": 0.9924144199469336,
+        "kitchen": 0.9954485868190764,
+        "entrance": 0.9912070034087388,
+        "balcony": 0.9916339830293631,
+        "bathroom": 0.9914568972566827,
+        "dressroom": 0.9892940263770365,
+        "other": 0.9889911664058147
+      }
+    },
+    "baseline": {
+      "_source": "5-2 fix(a2ac252) refined evaluate_sample 결과 — wall pass-through 적용 후 측정",
+      "STR": {
+        "door": 0.9835,
+        "window": 0.9517,
+        "wall": 0.961
+      },
+      "SPA": {
+        "living_room": 0.9827,
+        "bedroom": 0.9924,
+        "kitchen": 0.9954,
+        "entrance": 0.9912,
+        "balcony": 0.9916,
+        "bathroom": 0.9915,
+        "dressroom": 0.9893,
+        "other": 0.989
+      }
+    },
+    "regressions": [],
+    "pass": true
+  }
+}
