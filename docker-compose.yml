@@ -9,6 +9,7 @@ services:
       - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/.htpasswd:/etc/nginx/.htpasswd:ro
       - certbot_www:/var/www/certbot:ro
       - certbot_conf:/etc/letsencrypt:ro
     environment:
@@ -16,6 +17,7 @@ services:
     depends_on:
       - backend
       - frontend
+      - mlflow
     restart: unless-stopped
 
   # ─── SSL 인증서 (Let's Encrypt) ─────────────────────────────
@@ -51,9 +53,19 @@ services:
       MONGO_DB: ${MONGO_DB}
       MONGO_USER: ${MONGO_USER}
       MONGO_PASSWORD: ${MONGO_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_VHOST: /
+      RABBITMQ_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_DEFAULT_PASS}
+      AWS_REGION: ${AWS_REGION}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET}
+      AWS_ACCESS_KEY: ${AWS_ACCESS_KEY}
+      AWS_SECRET_KEY: ${AWS_SECRET_KEY}
     depends_on:
       - postgres
       - mongo
+      - rabbitmq
     restart: unless-stopped
 
   # ─── PostgreSQL ───────────────────────────────────────────────
@@ -80,6 +92,25 @@ services:
       - mongo_data:/data/db
     restart: unless-stopped
 
+  # ─── RabbitMQ (Message Broker) ────────────────────────────────
+  # 외부 노출 없음. backend는 Docker 네트워크로 rabbitmq:5672 직접 접근.
+  # 외부 GPU 서버는 nginx 443 /rabbitmq-ws/ 로 Web-STOMP(WSS) 접속.
+  # definitions.json으로 exchange/queue/DLQ 토폴로지 부트스트랩.
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: rabbitmq
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+      RABBITMQ_DEFAULT_VHOST: /
+    volumes:
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: unless-stopped
+
   # ─── MQTT Broker (Mosquitto) ──────────────────────────────────
   # 외부 노출 없음. Pi는 nginx 443 /mqtt 로 WebSocket 접속, backend는 Docker 네트워크로 mosquitto:1883 직접 접근
   mosquitto:
@@ -91,11 +122,30 @@ services:
       - mosquitto_log:/mosquitto/log
     restart: unless-stopped
 
+  # ─── MLflow Tracking Server ───────────────────────────────────
+  # 외부 노출 없음. nginx 443 /mlflow/ 로 접근 (basic auth)
+  # SQLite + named volume 백엔드. 추후 모델 누적 시 S3/Postgres로 마이그레이션 검토
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.18.0
+    container_name: mlflow
+    volumes:
+      - mlflow_data:/mlflow
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts
+      --static-prefix /mlflow
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   mongo_data:
+  rabbitmq_data:
   mosquitto_data:
   mosquitto_log:
+  mlflow_data:
   certbot_www:
     external: true
   certbot_conf:

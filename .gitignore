@@ -136,9 +136,8 @@ celerybeat.pid
 *.aof
 *.pid
 
-# RabbitMQ
+# RabbitMQ data (config 디렉토리 rabbitmq/ 는 추적함)
 mnesia/
-rabbitmq/
 rabbitmq-data/
 
 # ActiveMQ
@@ -342,3 +341,6 @@ archive/
 presentation/
 scripts/
 ai/mlflow_data/
+ai/data/external/
+ai/data/processed/
+reports/realism/

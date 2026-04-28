@@ -31,6 +31,17 @@ export function Layout() {
           </Link>
         )}
 
+        <Link
+          to="/buildings"
+          className={`rounded border px-2 py-1 text-[11px] font-semibold transition hover:bg-surface-raised ${
+            location.pathname.startsWith('/buildings')
+              ? 'border-action-primary bg-surface-raised text-action-primary'
+              : 'border-border-default bg-surface-base text-text-secondary'
+          }`}
+        >
+          건물 관리
+        </Link>
+
         <div className="flex-1" />
 
         <div className="flex flex-col items-end">
