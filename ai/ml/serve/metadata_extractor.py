@@ -31,7 +31,7 @@ from .metadata_schema import (
 
 PYEONG_PATTERN = re.compile(r"(\d{1,3}(?:\.\d)?)\s*(?:평|PYEONG|py)", re.IGNORECASE)
 AREA_PATTERN = re.compile(r"(\d{1,3}(?:\.\d{1,2})?)\s*(?:m\s*²|㎡|m\s*2|sqm|SQM)", re.IGNORECASE)
-UNIT_TYPE_PATTERN = re.compile(r"(\d{2,3}\s*[A-Za-z]?)\s*형")
+UNIT_TYPE_PATTERN = re.compile(r"(\d{2,3}\s*[A-Za-z]{0,2})\s*형")
 
 # 파일명 fallback (file_stem hint)
 FILENAME_BUILDING_TYPE_MAP: dict[str, str] = {

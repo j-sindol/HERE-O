@@ -105,6 +105,21 @@ def test_extract_metadata_unknown_when_filename_no_match():
     assert md.needs_review is True
 
 
+def test_extract_metadata_unit_type_two_letter_suffix():
+    """`14PA형`, `84AB형` 같은 2자 알파벳 suffix unit_type 추출.
+
+    실측 evidence (APT_FP_STR_014442174) — '14PA형단위세대'가 OCR 인식되었으나
+    이전 regex `[A-Za-z]?`는 1자만 허용해 매칭 실패. 2자 허용으로 보강.
+    """
+    boxes = [_box("14PA형 단위세대", 0.85)]
+    md = extract_metadata(boxes, file_stem="APT_FP_STR_014442174")
+    assert md.unit_type == "14PA"
+
+    boxes2 = [_box("84AB형", 0.9)]
+    md2 = extract_metadata(boxes2, file_stem="APT_FP_STR_001")
+    assert md2.unit_type == "84AB"
+
+
 def test_extract_metadata_unit_type_failure_unknown():
     """unit_type OCR 실패 → UNKNOWN + needs_review (raise X)."""
     boxes = [_box("래미안", 0.95)]   # unit_type 패턴 없음
