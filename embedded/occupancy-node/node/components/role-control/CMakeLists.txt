@@ -1,0 +1,5 @@
+idf_component_register(
+    SRCS "role_control.c"
+    INCLUDE_DIRS "include"
+    REQUIRES role-manager node-config signal-transmitter lwip esp_wifi esp_log esp_system freertos json
+)
