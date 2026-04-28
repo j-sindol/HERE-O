@@ -1,3 +1,5 @@
 sdkconfig
 sdkconfig.defaults
 build/
+components/mqtt/
+managed_components/
