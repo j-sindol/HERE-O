@@ -9,7 +9,17 @@ MQTT_BROKER   = os.getenv("MQTT_BROKER", "k14a206.p.ssafy.io")
 MQTT_PORT     = int(os.getenv("MQTT_PORT", "443"))
 MQTT_PATH     = os.getenv("MQTT_PATH", "/mqtt")
 MQTT_USE_TLS  = os.getenv("MQTT_USE_TLS", "true").lower() == "true"
-DEVICE_SERIAL = os.environ["DEVICE_SERIAL"]
+def _default_serial() -> str:
+    for iface in ("eth0", "wlan0"):
+        try:
+            mac = open(f"/sys/class/net/{iface}/address").read().strip()
+            if mac and mac != "00:00:00:00:00:00":
+                return f"RPI-MAC-{mac}"
+        except OSError:
+            continue
+    return "RPI-UNKNOWN"
+
+DEVICE_SERIAL = os.getenv("DEVICE_SERIAL") or _default_serial()
 WS_SERVER     = os.getenv("WS_SERVER", "ws://localhost:8080")
 
 CSI_UDP_PORT   = 5001
