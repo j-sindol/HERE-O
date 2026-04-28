@@ -372,6 +372,62 @@ docker run --gpus '"device=7"' \
 
 > 실측 evidence는 본인 GPU 서버 실행 후 별도 commit으로 첨부 — **본 5-3 commit엔 코드만 포함**.
 
+## 5-4 (S14P31A206-270) — Floorplan 처리 파이프라인 E2E
+
+5-1(segmentation) + 5-2(refinement) + 5-2.1(IoU baseline) + 5-3(GPU 환경)이 **다중 도면에서 깨지지 않는다**의 신뢰도 증거.
+
+### Scope
+
+본 task는 **pipeline-level E2E** 한정:
+- ✅ 다중 도면 (4건+) 반복 추론 + schema 안정성
+- ✅ polygon JSON BE-ready contract 검증
+- ✅ refinement 다중 sample 안정성 + 추가 key (`class_name_ko`) 비파괴
+- ✅ 다중 sample IoU 리포트 (overall + critical regression)
+- ✅ 실패 케이스 (잘못된 경로 / 손상 PNG / 모델 weight 누락) 예외 타입 + 메시지
+
+**Scope 제외 (후속 task):**
+- HTTP endpoint E2E (도면 업로드 API + 비동기 콜백) — **4-1 (FastAPI 추론 라우터)** 머지 후 별도 task `5-4.1` 또는 4-x에서 진행. 본 5-4는 BE 연동 직전까지의 **inference pipeline 안정성**만 검증.
+
+### 산출물
+
+- `tests/ai/ml/serve/test_e2e_pipeline.py` — 5-4 E2E 5개 테스트 (multi-sample / BE-contract / refinement / IoU report / failure cases)
+- `tests/ai/ml/serve/conftest.py` 보강 — `available_samples` fixture (env var override)
+
+### 환경변수
+
+| 변수 | 기본값 | 용도 |
+|---|---|---|
+| `HEREO_FP_SAMPLE_DIR` | `C:/Users/SSAFY/Downloads/.../sample` | sample PNG 디렉토리 |
+| `HEREO_FP_MAX_E2E_SAMPLES` | `10` | 다중 sample 테스트 최대 처리 개수 |
+
+`HEREO_FP_SAMPLE_DIR` 안에 `APT_FP_STR_*.PNG` 4건 미만이면 E2E 테스트 auto-skip.
+
+### CLI 실행
+
+```bash
+cd ai
+
+# 기본 실행 (sample dir 4건+ 보유 시)
+uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.py -v
+
+# sample dir override
+HEREO_FP_SAMPLE_DIR=/path/to/floorplans uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.py -v
+
+# Validation set 일부만 (빠른 회귀 점검)
+HEREO_FP_MAX_E2E_SAMPLES=5 uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.py -v
+```
+
+### Evidence (본인 환경 실측 후 별도 commit)
+
+본 5-4 commit엔 **테스트 코드만** 포함. 다중 sample 실측 evidence는 본인이:
+
+1. `HEREO_FP_SAMPLE_DIR`에 4건+ (가능하면 10건+) 도면 배치
+2. `pytest -v` 실행 → 5/5 PASS 확인
+3. test #4 출력 markdown 리포트 캡처 (`/tmp/.../e2e_iou_report.md`)
+4. (선택) 대표 sample 1-2장의 `_overlay.png` 캡처 — 시각화 evidence
+
+→ 본인이 결과 공유 시 Claude가 `ai/notebooks/evidence/2026-XX-XX-e2e-multi-sample.{md,json,png}` 별도 commit으로 정리.
+
 ## 자료 출처 / 라이선스
 
 - **모델**: AI Hub 건축 도면 데이터 (dataSetSn=71465) — 한국정보화진흥원(NIA) 약관 준수, 연구·개발 비상업 용도

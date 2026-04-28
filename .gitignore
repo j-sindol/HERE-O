@@ -342,3 +342,6 @@ archive/
 presentation/
 scripts/
 ai/mlflow_data/
+ai/data/external/
+ai/data/processed/
+reports/realism/
