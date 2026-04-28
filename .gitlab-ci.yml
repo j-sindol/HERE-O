@@ -74,6 +74,9 @@ deploy:
       done
     # nginx + certbot 기동 (upstream IP는 nginx.conf의 resolver가 10초 내 자동 갱신)
     - docker compose up -d nginx certbot
+    # nginx.conf(template)만 바뀌고 compose 서비스 정의는 그대로인 경우,
+    # 위 compose up은 no-op이라 envsubst가 다시 안 돌아감. 안전하게 재시작.
+    - docker restart nginx
     # 이전 이미지 정리
     - docker image prune -af --filter "until=1h"
   rules:
