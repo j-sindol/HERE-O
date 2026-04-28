@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-# Reuse tx/rx components directly without copying.
-# node-sync from tx/ and wifi-frame-sync from rx/ have different names, so no conflict.
+# 컴포넌트 경로 설정
 set(EXTRA_COMPONENT_DIRS
     "components"
     "../tx/components"

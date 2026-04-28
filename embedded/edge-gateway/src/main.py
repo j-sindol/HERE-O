@@ -31,80 +31,123 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     datefmt="%Y-%m-%dT%H:%M:%S",
 )
-log = logging.getLogger(__name__)
+logger = logging.getLogger("gateway")
 
 
-async def main():
-    state = State()
-    node_tracker = NodeTracker()
-    engine = InferenceEngine()
-    ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-
-    # 이전 실행에서 저장된 home_id 복구 (LWT 설정 및 빠른 부팅을 위해)
-    if saved_hid := load_home_id():
-        state.set_home_id(saved_hid)
-
-    loop = asyncio.get_running_loop()
-
-    async def on_mode_change(new_mode: str):
-        if new_mode == Mode.BASELINE_LEARNING:
-            asyncio.create_task(_run_baseline(state, ws_queue))
-        elif new_mode == Mode.IDLE:
-            # 진행 중인 baseline 세션을 정상 종료
-            await ws_queue.put(None)
-
-    mqtt = MQTTClient(state, node_tracker, loop, on_mode_change=on_mode_change)
-    mqtt.connect()
-
-    # ── 부팅 시퀀스 [5.1]: home-assignment 수신 대기 ────────────────────────────
-    log.info("booting — waiting for home-assignment…")
-    await state.wait_home_id()
-    log.info("home_id: %s", state.home_id)
-
-    # 이전 layout 캐시 복구
-    if cached := load_layout():
-        mqtt.layout = cached
-        log.info(
-            "cached layout loaded (%d nodes)", len(cached.get("esp_nodes", []))
-        )
-
-    # ── 주기 태스크 ────────────────────────────────────────────────────────────
-
-    async def healthcheck_loop():
-        """30초마다 healthcheck 발행 [1.2]"""
-        while True:
-            await asyncio.sleep(HEALTHCHECK_SECS)
-            mqtt.publish_healthcheck()
-
-    async def occupancy_loop():
-        """FIRE/RESCUE 모드에서 500ms마다 occupancy 발행 [1.3]"""
-        while True:
-            await asyncio.sleep(OCCUPANCY_SECS)
-            if state.is_scanning:
-                result = engine.detect(mqtt.baseline, mqtt.layout)
-                mqtt.publish_occupancy(result)
-
-    await start_csi_receiver(node_tracker, engine, state, ws_queue)
-    log.info("gateway running — mode: IDLE")
-
-    try:
-        await asyncio.gather(
-            healthcheck_loop(),
-            occupancy_loop(),
-        )
-    except asyncio.CancelledError:
-        pass
-    finally:
-        mqtt.disconnect()
-        log.info("gateway stopped")
+# ── Occupancy inference placeholder ───────────────────────────────────────────
+# Replace this function with actual edge AI model inference.
+def infer_occupancy(frames: List[CsiFrame], layout: dict | None):
+    return {
+        "person_count": 0,
+        "status": "UNKNOWN",
+        "location_zone": [],
+        "tmp": 0.0,
+    }
 
 
-async def _run_baseline(state: State, queue: asyncio.Queue):
-    """BASELINE_LEARNING 모드에서 WebSocket 업로드 세션 실행 [2]"""
-    uploader = BaselineUploader(state)
-    await uploader.run(queue)
-    state.transition("STOP_SCAN", "IDLE")
-    log.info("baseline session complete — mode → IDLE")
+# ── Main ──────────────────────────────────────────────────────────────────────
+
+
+def main() -> None:
+    registry = NodeRegistry()
+    home_id_mgr = HomeIdManager()
+    mode_mgr = ModeManager()
+    role_ctrl = RoleController(registry)
+    mqtt_client = MqttGatewayClient(home_id_mgr, mode_mgr)
+
+    # Sliding window of recent CSI frames for occupancy inference and baseline upload.
+    recent_frames: List[CsiFrame] = []
+    baseline_ws: BaselineWsClient | None = None
+
+    def on_csi(src_ip: str, frame: CsiFrame) -> None:
+        recent_frames.append(frame)
+        # Keep only the last 5 seconds at ~20 Hz → 100 frames max.
+        if len(recent_frames) > 100:
+            recent_frames.pop(0)
+        if baseline_ws is not None:
+            baseline_ws.feed_frame(frame)
+
+    def on_mode_change(old: GatewayMode, new: GatewayMode) -> None:
+        nonlocal baseline_ws
+        if new == GatewayMode.BASELINE_LEARNING:
+            home_id = mqtt_client.get_home_id()
+            n_nodes = len(registry.all_nodes())
+            if home_id:
+                baseline_ws = BaselineWsClient(home_id, n_nodes)
+                baseline_ws.run_session()  # blocks in background thread
+        elif old == GatewayMode.BASELINE_LEARNING:
+            baseline_ws = None
+
+    mode_mgr.set_callback(on_mode_change)
+
+    # Start subsystems
+    discovery = NodeDiscovery(registry)
+    collector = CsiCollector(on_csi)
+    mqtt_client.connect()
+    discovery.start()
+    collector.start()
+
+    logger.info(
+        "gateway running — waiting for home_id via MQTT home-assignment"
+    )
+
+    def shutdown(sig, frame) -> None:
+        logger.info("shutting down")
+        collector.stop()
+        discovery.stop()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, shutdown)
+    signal.signal(signal.SIGTERM, shutdown)
+
+    last_healthcheck = 0.0
+    last_occupancy = 0.0
+    last_rotation = time.time()
+
+    while True:
+        now = time.time()
+
+        # ── Healthcheck (30 s) ────────────────────────────────────────────────
+        if now - last_healthcheck >= HEALTHCHECK_INTERVAL_S:
+            mqtt_client.publish_healthcheck()
+            last_healthcheck = now
+
+        # ── Occupancy stream (500 ms, FIRE / RESCUE only) ─────────────────────
+        if (
+            mode_mgr.is_scanning()
+            and now - last_occupancy >= OCCUPANCY_INTERVAL_S
+        ):
+            result = infer_occupancy(recent_frames, mqtt_client.get_layout())
+            mqtt_client.publish_occupancy(
+                person_count=result["person_count"],
+                status=result["status"],
+                location_zone=result["location_zone"],
+                alive_node=registry.alive_node_ids(),
+                tmp=result["tmp"],
+            )
+            last_occupancy = now
+
+        # ── TX rotation (optional) ────────────────────────────────────────────
+        if (
+            TX_ROTATION_INTERVAL_S > 0
+            and now - last_rotation >= TX_ROTATION_INTERVAL_S
+        ):
+            role_ctrl.rotate_tx()
+            last_rotation = now
+
+        # ── Status log ───────────────────────────────────────────────────────
+        if int(now) % 60 == 0 and now - last_healthcheck < 1:
+            nodes = registry.all_nodes()
+            tx = registry.get_tx()
+            logger.info(
+                "nodes=%d tx=%s mode=%s home_id=%s",
+                len(nodes),
+                tx.node_id if tx else "none",
+                mode_mgr.get_mode().value,
+                mqtt_client.get_home_id() or "pending",
+            )
+
+        time.sleep(0.1)
 
 
 if __name__ == "__main__":

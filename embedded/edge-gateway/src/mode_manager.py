@@ -65,3 +65,14 @@ class ModeManager:
 
     def is_scanning(self) -> bool:
         return self.get_mode() in (GatewayMode.FIRE, GatewayMode.RESCUE)
+
+    def set_mode(self, new_mode: GatewayMode) -> None:
+        with self._lock:
+            old = self._mode
+            if old == new_mode:
+                return
+            self._mode = new_mode
+
+        logger.info("mode: %s -> %s", old.value, new_mode.value)
+        if self._callback:
+            self._callback(old, new_mode)

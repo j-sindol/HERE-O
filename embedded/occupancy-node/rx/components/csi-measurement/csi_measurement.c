@@ -16,6 +16,8 @@
 static const char *TAG = "csi_rx";
 static csi_measurement_callback_t s_callback = NULL;
 
+static void csi_cb(void *ctx, wifi_csi_info_t *data);
+
 static void enable_csi(void)
 {
     wifi_csi_config_t csi_config = {

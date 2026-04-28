@@ -29,7 +29,9 @@ OnModeChange = Callable[[str], Awaitable[None]]
 
 
 def _ts() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return (
+        datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    )
 
 
 class MQTTClient:
@@ -40,13 +42,13 @@ class MQTTClient:
         loop: asyncio.AbstractEventLoop,
         on_mode_change: OnModeChange | None = None,
     ):
-        self.state        = state
+        self.state = state
         self.node_tracker = node_tracker
-        self._loop        = loop
+        self._loop = loop
         self._on_mode_change = on_mode_change
 
         self.baseline: dict | None = load_baseline()
-        self.layout:   dict | None = None
+        self.layout: dict | None = None
 
         self._client = mqtt.Client(
             client_id=f"edge-{DEVICE_SERIAL}",
@@ -57,8 +59,8 @@ class MQTTClient:
         self._client.ws_set_options(path=MQTT_PATH)
         if MQTT_USE_TLS:
             self._client.tls_set(cert_reqs=ssl.CERT_REQUIRED)
-        self._client.on_connect    = self._on_connect
-        self._client.on_message    = self._on_message
+        self._client.on_connect = self._on_connect
+        self._client.on_message = self._on_message
         self._client.on_disconnect = self._on_disconnect
 
         if saved_hid := load_home_id():
@@ -86,7 +88,9 @@ class MQTTClient:
             log.error("MQTT connect failed (rc=%d)", rc)
             return
         log.info("MQTT connected to %s:%d", MQTT_BROKER, MQTT_PORT)
-        client.subscribe(f"hereo/device/{DEVICE_SERIAL}/home-assignment", qos=1)
+        client.subscribe(
+            f"hereo/device/{DEVICE_SERIAL}/home-assignment", qos=1
+        )
 
     def _on_disconnect(self, client, userdata, rc):
         log.warning("MQTT disconnected (rc=%d) — paho will auto-reconnect", rc)
@@ -122,15 +126,17 @@ class MQTTClient:
         self.state.set_home_id(hid)
         save_home_id(hid)
         self._set_lwt(hid)
-        self._client.subscribe([
-            (f"hereo/{hid}/control/system",   1),
-            (f"hereo/{hid}/control/baseline", 1),
-            (f"hereo/{hid}/control/layout",   1),
-        ])
+        self._client.subscribe(
+            [
+                (f"hereo/{hid}/control/system", 1),
+                (f"hereo/{hid}/control/baseline", 1),
+                (f"hereo/{hid}/control/layout", 1),
+            ]
+        )
         log.info("home_id → %s", hid)
 
     async def _handle_system(self, data: dict):
-        cmd  = data.get("command", "")
+        cmd = data.get("command", "")
         mode = data.get("mode", "")
         if not self.state.transition(cmd, mode):
             log.warning("invalid command/mode: %s/%s — ignored", cmd, mode)
@@ -164,30 +170,41 @@ class MQTTClient:
             qos=1,
         )
 
-    def publish_occupancy(self, result: dict):
-        hid = self.state.home_id
-        if not hid:
+    def publish_occupancy(
+        self,
+        person_count: int,
+        status: str,
+        location_zone: list,
+        alive_node: list,
+        tmp: float,
+    ) -> None:
+        home_id = self._home_id
+        if not home_id or not self._connected:
             return
-        self._client.publish(
-            f"hereo/{hid}/event/occupancy",
-            json.dumps({
-                "home_id":       hid,
-                "person_count":  result["person_count"],
-                "status":        result["status"],
-                "location_zone": result["location_zone"],
-                "alive_node":    self.node_tracker.alive_nodes(),
-                "timestamp":     _ts(),
-            }),
-            qos=0,
+        payload = json.dumps(
+            {
+                "home_id": home_id,
+                "person_count": person_count,
+                "status": status,
+                "location_zone": location_zone,
+                "alive_node": alive_node,
+                "tmp": tmp,
+                "timestamp": _utcnow(),
+            }
         )
-            f"hereo/{hid}/event/occupancy",
-            json.dumps({
-                "home_id":       hid,
-                "person_count":  result["person_count"],
-                "status":        result["status"],
-                "location_zone": result["location_zone"],
-                "alive_node":    self.node_tracker.alive_nodes(),
-                "timestamp":     _ts(),
-            }),
-            qos=0,
-        )
+        self._client.publish(topic_occupancy(home_id), payload, qos=0)
+
+    # ── Accessors ─────────────────────────────────────────────────────────────
+
+    def get_layout(self) -> Optional[dict]:
+        return self._layout
+
+    def get_baseline(self) -> Optional[dict]:
+        return self._baseline
+
+    def get_home_id(self) -> Optional[str]:
+        return self._home_id
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected

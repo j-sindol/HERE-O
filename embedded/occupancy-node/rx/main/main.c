@@ -2,6 +2,8 @@
 #include "baseline_storage.h"
 #include "wifi_frame_sync.h"
 #include "data_uplink.h"
+#include "role_control.h"
+#include "role_manager.h"
 #include "esp_err.h"
 #include "nvs_flash.h"
 #include "esp_netif.h"
@@ -9,8 +11,15 @@
 
 static void handle_csi_summary(const csi_measurement_summary_t *summary)
 {
-    // app_main owns the top-level wiring; the callback only hands each parsed CSI sample to the uplink.
-    data_sender_send_csi_summary(summary);
+    if (!role_control_has_sync()) {
+        return;
+    }
+
+    data_sender_send_csi_summary(
+        summary,
+        role_control_get_current_tx_node_id(),
+        role_control_get_unix_ms()
+    );
 }
 
 static void initialize_nvs(void)
@@ -38,4 +47,5 @@ void app_main(void)
     // RX joins the TX AP, parses 802.11 headers from CSI packets, and forwards compact summaries upstream.
     ESP_ERROR_CHECK(data_sender_init());
     ESP_ERROR_CHECK(csi_measurement_start(handle_csi_summary));
+    role_control_start(NODE_ROLE_RX);
 }
