@@ -1,11 +1,19 @@
 menu "WiFi Configuration"
     config WIFI_SSID
-        string "WiFi SSID"
+        string "Primary WiFi SSID"
         default "myssid"
 
     config WIFI_PASSWORD
-        string "WiFi Password"
+        string "Primary WiFi Password"
         default "mypassword"
+
+    config WIFI_SSID2
+        string "Secondary WiFi SSID"
+        default ""
+
+    config WIFI_PASSWORD2
+        string "Secondary WiFi Password"
+        default ""
 endmenu
 
 menu "MQTT Configuration"

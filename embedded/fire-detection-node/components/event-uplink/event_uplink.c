@@ -18,6 +18,8 @@
 static const char *TAG = "event_uplink";
 
 #define WIFI_CONNECTED_BIT BIT0
+#define WIFI_FAIL_BIT      BIT1
+#define WIFI_MAX_RETRY     5
 
 static EventGroupHandle_t s_wifi_events;
 static esp_mqtt_client_handle_t s_mqtt;
@@ -25,6 +27,11 @@ static char s_serial[32];
 static char s_home_id[64] = CONFIG_MQTT_DEFAULT_HOME_ID;
 static bool s_mqtt_connected = false;
 static bool s_fire_active = false; /* true while temp is above threshold — prevents re-send */
+
+static const char *s_ssid_list[]     = { CONFIG_WIFI_SSID,  CONFIG_WIFI_SSID2  };
+static const char *s_pass_list[]     = { CONFIG_WIFI_PASSWORD, CONFIG_WIFI_PASSWORD2 };
+static int         s_wifi_idx        = 0; /* which SSID we're currently trying */
+static int         s_retry_count     = 0;
 
 static void make_serial(void)
 {
@@ -45,16 +52,46 @@ static void iso8601_now(char *buf, size_t len)
 
 /* ── WiFi ── */
 
+static void switch_to_next_ssid(void)
+{
+    int next = (s_wifi_idx + 1) % 2;
+    if (s_ssid_list[next][0] == '\0') {
+        /* no second SSID configured — keep retrying the first */
+        ESP_LOGW(TAG, "No secondary SSID configured, retrying primary");
+        s_retry_count = 0;
+        esp_wifi_connect();
+        return;
+    }
+    s_wifi_idx = next;
+    s_retry_count = 0;
+    ESP_LOGI(TAG, "Switching to SSID: [%s]", s_ssid_list[s_wifi_idx]);
+    wifi_config_t wcfg = {
+        .sta.threshold.authmode = WIFI_AUTH_WPA2_PSK,
+        .sta.sae_pwe_h2e        = WPA3_SAE_PWE_BOTH,
+    };
+    strlcpy((char *)wcfg.sta.ssid,     s_ssid_list[s_wifi_idx],  sizeof(wcfg.sta.ssid));
+    strlcpy((char *)wcfg.sta.password, s_pass_list[s_wifi_idx],  sizeof(wcfg.sta.password));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wcfg));
+    esp_wifi_connect();
+}
+
 static void on_wifi_event(void *arg, esp_event_base_t base,
                           int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        ESP_LOGW(TAG, "WiFi disconnected, reconnecting...");
-        esp_wifi_connect();
+        s_retry_count++;
+        ESP_LOGW(TAG, "WiFi disconnected (retry %d/%d, SSID: %s)",
+                 s_retry_count, WIFI_MAX_RETRY, s_ssid_list[s_wifi_idx]);
+        if (s_retry_count >= WIFI_MAX_RETRY) {
+            switch_to_next_ssid();
+        } else {
+            esp_wifi_connect();
+        }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        ESP_LOGI(TAG, "WiFi connected");
+        s_retry_count = 0;
+        ESP_LOGI(TAG, "WiFi connected to [%s]", s_ssid_list[s_wifi_idx]);
         xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
     }
 }
@@ -73,12 +110,12 @@ static void wifi_start(void)
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi_event, NULL);
 
     wifi_config_t wcfg = {
-        .sta.ssid                = CONFIG_WIFI_SSID,
-        .sta.password            = CONFIG_WIFI_PASSWORD,
-        .sta.threshold.authmode  = WIFI_AUTH_WPA2_PSK,
-        .sta.sae_pwe_h2e         = WPA3_SAE_PWE_BOTH,
+        .sta.threshold.authmode = WIFI_AUTH_WPA2_PSK,
+        .sta.sae_pwe_h2e        = WPA3_SAE_PWE_BOTH,
     };
-    ESP_LOGI(TAG, "Connecting to SSID: [%s]", CONFIG_WIFI_SSID);
+    strlcpy((char *)wcfg.sta.ssid,     s_ssid_list[0], sizeof(wcfg.sta.ssid));
+    strlcpy((char *)wcfg.sta.password, s_pass_list[0], sizeof(wcfg.sta.password));
+    ESP_LOGI(TAG, "Connecting to SSID: [%s]", s_ssid_list[0]);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wcfg));
     ESP_ERROR_CHECK(esp_wifi_start());
