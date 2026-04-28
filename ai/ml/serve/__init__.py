@@ -1,4 +1,9 @@
 """HERE:O AI 서빙 모듈 — 도면 영역분할 polygon 변환 파이프라인 (5-1+ deliverable)."""
+from .benchmark import (
+    format_benchmark_report,
+    run_full_benchmark,
+    run_inference_benchmark,
+)
 from .floorplan_converter import (
     SPA_CLASS_NAMES,
     STR_CLASS_NAMES,
@@ -24,4 +29,7 @@ __all__ = [
     "evaluate_sample",
     "evaluate_set",
     "report_to_markdown",
+    "run_inference_benchmark",
+    "run_full_benchmark",
+    "format_benchmark_report",
 ]

@@ -107,10 +107,13 @@ ai/ml/serve/
 ├── labels.py                    # SPA/STR 영문 → 한글 라벨 매핑 (5-2)
 ├── verify_polygons.py           # raster ↔ polygon IoU 검증 + Validation set 리포트 (5-1+5-2)
 ├── iou_baseline.json            # IoU 회귀 감지 골든값 + tolerance (5-2.1)
+├── benchmark.py                 # CPU vs GPU 추론 벤치마크 (5-3)
 ├── outputs/                     # 추론 산출물 (.gitignore — 큰 mask/overlay PNG)
 ├── .gitignore
 └── README.md (본 문서)
 ```
+
+> GPU 검증 노트북: `ai/notebooks/m4_gpu_validation.ipynb` + 실행 가이드 `ai/notebooks/README.md`
 
 ## 출력 polygon JSON 스키마
 
@@ -314,6 +317,60 @@ uv run pytest ../tests/ai/ml/serve/test_iou_regression.py -v
 ```
 
 > weight + sample 미보유 환경(CI·팀원)에선 auto-skip — 진입 장벽 X.
+
+## 5-3 (S14P31A206-268) — GPU 서버 배포 환경
+
+70.12.130.101 device 7 (V100 32GB)에서 STR+SPA segmentation 추론 검증 + CPU 대비 성능 비교.
+
+### 산출물
+
+- **`ai/Dockerfile.gpu`** — `pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime` base + uv + jupyterlab
+- **`ai/.dockerignore`** — 빌드 컨텍스트 축소
+- **`ai/ml/serve/benchmark.py`** — `run_full_benchmark` / `run_inference_benchmark` / `format_benchmark_report` (CPU/GPU 비교, latency/throughput/VRAM)
+- **`ai/notebooks/m4_gpu_validation.ipynb`** — 인터랙티브 검증 (DoD)
+- **`ai/notebooks/README.md`** — GPU 서버 실행 절차 (SSH, 모델 weight 배치, docker build/run, 트러블슈팅)
+
+### CLI
+
+```bash
+# 컨테이너 빌드 (repo 루트)
+docker build -t hereo-ai:gpu -f ai/Dockerfile.gpu .
+
+# Jupyter Lab (인터랙티브)
+docker run --gpus '"device=7"' \
+    -v /data/models:/data/models:ro \
+    -v /data/samples:/data/samples:ro \
+    -v $(pwd)/ai/notebooks:/app/notebooks \
+    -p 8888:8888 \
+    hereo-ai:gpu
+
+# Headless 벤치마크
+docker run --gpus '"device=7"' \
+    -v /data/models:/data/models:ro \
+    -v /data/samples:/data/samples:ro \
+    hereo-ai:gpu \
+    python -m ml.serve.benchmark \
+        --image /data/samples/APT_FP_STR_013947302.PNG \
+        --runs 10 --report /tmp/result.json
+```
+
+### 환경 변수
+
+| 변수 | 기본값 (Dockerfile) | 용도 |
+|---|---|---|
+| `HEREO_STR_MODEL_PATH` | `/data/models/STR_FP_test_model.pth` | STR weight 경로 |
+| `HEREO_SPA_MODEL_PATH` | `/data/models/SPA_FP_test_model.pth` | SPA weight 경로 |
+| `HEREO_SAMPLE_DIR` | `/data/samples` | 샘플 도면 디렉토리 |
+
+### 측정 지표
+
+- **latency**: mean / median / p95 / stdev / min / max (ms)
+- **throughput**: samples/sec
+- **GPU VRAM peak** (cuda 시): `torch.cuda.max_memory_allocated`
+- **speedup**: GPU mean / CPU mean
+- **IoU 정합성**: 5-2.1 baseline 대비 회귀 검증 (refined 모드)
+
+> 실측 evidence는 본인 GPU 서버 실행 후 별도 commit으로 첨부 — **본 5-3 commit엔 코드만 포함**.
 
 ## 자료 출처 / 라이선스
 
