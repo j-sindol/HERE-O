@@ -6,11 +6,22 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
 import paho.mqtt.client as mqtt
-
-from config import DEVICE_SERIAL, MQTT_BROKER, MQTT_PATH, MQTT_PORT, MQTT_USE_TLS
+from config import (
+    DEVICE_SERIAL,
+    MQTT_BROKER,
+    MQTT_PATH,
+    MQTT_PORT,
+    MQTT_USE_TLS,
+)
 from node_tracker import NodeTracker
 from state import State
-from store import load_baseline, load_home_id, save_baseline, save_home_id, save_layout
+from store import (
+    load_baseline,
+    load_home_id,
+    save_baseline,
+    save_home_id,
+    save_layout,
+)
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +169,17 @@ class MQTTClient:
         if not hid:
             return
         self._client.publish(
+            f"hereo/{hid}/event/occupancy",
+            json.dumps({
+                "home_id":       hid,
+                "person_count":  result["person_count"],
+                "status":        result["status"],
+                "location_zone": result["location_zone"],
+                "alive_node":    self.node_tracker.alive_nodes(),
+                "timestamp":     _ts(),
+            }),
+            qos=0,
+        )
             f"hereo/{hid}/event/occupancy",
             json.dumps({
                 "home_id":       hid,

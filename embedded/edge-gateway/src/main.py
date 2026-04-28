@@ -1,5 +1,21 @@
+"""HERE:O Edge Gateway — main entry point.
+
+Start with:
+    python -m src.main
+
+Key environment variables:
+    RPI_SERIAL          Unique serial of this RPi (default: RPI-DEFAULT-SERIAL)
+    MQTT_BROKER         Mosquitto broker address (default: localhost)
+    SERVER_WS_URL       EC2 WebSocket base URL for baseline upload
+    TX_ROTATION_INTERVAL_S  Auto TX rotation period in seconds (0 = off)
+"""
+
 import asyncio
 import logging
+import signal
+import sys
+import time
+from typing import List
 
 from config import HEALTHCHECK_SECS, OCCUPANCY_SECS
 from csi_receiver import start_csi_receiver
@@ -19,9 +35,9 @@ log = logging.getLogger(__name__)
 
 
 async def main():
-    state        = State()
+    state = State()
     node_tracker = NodeTracker()
-    engine       = InferenceEngine()
+    engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
 
     # 이전 실행에서 저장된 home_id 복구 (LWT 설정 및 빠른 부팅을 위해)
@@ -48,7 +64,9 @@ async def main():
     # 이전 layout 캐시 복구
     if cached := load_layout():
         mqtt.layout = cached
-        log.info("cached layout loaded (%d nodes)", len(cached.get("esp_nodes", [])))
+        log.info(
+            "cached layout loaded (%d nodes)", len(cached.get("esp_nodes", []))
+        )
 
     # ── 주기 태스크 ────────────────────────────────────────────────────────────
 
