@@ -78,6 +78,8 @@ type Props = {
   polygonJson: unknown
   /** Per-zone status coloring (monitoring mode) */
   zoneStatuses?: ZoneStatus[]
+  /** Zones to render as RESCUE non-target (dim + "대상 외" label) */
+  dimmedZoneIds?: string[]
   /** Highlight the selected zone (install mode / Epic 4) */
   selectedZoneId?: string | null
   /** Zone click handler (hit-test) */
@@ -92,6 +94,7 @@ type Props = {
 export function FloorPlanCanvas({
   polygonJson,
   zoneStatuses,
+  dimmedZoneIds,
   selectedZoneId,
   onZoneClick,
   liveState,
@@ -110,6 +113,7 @@ export function FloorPlanCanvas({
 
   const { width, height, zones } = polygonJson
   const statusMap = new Map(zoneStatuses?.map((z) => [z.zoneId, z.status]))
+  const dimmedSet = new Set(dimmedZoneIds ?? [])
 
   return (
     <svg
@@ -121,10 +125,16 @@ export function FloorPlanCanvas({
       {zones.map((zone) => {
         const status = statusMap.get(zone.id)
         const selected = zone.id === selectedZoneId
-        const fill = status ? ZONE_FILL[status] : 'rgba(30,45,66,0.4)'
-        const stroke = status ? ZONE_STROKE[status] : '#2A3F5A'
-        const pulseClass = status ? ZONE_PULSE[status] : ''
+        const dimmed = dimmedSet.has(zone.id)
         const interactive = !!onZoneClick
+
+        const fill = dimmed
+          ? 'rgba(15,22,35,0.65)'
+          : status
+            ? ZONE_FILL[status]
+            : 'rgba(30,45,66,0.4)'
+        const stroke = dimmed ? '#1E2D42' : status ? ZONE_STROKE[status] : '#2A3F5A'
+        const pulseClass = !dimmed && status ? ZONE_PULSE[status] : ''
 
         return (
           <g
@@ -137,6 +147,7 @@ export function FloorPlanCanvas({
               fill={fill}
               stroke={stroke}
               strokeWidth={selected ? 0.3 : 0.15}
+              strokeDasharray={dimmed ? '0.4 0.3' : undefined}
               rx={0.2}
               className={pulseClass}
             />
@@ -149,17 +160,42 @@ export function FloorPlanCanvas({
                 opacity={0.5}
               />
             )}
-            <text
-              x={centroidX(zone.points)}
-              y={centroidY(zone.points)}
-              fontSize={1.8}
-              fontWeight={600}
-              fill={status ? ZONE_STROKE[status] : '#3A4558'}
-              textAnchor="middle"
-              dominantBaseline="middle"
-            >
-              {zone.label}
-            </text>
+            {dimmed ? (
+              <>
+                <text
+                  x={centroidX(zone.points)}
+                  y={centroidY(zone.points) - 1.2}
+                  fontSize={1.5}
+                  fill="#3A4558"
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  {zone.label}
+                </text>
+                <text
+                  x={centroidX(zone.points)}
+                  y={centroidY(zone.points) + 1.2}
+                  fontSize={1.4}
+                  fill="#2E3D52"
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                >
+                  대상 외
+                </text>
+              </>
+            ) : (
+              <text
+                x={centroidX(zone.points)}
+                y={centroidY(zone.points)}
+                fontSize={1.8}
+                fontWeight={600}
+                fill={status ? ZONE_STROKE[status] : '#3A4558'}
+                textAnchor="middle"
+                dominantBaseline="middle"
+              >
+                {zone.label}
+              </text>
+            )}
           </g>
         )
       })}

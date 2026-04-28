@@ -1,9 +1,12 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
 import { LiveHomeCard } from './components/LiveHomeCard'
+import { closeIncident } from './api/closeIncident'
+import { handleApiError } from '@/lib/handleApiError'
 import type { BuildingDetail as BuildingDetailType, Floor, Home } from '@/types/building'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
@@ -22,12 +25,31 @@ const MODE_CLASS: Record<IncidentMode, string> = {
 }
 
 export function BuildingDetail({ buildingId }: Props) {
+  const navigate = useNavigate()
   useBuildingDetail(buildingId)
 
   const detail = useBuildingDetailStore((s) => s.detail)
+  const reset = useBuildingDetailStore((s) => s.reset)
   const isMonitoring = detail?.activeIncident != null
 
   useBuildingLiveTopic(buildingId, isMonitoring)
+
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [closing, setClosing] = useState(false)
+
+  async function handleClose() {
+    if (!detail?.activeIncident) return
+    setClosing(true)
+    try {
+      await closeIncident(detail.activeIncident.incidentId)
+      reset()
+      navigate('/')
+    } catch (err) {
+      handleApiError(err)
+      setClosing(false)
+      setConfirmClose(false)
+    }
+  }
 
   if (!detail) {
     return (
@@ -48,17 +70,49 @@ export function BuildingDetail({ buildingId }: Props) {
           <span className="text-sm text-text-secondary">{detail.address}</span>
           <span className="text-[12px] text-text-muted">코드: {detail.buildingCode}</span>
         </div>
-        {activeIncident ? (
-          <span
-            className={`flex-shrink-0 rounded px-2.5 py-1 text-[12px] font-bold tracking-wide ${MODE_CLASS[activeIncident.mode]}`}
-          >
-            {MODE_LABEL[activeIncident.mode]} 감시 중
-          </span>
-        ) : (
-          <span className="flex-shrink-0 rounded border border-border-default px-2.5 py-1 text-[12px] font-medium text-text-secondary">
-            설치 모드
-          </span>
-        )}
+        <div className="flex flex-shrink-0 items-center gap-2">
+          {activeIncident ? (
+            <span
+              className={`rounded px-2.5 py-1 text-[12px] font-bold tracking-wide ${MODE_CLASS[activeIncident.mode]}`}
+            >
+              {MODE_LABEL[activeIncident.mode]} 감시 중
+            </span>
+          ) : (
+            <span className="rounded border border-border-default px-2.5 py-1 text-[12px] font-medium text-text-secondary">
+              설치 모드
+            </span>
+          )}
+          {activeIncident && !confirmClose && (
+            <button
+              type="button"
+              onClick={() => setConfirmClose(true)}
+              className="rounded border border-border-default px-2.5 py-1 text-[12px] font-medium text-text-secondary transition hover:border-status-fire/60 hover:text-status-fire"
+            >
+              상황 종료
+            </button>
+          )}
+          {confirmClose && (
+            <div className="flex items-center gap-1.5 rounded border border-status-fire/40 bg-surface-raised px-2.5 py-1">
+              <span className="text-[12px] text-text-secondary">종료하시겠습니까?</span>
+              <button
+                type="button"
+                onClick={handleClose}
+                disabled={closing}
+                className="rounded bg-status-fire px-2 py-0.5 text-[11px] font-bold text-white disabled:opacity-50"
+              >
+                {closing ? '처리 중…' : '확인'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClose(false)}
+                disabled={closing}
+                className="rounded px-2 py-0.5 text-[11px] text-text-muted hover:text-text-secondary disabled:opacity-50"
+              >
+                취소
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {isMonitoring ? (
@@ -143,6 +197,14 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       status: (h.liveState?.status ?? 'UNKNOWN') as LiveStatus,
     }))
 
+  // RESCUE: non-target zones (liveState=null) are dimmed on the floor plan
+  const dimmedZoneIds =
+    mode === 'RESCUE'
+      ? floor.homes
+          .filter((h) => h.floorPlanZoneId && h.liveState === null)
+          .map((h) => h.floorPlanZoneId!)
+      : undefined
+
   const homeByZone = new Map(floor.homes.map((h) => [h.floorPlanZoneId, h]))
   const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
   const homePlan = selectedHome?.homePlanRef ? detail.homePlans[selectedHome.homePlanRef] : null
@@ -162,6 +224,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
             <FloorPlanCanvas
               polygonJson={floorPlan.polygonJson}
               zoneStatuses={zoneStatuses}
+              dimmedZoneIds={dimmedZoneIds}
               selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
               onZoneClick={handleZoneClick}
             />
