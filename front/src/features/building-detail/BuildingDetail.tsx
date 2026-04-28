@@ -7,7 +7,9 @@ import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
+import { FloorPlanUploadCard } from '@/features/floor-plan'
 import type { BuildingDetail as BuildingDetailType, Floor, Home } from '@/types/building'
+import type { FloorPlanCategory } from '@/types/floorPlan'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
 type Props = {
@@ -26,7 +28,7 @@ const MODE_CLASS: Record<IncidentMode, string> = {
 
 export function BuildingDetail({ buildingId }: Props) {
   const navigate = useNavigate()
-  useBuildingDetail(buildingId)
+  const { refresh } = useBuildingDetail(buildingId)
 
   const detail = useBuildingDetailStore((s) => s.detail)
   const reset = useBuildingDetailStore((s) => s.reset)
@@ -118,7 +120,190 @@ export function BuildingDetail({ buildingId }: Props) {
       {isMonitoring ? (
         <MonitoringView detail={detail} mode={activeIncident!.mode} />
       ) : (
-        <InstallPlaceholder />
+        <InstallView detail={detail} onRefresh={refresh} />
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Install view ([301])
+// ---------------------------------------------------------------------------
+type InstallViewProps = {
+  detail: BuildingDetailType
+  onRefresh: () => void
+}
+
+function InstallView({ detail, onRefresh }: InstallViewProps) {
+  const [selectedFloor, setSelectedFloor] = useState<number>(detail.floors[0]?.floorNumber ?? 0)
+  const [planCategory, setPlanCategory] = useState<FloorPlanCategory>('FLOOR')
+
+  const floor = detail.floors.find((f) => f.floorNumber === selectedFloor) ?? detail.floors[0]
+
+  const floorPlanEntries = Object.values(detail.floorPlans)
+  const homePlanEntries = Object.values(detail.homePlans)
+  const currentEntries = planCategory === 'FLOOR' ? floorPlanEntries : homePlanEntries
+
+  return (
+    <div className="flex flex-1 flex-col gap-8">
+      {/* Section: Floor Plan Upload */}
+      <section className="flex flex-col gap-3">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          도면 관리
+        </h3>
+
+        {/* Category tabs */}
+        <div className="flex gap-0 border-b border-border-subtle">
+          {(['FLOOR', 'HOME'] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setPlanCategory(cat)}
+              className={`-mb-px border-b-2 px-4 py-1.5 text-[12px] font-semibold transition ${
+                planCategory === cat
+                  ? 'border-action-secondary text-action-secondary'
+                  : 'border-transparent text-text-muted hover:text-text-secondary'
+              }`}
+            >
+              {cat === 'FLOOR' ? '층 도면' : '집 도면'}
+            </button>
+          ))}
+        </div>
+
+        {/* Registered plan types */}
+        {currentEntries.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] text-text-muted">등록된 타입</span>
+            <div className="flex flex-wrap gap-2">
+              {currentEntries.map((plan) => (
+                <span
+                  key={plan.floorPlanId}
+                  className="rounded border border-border-subtle bg-surface-base px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                >
+                  {planCategory === 'FLOOR' ? 'FP' : 'HP'}-{detail.buildingId}-{plan.typeCode}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <FloorPlanUploadCard
+          buildingId={detail.buildingId}
+          category={planCategory}
+          label={`${planCategory === 'FLOOR' ? '층 도면' : '집 도면'} 업로드`}
+          onUploaded={onRefresh}
+        />
+      </section>
+
+      {/* Section: Floor-by-floor home status */}
+      <section className="flex flex-col gap-3">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          층별 세대 현황
+        </h3>
+
+        {/* Floor tabs */}
+        <div className="flex flex-wrap gap-1">
+          {[...detail.floors]
+            .sort((a, b) => b.floorNumber - a.floorNumber)
+            .map((f) => (
+              <button
+                key={f.floorNumber}
+                type="button"
+                onClick={() => setSelectedFloor(f.floorNumber)}
+                className={`flex items-center gap-1 rounded px-3 py-1 text-[12px] font-semibold transition ${
+                  f.floorNumber === selectedFloor
+                    ? 'bg-action-secondary/15 text-action-secondary'
+                    : 'text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                {f.floorNumber}층
+                {!f.floorPlanRef && (
+                  <span className="text-[9px] text-status-fire" title="층 도면 미등록">
+                    ●
+                  </span>
+                )}
+              </button>
+            ))}
+        </div>
+
+        {floor && (
+          <div className="flex flex-col gap-3">
+            {/* Floor plan mapping status */}
+            <div className="flex items-center gap-2 text-[12px]">
+              <span className="text-text-secondary">층 도면:</span>
+              {floor.floorPlanRef ? (
+                <span className="rounded bg-action-secondary/10 px-1.5 py-0.5 font-mono text-[11px] text-action-secondary">
+                  {floor.floorPlanRef}
+                </span>
+              ) : (
+                <span className="text-[11px] text-text-muted">미매핑 (MR-I에서 설정)</span>
+              )}
+            </div>
+
+            {/* Home grid */}
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {floor.homes.map((home) => (
+                <InstallHomeCard key={home.homeId} home={home} />
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Home registration status card (install mode)
+// ---------------------------------------------------------------------------
+function InstallHomeCard({ home }: { home: Home }) {
+  const allReady = home.homePlanRef !== null && home.rpi !== null && home.espNodes.length > 0
+
+  return (
+    <div
+      className={`flex flex-col gap-2 rounded-lg border p-3 ${
+        allReady
+          ? 'border-status-clear/40 bg-surface-raised'
+          : 'border-border-default bg-surface-raised'
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">{home.homeNumber}</span>
+        {allReady && <span className="text-[10px] font-semibold text-status-clear">준비 완료</span>}
+      </div>
+
+      <div className="flex flex-col gap-0.5">
+        <InstallStatusRow
+          label="집 도면"
+          ok={home.homePlanRef !== null}
+          detail={home.homePlanRef ?? undefined}
+        />
+        <InstallStatusRow label="RPi" ok={home.rpi !== null} detail={home.rpi?.rpiDeviceId} />
+        <InstallStatusRow
+          label="ESP"
+          ok={home.espNodes.length > 0}
+          detail={home.espNodes.length > 0 ? `${home.espNodes.length}개` : undefined}
+        />
+      </div>
+    </div>
+  )
+}
+
+type StatusRowProps = {
+  label: string
+  ok: boolean
+  detail?: string
+}
+
+function InstallStatusRow({ label, ok, detail }: StatusRowProps) {
+  return (
+    <div className="flex items-center gap-1.5 text-[11px]">
+      <span className={ok ? 'text-status-clear' : 'text-border-strong'}>{ok ? '✓' : '○'}</span>
+      <span className="w-12 flex-shrink-0 text-text-secondary">{label}</span>
+      {detail ? (
+        <span className="truncate font-mono text-[10px] text-text-muted">{detail}</span>
+      ) : (
+        <span className="text-text-muted">미등록</span>
       )}
     </div>
   )
@@ -257,7 +442,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
 }
 
 // ---------------------------------------------------------------------------
-// Home plan detail panel (shown when a home is selected)
+// Home plan detail panel (shown when a home is selected in monitoring mode)
 // ---------------------------------------------------------------------------
 type HomePlanPanelProps = {
   home: Home
@@ -294,15 +479,6 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
           <span>ESP {home.liveState.aliveEspNodes.length}개 활성</span>
         </div>
       )}
-    </div>
-  )
-}
-
-function InstallPlaceholder() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 py-20">
-      <span className="text-[13px] text-text-secondary">설치 모드 — 도면·기기 등록 화면</span>
-      <span className="text-[12px] text-text-muted">(Epic 4에서 구현 예정)</span>
     </div>
   )
 }
