@@ -1,0 +1,26 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+MQTT_BROKER   = os.getenv("MQTT_BROKER", "localhost")
+MQTT_PORT     = int(os.getenv("MQTT_PORT", "1883"))
+DEVICE_SERIAL = os.environ["DEVICE_SERIAL"]
+WS_SERVER     = os.getenv("WS_SERVER", "ws://localhost:8080")
+
+CSI_UDP_PORT   = 5001
+CTRL_UDP_PORT  = 5002
+CTRL_BROADCAST = os.getenv("CTRL_BROADCAST", "255.255.255.255")
+
+STORE_DIR = Path(os.getenv("STORE_DIR", "/tmp/edge-gateway"))
+
+NODE_TIMEOUT_SECS = 60
+HEALTHCHECK_SECS  = 30
+OCCUPANCY_SECS    = 0.5
+FREQ_MHZ          = 2412  # 2.4GHz CH1 고정 (device-device spec)
+
+SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
+SWITCH_INTERVAL_MS  = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
+SWITCH_GUARD_MS     = int(os.getenv("SWITCH_GUARD_MS", "3"))
