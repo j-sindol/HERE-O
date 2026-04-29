@@ -282,6 +282,100 @@ uv run python -m ml.serve.verify_polygons set \
 
 > 결과는 별도 commit에서 evidence로 첨부 예정 — **본 5-2 commit에는 미포함**.
 
+## 5-4.1 (S14P31A206-346) — 도면 메타데이터 OCR 파이프라인
+
+5-4 polygon E2E 이후 도면 내 텍스트 메타데이터(단지·평형·세대·면적·도면명)를
+OCR로 추출해 BE 저장·추천·분석을 위한 입력 단위를 구조화.
+
+### 산출물 (B2 — 본 task)
+
+- `metadata_schema.py` — Pydantic v2 schema (필수/선택 포함 12개 필드 + source enum)
+- `ocr_paddleocr.py` — PaddleOCR lazy-load wrapper (한글 OCR + 한글 path)
+- `metadata_extractor.py` — OCR raw → schema 변환 + 필드별 패턴 + 파일명 fallback
+- `extract_metadata.py` — CLI (`python -m ml.serve.extract_metadata --image ...`)
+
+### 의존성 (optional `ocr` extra)
+
+PaddleOCR/paddlepaddle은 무거우므로 **optional dependency**로 분리. 기본 dev/test 환경엔 미포함.
+
+```bash
+cd ai
+uv sync --extra ocr            # 또는 pip install -e ".[ocr]"
+```
+
+> 첫 OCR 호출 시 PaddleOCR이 모델 weight 자동 다운로드 (~수십 MB, `~/.paddleocr/` 캐시).
+> 미설치 환경에서 `PaddleOCRWrapper.ocr` 접근 시 친절한 ImportError + 위 설치 안내.
+
+### metadata schema (필수/선택 포함 12개 필드 + source enum)
+
+| 분류 | 필드 | 타입 | 필수 |
+|---|---|---|---|
+| 식별 | `complex_name` | str | ✅ |
+| 식별 | `drawing_title` | str | ✅ |
+| 식별 | `building_type` (APT/DEH 등) | str | ✅ |
+| 식별 | `unit_type` (84A 등) | str | ✅ |
+| 식별 | `area_sqm` | float? | 선택 |
+| 식별 | `pyeong` | float? | 선택 |
+| 식별 | `household_or_unit_id` | str? | 선택 |
+| Confidence | `field_confidence` | dict[str, float] | 자동 |
+| Confidence | `overall_confidence` | float (0~1) | 자동 |
+| 메타 | `needs_review` | bool | 자동 |
+| 메타 | `source` | enum: `ocr`/`ocr_llm`/`manual` | 자동 |
+| 메타 | `raw_ocr_text` | list[OCRRawEntry] | 자동 |
+
+### overall_confidence 계산 정책
+
+```
+overall_confidence = mean(field_confidence.get(k, 0.0) for k in REQUIRED_FIELDS)
+REQUIRED_FIELDS = (complex_name, drawing_title, building_type, unit_type)
+```
+
+- 필수 4 필드의 동일 가중 평균
+- 누락 또는 추출 실패(`UNKNOWN_PLACEHOLDER`) 필드는 0.0으로 간주
+- 선택 필드(area_sqm/pyeong/...)는 overall에 미포함 (있으면 field_confidence엔 기록)
+
+### needs_review 트리거 (3 조건 OR)
+
+1. `overall_confidence < 0.7` (기본 임계)
+2. REQUIRED_FIELDS 중 어느 하나라도 `UNKNOWN_PLACEHOLDER`
+3. REQUIRED_FIELDS 중 어느 하나의 `field_confidence < 0.5`
+
+→ BE는 `needs_review=True` 도면을 사용자 검토 큐로 분기.
+
+### 파일명 fallback (`building_type`)
+
+파일명 prefix 매칭으로 `building_type` 자동 추출 (OCR 실패 보완):
+
+| Prefix | building_type | confidence |
+|---|---|---|
+| `APT_FP_STR_*` | `APT` | 0.95 |
+| `DEH_FP_STR_*` | `DEH` | 0.95 |
+| `OFC_FP_STR_*` / `VIL_FP_STR_*` | 동일 | 0.95 |
+| 미매칭 | `UNKNOWN_PLACEHOLDER` + needs_review | — |
+
+### CLI
+
+```bash
+cd ai
+
+# 단일 도면 → metadata JSON
+uv run python -m ml.serve.extract_metadata \
+    --image "<path>/APT_FP_STR_007564746.PNG" \
+    --out outputs/floorplan_metadata.json
+```
+
+표준 출력 — 핵심 필드 요약 (complex_name/drawing_title/building_type/unit_type +
+overall_confidence + needs_review + ocr_box_count). 전체 schema는 `--out` JSON.
+
+### Scope 외 / 후속
+
+- **5-4.2 (B2.1) — LLM normalization 보조**: `tentative backlog`. OCR 결과 정규화·구조화에 LLM
+  도입. **이미지 직접 판독 X** (비용·재현성·개인정보/라이선스). source 필드 `ocr` → `ocr_llm`
+  으로 갱신. LLM 응답은 redacted/summary/hash 중 하나로만 보존(원문 X).
+- 학습형 metadata 분류 — 실 데이터 부재로 본 task scope 외.
+- 원본 도면 / OCR weight / 라이선스 리스크 evidence는 repo commit X
+  (수치/텍스트 evidence 또는 MR body 첨부).
+
 ## 5-2.1 (S14P31A206-316) — IoU 회귀 게이트 자동화
 
 5-2 fix 사례(wall refined 0.6471 vs raw 0.9610)가 합성 입력 pytest로 잡히지 않은 이력 → 실 샘플 회귀 자동 감지 도입.
@@ -371,6 +465,62 @@ docker run --gpus '"device=7"' \
 - **IoU 정합성**: 5-2.1 baseline 대비 회귀 검증 (refined 모드)
 
 > 실측 evidence는 본인 GPU 서버 실행 후 별도 commit으로 첨부 — **본 5-3 commit엔 코드만 포함**.
+
+## 5-4 (S14P31A206-270) — Floorplan 처리 파이프라인 E2E
+
+5-1(segmentation) + 5-2(refinement) + 5-2.1(IoU baseline) + 5-3(GPU 환경)이 **다중 도면에서 깨지지 않는다**의 신뢰도 증거.
+
+### Scope
+
+본 task는 **pipeline-level E2E** 한정:
+- ✅ 다중 도면 (4건+) 반복 추론 + schema 안정성
+- ✅ polygon JSON BE-ready contract 검증
+- ✅ refinement 다중 sample 안정성 + 추가 key (`class_name_ko`) 비파괴
+- ✅ 다중 sample IoU 리포트 (overall + critical regression)
+- ✅ 실패 케이스 (잘못된 경로 / 손상 PNG / 모델 weight 누락) 예외 타입 + 메시지
+
+**Scope 제외 (후속 task):**
+- HTTP endpoint E2E (도면 업로드 API + 비동기 콜백) — **4-1 (FastAPI 추론 라우터)** 머지 후 별도 task `5-4.1` 또는 4-x에서 진행. 본 5-4는 BE 연동 직전까지의 **inference pipeline 안정성**만 검증.
+
+### 산출물
+
+- `tests/ai/ml/serve/test_e2e_pipeline.py` — 5-4 E2E 5개 테스트 (multi-sample / BE-contract / refinement / IoU report / failure cases)
+- `tests/ai/ml/serve/conftest.py` 보강 — `available_samples` fixture (env var override)
+
+### 환경변수
+
+| 변수 | 기본값 | 용도 |
+|---|---|---|
+| `HEREO_FP_SAMPLE_DIR` | `C:/Users/SSAFY/Downloads/.../sample` | sample PNG 디렉토리 |
+| `HEREO_FP_MAX_E2E_SAMPLES` | `10` | 다중 sample 테스트 최대 처리 개수 |
+
+`HEREO_FP_SAMPLE_DIR` 안에 `APT_FP_STR_*.PNG` 4건 미만이면 E2E 테스트 auto-skip.
+
+### CLI 실행
+
+```bash
+cd ai
+
+# 기본 실행 (sample dir 4건+ 보유 시)
+uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.py -v
+
+# sample dir override
+HEREO_FP_SAMPLE_DIR=/path/to/floorplans uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.py -v
+
+# Validation set 일부만 (빠른 회귀 점검)
+HEREO_FP_MAX_E2E_SAMPLES=5 uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.py -v
+```
+
+### Evidence (본인 환경 실측 후 별도 commit)
+
+본 5-4 commit엔 **테스트 코드만** 포함. 다중 sample 실측 evidence는 본인이:
+
+1. `HEREO_FP_SAMPLE_DIR`에 4건+ (가능하면 10건+) 도면 배치
+2. `pytest -v` 실행 → 5/5 PASS 확인
+3. test #4 출력 markdown 리포트 캡처 (`/tmp/.../e2e_iou_report.md`)
+4. (선택) 대표 sample 1-2장의 `_overlay.png` 캡처 — 시각화 evidence
+
+→ 본인이 결과 공유 시 Claude가 `ai/notebooks/evidence/2026-XX-XX-e2e-multi-sample.{md,json,png}` 별도 commit으로 정리.
 
 ## 자료 출처 / 라이선스
 

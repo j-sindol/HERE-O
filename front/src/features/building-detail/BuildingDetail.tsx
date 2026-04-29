@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
@@ -7,7 +7,27 @@ import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
-import type { BuildingDetail as BuildingDetailType, Floor, Home } from '@/types/building'
+import { toast } from '@/lib/toast'
+import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan } from '@/features/floor-plan'
+import { registerRpi } from '@/features/building-install/api/registerRpi'
+import { registerFireSensor } from '@/features/building-install/api/registerFireSensor'
+import { deleteFireSensor } from '@/features/building-install/api/deleteFireSensor'
+import { registerEspNodes } from '@/features/building-install/api/registerEspNodes'
+import { updateEspNode } from '@/features/building-install/api/updateEspNode'
+import { deleteEspNode } from '@/features/building-install/api/deleteEspNode'
+import { triggerBaseline } from '@/features/building-install/api/triggerBaseline'
+import { getBaseline } from '@/features/building-install/api/getBaseline'
+import { getBaselineHistory } from '@/features/building-install/api/getBaselineHistory'
+import { startRescue } from '@/features/building-install/api/startRescue'
+import { EspPlacementCanvas, type DraftEspNode } from './components/EspPlacementCanvas'
+import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
+import type {
+  BuildingDetail as BuildingDetailType,
+  Floor,
+  FloorPlanRefMapEntry,
+  Home,
+} from '@/types/building'
+import type { FloorPlanCategory } from '@/types/floorPlan'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
 type Props = {
@@ -26,7 +46,7 @@ const MODE_CLASS: Record<IncidentMode, string> = {
 
 export function BuildingDetail({ buildingId }: Props) {
   const navigate = useNavigate()
-  useBuildingDetail(buildingId)
+  const { refresh } = useBuildingDetail(buildingId)
 
   const detail = useBuildingDetailStore((s) => s.detail)
   const reset = useBuildingDetailStore((s) => s.reset)
@@ -118,7 +138,1256 @@ export function BuildingDetail({ buildingId }: Props) {
       {isMonitoring ? (
         <MonitoringView detail={detail} mode={activeIncident!.mode} />
       ) : (
-        <InstallPlaceholder />
+        <InstallView detail={detail} onRefresh={refresh} />
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Install view ([301] + [304] + [305])
+// ---------------------------------------------------------------------------
+type InstallViewProps = {
+  detail: BuildingDetailType
+  onRefresh: () => void
+}
+
+function InstallView({ detail, onRefresh }: InstallViewProps) {
+  const [selectedFloor, setSelectedFloor] = useState<number>(detail.floors[0]?.floorNumber ?? 0)
+  const [planCategory, setPlanCategory] = useState<FloorPlanCategory>('FLOOR')
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
+  const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null)
+  const [espEditHomeId, setEspEditHomeId] = useState<string | null>(null)
+
+  const floor = detail.floors.find((f) => f.floorNumber === selectedFloor) ?? detail.floors[0]
+  const floorPlanEntries = Object.values(detail.floorPlans)
+  const homePlanEntries = Object.values(detail.homePlans)
+  const currentEntries = planCategory === 'FLOOR' ? floorPlanEntries : homePlanEntries
+
+  function handleFloorSelect(floorNumber: number) {
+    setSelectedFloor(floorNumber)
+    setSelectedZoneId(null)
+    setSelectedHomeId(null)
+    setEspEditHomeId(null)
+  }
+
+  return (
+    <div className="flex flex-1 flex-col gap-8">
+      {/* Section 1: Floor Plan Upload */}
+      <section className="flex flex-col gap-3">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          도면 관리
+        </h3>
+
+        <div className="flex gap-0 border-b border-border-subtle">
+          {(['FLOOR', 'HOME'] as const).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setPlanCategory(cat)}
+              className={`-mb-px border-b-2 px-4 py-1.5 text-[12px] font-semibold transition ${
+                planCategory === cat
+                  ? 'border-action-secondary text-action-secondary'
+                  : 'border-transparent text-text-muted hover:text-text-secondary'
+              }`}
+            >
+              {cat === 'FLOOR' ? '층 도면' : '집 도면'}
+            </button>
+          ))}
+        </div>
+
+        {currentEntries.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] text-text-muted">등록된 타입</span>
+            <div className="flex flex-wrap gap-2">
+              {currentEntries.map((plan) => (
+                <span
+                  key={plan.floorPlanId}
+                  className="rounded border border-border-subtle bg-surface-base px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                >
+                  {planCategory === 'FLOOR' ? 'FP' : 'HP'}-{detail.buildingId}-{plan.typeCode}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <FloorPlanUploadCard
+          buildingId={detail.buildingId}
+          category={planCategory}
+          label={`${planCategory === 'FLOOR' ? '층 도면' : '집 도면'} 업로드`}
+          onUploaded={onRefresh}
+        />
+      </section>
+
+      {/* Section 2: Floor mapping [304 + 305] */}
+      <section className="flex flex-col gap-3">
+        <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          층별 매핑
+        </h3>
+
+        {/* Floor tabs */}
+        <div className="flex flex-wrap gap-1">
+          {[...detail.floors]
+            .sort((a, b) => b.floorNumber - a.floorNumber)
+            .map((f) => (
+              <button
+                key={f.floorNumber}
+                type="button"
+                onClick={() => handleFloorSelect(f.floorNumber)}
+                className={`flex items-center gap-1 rounded px-3 py-1 text-[12px] font-semibold transition ${
+                  f.floorNumber === selectedFloor
+                    ? 'bg-action-secondary/15 text-action-secondary'
+                    : 'text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                {f.floorNumber}층
+                {!f.floorPlanRef && (
+                  <span className="text-[9px] text-status-fire" title="층 도면 미지정">
+                    ●
+                  </span>
+                )}
+              </button>
+            ))}
+        </div>
+
+        {floor && (
+          <FloorMappingPanel
+            buildingId={detail.buildingId}
+            floor={floor}
+            floorPlans={floorPlanEntries}
+            homePlans={homePlanEntries}
+            selectedZoneId={selectedZoneId}
+            onSelectZone={setSelectedZoneId}
+            selectedHomeId={selectedHomeId}
+            onSelectHome={setSelectedHomeId}
+            espEditHomeId={espEditHomeId}
+            onSetEspEditHome={setEspEditHomeId}
+            onRefresh={() => {
+              onRefresh()
+              setSelectedZoneId(null)
+              setSelectedHomeId(null)
+              setEspEditHomeId(null)
+            }}
+          />
+        )}
+      </section>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Floor mapping panel: [304]+[305]+[306/307]+[308/309]
+// ---------------------------------------------------------------------------
+type FloorMappingPanelProps = {
+  buildingId: number
+  floor: Floor
+  floorPlans: FloorPlanRefMapEntry[]
+  homePlans: FloorPlanRefMapEntry[]
+  selectedZoneId: string | null
+  onSelectZone: (zoneId: string | null) => void
+  selectedHomeId: string | null
+  onSelectHome: (homeId: string | null) => void
+  espEditHomeId: string | null
+  onSetEspEditHome: (homeId: string | null) => void
+  onRefresh: () => void
+}
+
+function FloorMappingPanel({
+  buildingId,
+  floor,
+  floorPlans,
+  homePlans,
+  selectedZoneId,
+  onSelectZone,
+  selectedHomeId,
+  onSelectHome,
+  espEditHomeId,
+  onSetEspEditHome,
+  onRefresh,
+}: FloorMappingPanelProps) {
+  const floorPlanEntry = floor.floorPlanRef
+    ? floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
+    : null
+
+  const zoneLabelOverrides = Object.fromEntries(
+    floor.homes.filter((h) => h.floorPlanZoneId).map((h) => [h.floorPlanZoneId!, h.homeNumber]),
+  )
+
+  const zoneStatuses: ZoneStatus[] = floor.homes
+    .filter((h) => h.floorPlanZoneId)
+    .map((h) => ({ zoneId: h.floorPlanZoneId!, status: 'STABLE' as LiveStatus }))
+
+  const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
+  const espEditHome = floor.homes.find((h) => h.homeId === espEditHomeId) ?? null
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* [304] Floor plan assignment */}
+      <FloorPlanAssignRow
+        key={`${floor.floorNumber}-${floor.floorPlanRef ?? ''}`}
+        buildingId={buildingId}
+        floor={floor}
+        floorPlans={floorPlans}
+        onSaved={onRefresh}
+      />
+
+      {/* [305] Zone mapping canvas */}
+      {floor.floorPlanRef ? (
+        <div className="flex gap-4">
+          <div className="flex flex-1 flex-col gap-1">
+            <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
+              <FloorPlanCanvas
+                polygonJson={floorPlanEntry?.polygonJson ?? null}
+                zoneStatuses={zoneStatuses}
+                selectedZoneId={selectedZoneId}
+                onZoneClick={(id) => onSelectZone(id === selectedZoneId ? null : id)}
+                zoneLabelOverrides={zoneLabelOverrides}
+              />
+            </div>
+            <p className="text-[11px] text-text-muted">
+              zone을 클릭하면 호실을 매핑할 수 있습니다. 녹색 = 매핑 완료.
+            </p>
+          </div>
+
+          {selectedZoneId && (
+            <ZoneMappingPanel
+              key={selectedZoneId}
+              buildingId={buildingId}
+              floor={floor}
+              zoneId={selectedZoneId}
+              homePlans={homePlans}
+              onSaved={onRefresh}
+              onClose={() => onSelectZone(null)}
+            />
+          )}
+        </div>
+      ) : (
+        <p className="rounded-lg border border-border-subtle bg-surface-base px-4 py-3 text-[12px] text-text-muted">
+          층 도면을 먼저 지정하면 세대 위치를 매핑할 수 있습니다.
+        </p>
+      )}
+
+      {/* [308] ESP placement panel — full width when active */}
+      {espEditHome && (
+        <EspPlacementPanel
+          key={espEditHome.homeId}
+          home={espEditHome}
+          homePlans={homePlans}
+          buildingId={buildingId}
+          onDone={() => {
+            onRefresh()
+            onSetEspEditHome(null)
+          }}
+          onCancel={() => onSetEspEditHome(null)}
+        />
+      )}
+
+      {/* Home device grid + install panel */}
+      <div className="flex gap-4">
+        <div className="flex-1">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {floor.homes.map((home) => (
+              <button
+                key={home.homeId}
+                type="button"
+                onClick={() => onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)}
+                className={`rounded-lg border text-left transition ${
+                  home.homeId === selectedHomeId
+                    ? 'border-action-secondary/60 ring-1 ring-action-secondary/30'
+                    : 'border-transparent hover:border-border-default'
+                }`}
+              >
+                <InstallHomeCard home={home} />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {selectedHome && (
+          <HomeInstallPanel
+            key={selectedHome.homeId}
+            home={selectedHome}
+            homePlans={homePlans}
+            buildingId={buildingId}
+            onSaved={onRefresh}
+            onClose={() => onSelectHome(null)}
+            onStartEspEdit={() => {
+              onSetEspEditHome(selectedHome.homeId)
+              onSelectHome(null)
+            }}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [304] Floor plan assignment row
+// ---------------------------------------------------------------------------
+type FloorPlanAssignRowProps = {
+  buildingId: number
+  floor: Floor
+  floorPlans: FloorPlanRefMapEntry[]
+  onSaved: () => void
+}
+
+function FloorPlanAssignRow({ buildingId, floor, floorPlans, onSaved }: FloorPlanAssignRowProps) {
+  const currentPlanId = floor.floorPlanRef
+    ? (floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
+        ?.floorPlanId ?? null)
+    : null
+
+  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(currentPlanId)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSave() {
+    if (!selectedPlanId) return
+    setSaving(true)
+    try {
+      await mapFloorPlan(buildingId, floor.floorNumber, selectedPlanId)
+      toast.success(`${floor.floorNumber}층 도면이 지정되었습니다.`)
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-[12px] text-text-secondary">층 도면:</span>
+      {floor.floorPlanRef && (
+        <span className="rounded bg-action-secondary/10 px-1.5 py-0.5 font-mono text-[11px] text-action-secondary">
+          {floor.floorPlanRef}
+        </span>
+      )}
+      <select
+        value={selectedPlanId ?? ''}
+        onChange={(e) => setSelectedPlanId(e.target.value ? Number(e.target.value) : null)}
+        disabled={saving}
+        className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+      >
+        <option value="">-- 선택 --</option>
+        {floorPlans.map((plan) => (
+          <option key={plan.floorPlanId} value={plan.floorPlanId}>
+            FP-{buildingId}-{plan.typeCode}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={handleSave}
+        disabled={!selectedPlanId || saving || selectedPlanId === currentPlanId}
+        className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+      >
+        {saving ? '저장 중…' : '저장'}
+      </button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [305] Zone → home mapping panel
+// ---------------------------------------------------------------------------
+type ZoneMappingPanelProps = {
+  buildingId: number
+  floor: Floor
+  zoneId: string
+  homePlans: FloorPlanRefMapEntry[]
+  onSaved: () => void
+  onClose: () => void
+}
+
+function ZoneMappingPanel({
+  buildingId,
+  floor,
+  zoneId,
+  homePlans,
+  onSaved,
+  onClose,
+}: ZoneMappingPanelProps) {
+  const currentHome = floor.homes.find((h) => h.floorPlanZoneId === zoneId) ?? null
+  const selectableHomes = floor.homes.filter(
+    (h) => !h.floorPlanZoneId || h.floorPlanZoneId === zoneId,
+  )
+  const currentHomePlanId = currentHome?.homePlanRef
+    ? (homePlans.find((p) => `HP-${buildingId}-${p.typeCode}` === currentHome.homePlanRef)
+        ?.floorPlanId ?? null)
+    : null
+
+  const [selectedHomeId, setSelectedHomeId] = useState<string>(currentHome?.homeId ?? '')
+  const [selectedHomePlanId, setSelectedHomePlanId] = useState<number | null>(currentHomePlanId)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSave() {
+    if (!selectedHomeId) return
+    setSaving(true)
+    try {
+      await mapHomePlan(selectedHomeId, {
+        zoneId,
+        ...(selectedHomePlanId !== null ? { floorPlanId: selectedHomePlanId } : {}),
+      })
+      const label =
+        floor.homes.find((h) => h.homeId === selectedHomeId)?.homeNumber ?? selectedHomeId
+      toast.success(`${label} 세대가 매핑되었습니다.`)
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex w-56 flex-shrink-0 flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">구역 매핑</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[16px] leading-none text-text-muted hover:text-text-secondary"
+        >
+          ×
+        </button>
+      </div>
+
+      <span className="rounded bg-surface-base px-1.5 py-0.5 font-mono text-[11px] text-text-muted">
+        {zoneId}
+      </span>
+
+      {currentHome && (
+        <span className="text-[11px] text-text-secondary">
+          현재: <strong className="text-text-primary">{currentHome.homeNumber}</strong>
+        </span>
+      )}
+
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] font-semibold text-text-secondary">호실 *</span>
+        <select
+          value={selectedHomeId}
+          onChange={(e) => setSelectedHomeId(e.target.value)}
+          disabled={saving}
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+        >
+          <option value="">-- 선택 --</option>
+          {selectableHomes.map((h) => (
+            <option key={h.homeId} value={h.homeId}>
+              {h.homeNumber}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1">
+        <span className="text-[11px] font-semibold text-text-secondary">집 도면 타입</span>
+        <select
+          value={selectedHomePlanId ?? ''}
+          onChange={(e) => setSelectedHomePlanId(e.target.value ? Number(e.target.value) : null)}
+          disabled={saving}
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+        >
+          <option value="">-- 선택 안 함 --</option>
+          {homePlans.map((plan) => (
+            <option key={plan.floorPlanId} value={plan.floorPlanId}>
+              HP-{buildingId}-{plan.typeCode}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <button
+        type="button"
+        onClick={handleSave}
+        disabled={!selectedHomeId || saving}
+        className="rounded bg-action-primary px-3 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+      >
+        {saving ? '저장 중…' : '저장'}
+      </button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Home registration status card (install mode)
+// ---------------------------------------------------------------------------
+function InstallHomeCard({ home }: { home: Home }) {
+  const allReady =
+    home.homePlanRef !== null &&
+    home.rpi !== null &&
+    home.fireSensor !== null &&
+    home.espNodes.length > 0
+
+  return (
+    <div
+      className={`flex flex-col gap-2 rounded-lg border p-3 ${
+        allReady
+          ? 'border-status-clear/40 bg-surface-raised'
+          : 'border-border-default bg-surface-raised'
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">{home.homeNumber}</span>
+        {allReady && <span className="text-[10px] font-semibold text-status-clear">준비 완료</span>}
+      </div>
+
+      <div className="flex flex-col gap-0.5">
+        <InstallStatusRow
+          label="집 도면"
+          ok={home.homePlanRef !== null}
+          detail={home.homePlanRef ?? undefined}
+        />
+        <InstallStatusRow label="RPi" ok={home.rpi !== null} detail={home.rpi?.rpiDeviceId} />
+        <InstallStatusRow
+          label="경보기"
+          ok={home.fireSensor !== null}
+          detail={home.fireSensor?.serialNumber}
+        />
+        <InstallStatusRow
+          label="ESP"
+          ok={home.espNodes.length > 0}
+          detail={home.espNodes.length > 0 ? `${home.espNodes.length}개` : undefined}
+        />
+      </div>
+    </div>
+  )
+}
+
+type StatusRowProps = {
+  label: string
+  ok: boolean
+  detail?: string
+}
+
+function InstallStatusRow({ label, ok, detail }: StatusRowProps) {
+  return (
+    <div className="flex items-center gap-1.5 text-[11px]">
+      <span className={ok ? 'text-status-clear' : 'text-border-strong'}>{ok ? '✓' : '○'}</span>
+      <span className="w-12 flex-shrink-0 text-text-secondary">{label}</span>
+      {detail ? (
+        <span className="truncate font-mono text-[10px] text-text-muted">{detail}</span>
+      ) : (
+        <span className="text-text-muted">미등록</span>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [306] RPi + [307] 화재경보기 + [308/309] ESP — home install panel
+// ---------------------------------------------------------------------------
+type HomeInstallPanelProps = {
+  home: Home
+  homePlans: FloorPlanRefMapEntry[]
+  buildingId: number
+  onSaved: () => void
+  onClose: () => void
+  onStartEspEdit: () => void
+}
+
+function HomeInstallPanel({
+  home,
+  homePlans,
+  buildingId,
+  onSaved,
+  onClose,
+  onStartEspEdit,
+}: HomeInstallPanelProps) {
+  return (
+    <div className="flex w-64 flex-shrink-0 flex-col gap-4 rounded-lg border border-border-default bg-surface-raised p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">{home.homeNumber}</span>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[16px] leading-none text-text-muted hover:text-text-secondary"
+        >
+          ×
+        </button>
+      </div>
+
+      <RpiSection home={home} onSaved={onSaved} />
+      <FireSensorSection home={home} onSaved={onSaved} />
+      <EspSection
+        home={home}
+        homePlans={homePlans}
+        buildingId={buildingId}
+        onSaved={onSaved}
+        onStartEspEdit={onStartEspEdit}
+      />
+      <div className="border-t border-border-subtle pt-3">
+        <BaselineSection homeId={home.homeId} />
+      </div>
+      <div className="border-t border-border-subtle pt-3">
+        <RescueSection homeId={home.homeId} onTriggered={onSaved} />
+      </div>
+    </div>
+  )
+}
+
+// [306] RPi 등록
+function RpiSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
+  const [serial, setSerial] = useState(home.rpi?.rpiDeviceId ?? '')
+  const [saving, setSaving] = useState(false)
+
+  async function handleRegister() {
+    const value = serial.trim()
+    if (!value) return
+    setSaving(true)
+    try {
+      const res = await registerRpi(home.homeId, value)
+      if (!res.homeAssignmentPublished) {
+        toast.error('RPi 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
+      } else {
+        toast.success('RPi가 등록되었습니다.')
+      }
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">RPi</span>
+      {home.rpi ? (
+        <div className="rounded bg-surface-base px-2 py-1.5 font-mono text-[11px] text-text-secondary">
+          {home.rpi.rpiDeviceId}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <input
+            type="text"
+            value={serial}
+            onChange={(e) => setSerial(e.target.value)}
+            placeholder="RPI-A304-MAC-..."
+            disabled={saving}
+            className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
+          />
+          <button
+            type="button"
+            onClick={handleRegister}
+            disabled={!serial.trim() || saving}
+            className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+          >
+            {saving ? '등록 중…' : '등록'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// [307] 화재경보기 등록 / 해제
+function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
+  const [serial, setSerial] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  async function handleRegister() {
+    const value = serial.trim()
+    if (!value) return
+    setSaving(true)
+    try {
+      const res = await registerFireSensor(home.homeId, value)
+      if (!res.homeAssignmentPublished) {
+        toast.error('화재경보기 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
+      } else {
+        toast.success('화재경보기가 등록되었습니다.')
+      }
+      setSerial('')
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true)
+    try {
+      await deleteFireSensor(home.homeId)
+      toast.success('화재경보기 등록이 해제되었습니다.')
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        화재경보기
+      </span>
+      {home.fireSensor ? (
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 rounded bg-surface-base px-2 py-1.5 font-mono text-[11px] text-text-secondary truncate">
+            {home.fireSensor.serialNumber}
+          </div>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="flex-shrink-0 rounded border border-status-fire/50 px-2 py-1 text-[11px] text-status-fire transition hover:bg-status-fire/10 disabled:opacity-40"
+          >
+            {deleting ? '…' : '해제'}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          <input
+            type="text"
+            value={serial}
+            onChange={(e) => setSerial(e.target.value)}
+            placeholder="FS-A304-7F12-..."
+            disabled={saving}
+            className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
+          />
+          <button
+            type="button"
+            onClick={handleRegister}
+            disabled={!serial.trim() || saving}
+            className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+          >
+            {saving ? '등록 중…' : '등록'}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [309] ESP 단건 수정/삭제 + [308] ESP 일괄 등록 섹션
+// ---------------------------------------------------------------------------
+type EspSectionProps = {
+  home: Home
+  homePlans: FloorPlanRefMapEntry[]
+  buildingId: number
+  onSaved: () => void
+  onStartEspEdit: () => void
+}
+
+function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
+  const hasHomePlan = home.homePlanRef !== null
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+          ESP ({home.espNodes.length}개)
+        </span>
+        {hasHomePlan && (
+          <button
+            type="button"
+            onClick={onStartEspEdit}
+            className="rounded border border-border-default px-2 py-0.5 text-[11px] text-text-secondary transition hover:border-action-primary hover:text-action-primary"
+          >
+            배치 시작
+          </button>
+        )}
+      </div>
+
+      {!hasHomePlan && (
+        <p className="text-[11px] text-text-muted">집 도면 매핑 후 ESP를 등록할 수 있습니다.</p>
+      )}
+
+      {home.espNodes.length === 0 && hasHomePlan && (
+        <p className="text-[11px] text-text-muted">등록된 ESP가 없습니다.</p>
+      )}
+
+      {home.espNodes.map((esp) => (
+        <EspNodeRow key={esp.nodeId} esp={esp} onSaved={onSaved} />
+      ))}
+    </div>
+  )
+}
+
+type EspNodeRowProps = {
+  esp: { nodeId: string; espNum: number; x: number; y: number }
+  onSaved: () => void
+}
+
+function EspNodeRow({ esp, onSaved }: EspNodeRowProps) {
+  const [editing, setEditing] = useState(false)
+  const [x, setX] = useState(String(esp.x))
+  const [y, setY] = useState(String(esp.y))
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  async function handleUpdate() {
+    const nx = parseFloat(x)
+    const ny = parseFloat(y)
+    if (isNaN(nx) || isNaN(ny)) return
+    setSaving(true)
+    try {
+      await updateEspNode(esp.nodeId, nx, ny)
+      toast.success(`${esp.nodeId} 좌표가 수정되었습니다.`)
+      setEditing(false)
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true)
+    try {
+      await deleteEspNode(esp.nodeId)
+      toast.success(`${esp.nodeId} 삭제되었습니다.`)
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setDeleting(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
+      <div className="flex items-center justify-between gap-1">
+        <span className="font-mono text-text-secondary">
+          {esp.espNum}. {esp.nodeId}
+        </span>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="rounded px-1.5 py-0.5 text-text-muted hover:text-action-primary"
+          >
+            수정
+          </button>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="rounded px-1.5 py-0.5 text-text-muted hover:text-status-fire disabled:opacity-40"
+          >
+            {deleting ? '…' : '삭제'}
+          </button>
+        </div>
+      </div>
+
+      {editing && (
+        <div className="flex flex-col gap-1 pt-1">
+          <div className="flex items-center gap-1">
+            <span className="w-4 text-text-muted">x</span>
+            <input
+              type="number"
+              step="0.1"
+              value={x}
+              onChange={(e) => setX(e.target.value)}
+              disabled={saving}
+              className="w-full rounded border border-border-default bg-surface-raised px-1.5 py-0.5 text-[11px] font-mono text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+            />
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="w-4 text-text-muted">y</span>
+            <input
+              type="number"
+              step="0.1"
+              value={y}
+              onChange={(e) => setY(e.target.value)}
+              disabled={saving}
+              className="w-full rounded border border-border-default bg-surface-raised px-1.5 py-0.5 text-[11px] font-mono text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleUpdate}
+            disabled={saving}
+            className="rounded bg-action-primary px-2 py-0.5 text-[11px] font-semibold text-white disabled:opacity-40"
+          >
+            {saving ? '저장 중…' : '저장'}
+          </button>
+        </div>
+      )}
+
+      {!editing && (
+        <span className="text-text-muted">
+          x {esp.x} / y {esp.y}
+        </span>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [308] ESP 일괄 등록 배치 패널
+// ---------------------------------------------------------------------------
+type EspPlacementPanelProps = {
+  home: Home
+  homePlans: FloorPlanRefMapEntry[]
+  buildingId: number
+  onDone: () => void
+  onCancel: () => void
+}
+
+function EspPlacementPanel({
+  home,
+  homePlans,
+  buildingId,
+  onDone,
+  onCancel,
+}: EspPlacementPanelProps) {
+  const polygonJson = home.homePlanRef
+    ? (homePlans.find((p) => `HP-${buildingId}-${p.typeCode}` === home.homePlanRef)?.polygonJson ??
+      null)
+    : null
+
+  const [draftNodes, setDraftNodes] = useState<DraftEspNode[]>([])
+  const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const nextEspNum = home.espNodes.length + draftNodes.length + 1
+
+  function handleAddNode(x: number, y: number) {
+    const draftId = `draft-${Date.now()}`
+    setDraftNodes((prev) => [
+      ...prev,
+      {
+        draftId,
+        espNum: home.espNodes.length + prev.length + 1,
+        nodeId: '',
+        x,
+        y,
+      },
+    ])
+  }
+
+  function updateDraft(draftId: string, field: 'nodeId' | 'x' | 'y', value: string) {
+    setDraftNodes((prev) =>
+      prev.map((n) =>
+        n.draftId === draftId
+          ? { ...n, [field]: field === 'nodeId' ? value : parseFloat(value) || 0 }
+          : n,
+      ),
+    )
+  }
+
+  function removeDraft(draftId: string) {
+    setDraftNodes((prev) => {
+      const filtered = prev.filter((n) => n.draftId !== draftId)
+      // Re-number espNum from the removed point
+      return filtered.map((n, i) => ({ ...n, espNum: home.espNodes.length + i + 1 }))
+    })
+    if (selectedDraftId === draftId) setSelectedDraftId(null)
+  }
+
+  async function handleRegister() {
+    const invalid = draftNodes.filter((n) => !n.nodeId.trim())
+    if (invalid.length > 0) {
+      toast.error('모든 ESP의 nodeId를 입력해 주세요.')
+      return
+    }
+    if (draftNodes.length === 0) {
+      toast.error('배치할 ESP를 1개 이상 추가해 주세요.')
+      return
+    }
+    setSaving(true)
+    try {
+      const res = await registerEspNodes(
+        home.homeId,
+        draftNodes.map(({ espNum, nodeId, x, y }) => ({ espNum, nodeId, x, y })),
+      )
+      if (!res.layoutPublished) {
+        toast.error('ESP 등록 완료. control/layout 발신 실패 — RPi 상태를 확인해 주세요.')
+      } else {
+        toast.success(`ESP ${res.nodes.length}개가 등록되었습니다.`)
+      }
+      onDone()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-action-secondary/40 bg-surface-raised p-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold text-text-primary">
+          {home.homeNumber} — ESP 배치
+        </span>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="text-[16px] leading-none text-text-muted hover:text-text-secondary"
+        >
+          ×
+        </button>
+      </div>
+
+      <p className="text-[11px] text-text-muted">
+        도면을 클릭해 ESP 위치를 추가하세요. 회색 점 = 기존 등록. 파란 점 = 새로 추가.
+      </p>
+
+      <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
+        <EspPlacementCanvas
+          polygonJson={polygonJson}
+          existingNodes={home.espNodes}
+          draftNodes={draftNodes}
+          selectedDraftId={selectedDraftId}
+          onAddNode={handleAddNode}
+          onSelectDraft={setSelectedDraftId}
+        />
+      </div>
+
+      {draftNodes.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span className="text-[11px] font-semibold text-text-secondary">추가된 노드</span>
+          {draftNodes.map((node) => (
+            <div key={node.draftId} className="flex items-center gap-2">
+              <span className="w-5 flex-shrink-0 text-[11px] text-text-muted">{node.espNum}</span>
+              <input
+                type="text"
+                value={node.nodeId}
+                onChange={(e) => updateDraft(node.draftId, 'nodeId', e.target.value)}
+                placeholder={`esp-${home.homeId.slice(-4)}-${node.espNum}`}
+                disabled={saving}
+                className="flex-1 rounded border border-border-default bg-surface-base px-2 py-1 text-[11px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
+              />
+              <span className="text-[10px] text-text-muted">
+                {node.x}/{node.y}
+              </span>
+              <button
+                type="button"
+                onClick={() => removeDraft(node.draftId)}
+                disabled={saving}
+                className="text-[13px] text-text-muted hover:text-status-fire disabled:opacity-40"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-text-muted">다음 espNum: {nextEspNum}</span>
+        <div className="flex-1" />
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="rounded border border-border-default px-3 py-1 text-[12px] text-text-secondary hover:bg-surface-base disabled:opacity-50"
+        >
+          취소
+        </button>
+        <button
+          type="button"
+          onClick={handleRegister}
+          disabled={draftNodes.length === 0 || saving}
+          className="rounded bg-action-primary px-4 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+        >
+          {saving ? '등록 중…' : `일괄 등록 (${draftNodes.length}개)`}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [310][311][312] Baseline section
+// ---------------------------------------------------------------------------
+function BaselineSection({ homeId }: { homeId: string }) {
+  const [baseline, setBaseline] = useState<Baseline | null>(null)
+  const [baselineLoaded, setBaselineLoaded] = useState(false)
+  const [triggering, setTriggering] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [history, setHistory] = useState<BaselineHistoryItem[]>([])
+  const [loadingHistory, setLoadingHistory] = useState(false)
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const data = await getBaseline(homeId)
+        setBaseline(data)
+      } catch {
+        setBaseline(null)
+      } finally {
+        setBaselineLoaded(true)
+      }
+    })()
+  }, [homeId])
+
+  async function handleTrigger() {
+    setTriggering(true)
+    try {
+      await triggerBaseline(homeId, 'MANUAL_RECALIBRATION')
+      toast.success('Baseline 재수집이 요청되었습니다.')
+    } catch (err) {
+      handleApiError(err)
+    } finally {
+      setTriggering(false)
+    }
+  }
+
+  async function handleToggleHistory() {
+    if (!showHistory && history.length === 0) {
+      setLoadingHistory(true)
+      try {
+        const res = await getBaselineHistory(homeId)
+        setHistory(res.items)
+      } catch (err) {
+        handleApiError(err)
+      } finally {
+        setLoadingHistory(false)
+      }
+    }
+    setShowHistory((v) => !v)
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+          Baseline
+        </span>
+        <button
+          type="button"
+          onClick={handleTrigger}
+          disabled={!baselineLoaded || triggering}
+          className="rounded border border-border-default px-2 py-0.5 text-[11px] text-text-secondary transition hover:border-action-primary hover:text-action-primary disabled:opacity-40"
+        >
+          {triggering ? '요청 중…' : '재수집'}
+        </button>
+      </div>
+
+      {!baselineLoaded && <p className="text-[11px] text-text-muted">불러오는 중…</p>}
+
+      {baselineLoaded && baseline === null && (
+        <p className="text-[11px] text-text-muted">Baseline 데이터가 없습니다.</p>
+      )}
+
+      {baseline !== null && (
+        <div className="flex flex-col gap-1 rounded bg-surface-base px-2 py-1.5 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">버전</span>
+            <span className="text-text-secondary">v{baseline.baselineVersion}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">상태</span>
+            <span className={baseline.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+              {baseline.status}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">분산 설명력</span>
+            <span className="text-text-secondary">
+              {(baseline.varianceExplained * 100).toFixed(1)}%
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">보정일</span>
+            <span className="text-text-secondary">
+              {new Date(baseline.calibratedAt).toLocaleDateString('ko-KR')}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => void handleToggleHistory()}
+        disabled={loadingHistory}
+        className="text-left text-[11px] text-action-primary hover:underline disabled:opacity-40"
+      >
+        {loadingHistory ? '불러오는 중…' : showHistory ? '이력 접기' : '이력 보기'}
+      </button>
+
+      {showHistory && !loadingHistory && history.length === 0 && (
+        <p className="text-[11px] text-text-muted">이력이 없습니다.</p>
+      )}
+
+      {showHistory && history.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {history.map((item) => (
+            <div
+              key={`${item.baselineVersion}-${item.calibratedAt}`}
+              className="flex flex-col gap-0.5 rounded border border-border-subtle bg-surface-base p-2 text-[10px]"
+            >
+              <div className="flex justify-between">
+                <span className="text-text-muted">v{item.baselineVersion}</span>
+                <span className={item.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+                  {item.status}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-muted">{item.triggerReason}</span>
+                <span className="text-text-muted">
+                  {(item.varianceExplained * 100).toFixed(1)}%
+                </span>
+              </div>
+              <span className="text-text-muted">
+                {new Date(item.calibratedAt).toLocaleDateString('ko-KR')}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [315] RESCUE 시작 트리거
+// ---------------------------------------------------------------------------
+function RescueSection({ homeId, onTriggered }: { homeId: string; onTriggered: () => void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function handleStart() {
+    setSaving(true)
+    try {
+      await startRescue(homeId)
+      toast.success('RESCUE 모드가 시작되었습니다.')
+      onTriggered()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+      setConfirm(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        긴급 구조
+      </span>
+      {!confirm ? (
+        <button
+          type="button"
+          onClick={() => setConfirm(true)}
+          className="rounded border border-status-critical/50 px-3 py-1.5 text-[12px] font-semibold text-status-critical transition hover:bg-status-critical/10"
+        >
+          RESCUE 시작
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1.5 rounded border border-status-critical/40 bg-surface-base p-2">
+          <span className="text-[11px] text-text-secondary">
+            이 세대에 RESCUE 모드를 시작합니까?
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={handleStart}
+              disabled={saving}
+              className="flex-1 rounded bg-status-critical px-2 py-1 text-[11px] font-bold text-white disabled:opacity-50"
+            >
+              {saving ? '시작 중…' : '확인'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirm(false)}
+              disabled={saving}
+              className="flex-1 rounded border border-border-default px-2 py-1 text-[11px] text-text-muted hover:text-text-secondary disabled:opacity-50"
+            >
+              취소
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )
@@ -257,7 +1526,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
 }
 
 // ---------------------------------------------------------------------------
-// Home plan detail panel (shown when a home is selected)
+// Home plan detail panel (shown when a home is selected in monitoring mode)
 // ---------------------------------------------------------------------------
 type HomePlanPanelProps = {
   home: Home
@@ -294,15 +1563,6 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
           <span>ESP {home.liveState.aliveEspNodes.length}개 활성</span>
         </div>
       )}
-    </div>
-  )
-}
-
-function InstallPlaceholder() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 py-20">
-      <span className="text-[13px] text-text-secondary">설치 모드 — 도면·기기 등록 화면</span>
-      <span className="text-[12px] text-text-muted">(Epic 4에서 구현 예정)</span>
     </div>
   )
 }
