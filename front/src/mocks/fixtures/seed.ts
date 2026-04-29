@@ -1,0 +1,114 @@
+import { db, DUMMY_POLYGON_HOME, DUMMY_POLYGON_FLOOR } from '@/mocks/db'
+
+export function loadSeed(): void {
+  const ts = new Date().toISOString()
+  const buildingId = 1001
+  const FLOOR_PLAN_ID = 4001
+  const HOME_PLAN_ID = 4002
+  const INCIDENT_ID = 7001
+  const TARGET_HOME = 'HOME-A304-1201'
+
+  // ── Building ──────────────────────────────────────────────────────────────
+  const floors = Array.from({ length: 12 }, (_, i) => ({
+    floorNumber: i + 1,
+    floorPlanId: FLOOR_PLAN_ID,
+  }))
+
+  db.buildings.set(buildingId, {
+    buildingId,
+    name: '한빛아파트 101동',
+    address: '서울특별시 강남구 테헤란로 123',
+    buildingCode: 'A304',
+    floors,
+    activeIncidentId: INCIDENT_ID,
+    createdAt: ts,
+  })
+
+  // ── Homes (12층 × 4호실) ───────────────────────────────────────────────────
+  for (let floor = 1; floor <= 12; floor++) {
+    for (let seq = 1; seq <= 4; seq++) {
+      const floorStr = String(floor).padStart(2, '0')
+      const seqStr = String(seq).padStart(2, '0')
+      const homeId = `HOME-A304-${floorStr}${seqStr}`
+      db.homes.set(homeId, {
+        homeId,
+        buildingId,
+        floorNumber: floor,
+        homeNumber: `${floor}${seqStr}호`,
+        homePlanId: null,
+        floorPlanZoneId: null,
+        rpiDeviceId: null,
+        fireSensorSerial: null,
+      })
+    }
+  }
+
+  // ── 1201호 기기 설정 ─────────────────────────────────────────────────────
+  const home1201 = db.homes.get(TARGET_HOME)!
+  home1201.homePlanId = HOME_PLAN_ID
+  home1201.floorPlanZoneId = 'zone-1'
+  home1201.rpiDeviceId = 'RPI-A304-MAC-AA:BB:CC:DD:EE:FF'
+  home1201.fireSensorSerial = 'FS-A304-7F12-9933'
+
+  db.espNodes.set('esp-1201-1', { nodeId: 'esp-1201-1', espNum: 1, x: 1.2, y: 0.8, homeId: TARGET_HOME })
+  db.espNodes.set('esp-1201-2', { nodeId: 'esp-1201-2', espNum: 2, x: 4.5, y: 1.4, homeId: TARGET_HOME })
+  db.espNodes.set('esp-1201-3', { nodeId: 'esp-1201-3', espNum: 3, x: 0.8, y: 4.1, homeId: TARGET_HOME })
+
+  // ── Floor plans ───────────────────────────────────────────────────────────
+  db.floorPlans.set(FLOOR_PLAN_ID, {
+    floorPlanId: FLOOR_PLAN_ID,
+    buildingId,
+    category: 'FLOOR',
+    typeCode: 'A',
+    planRef: 'FP-1001-A',
+    ocrStatus: 'DONE',
+    s3ImageUrl: 'https://mock-s3.example.com/floor_plans/4001/plan.png',
+    polygonJson: DUMMY_POLYGON_FLOOR,
+    createdAt: ts,
+    updatedAt: ts,
+  })
+
+  db.floorPlans.set(HOME_PLAN_ID, {
+    floorPlanId: HOME_PLAN_ID,
+    buildingId,
+    category: 'HOME',
+    typeCode: 'A',
+    planRef: 'HP-1001-A',
+    ocrStatus: 'DONE',
+    s3ImageUrl: 'https://mock-s3.example.com/floor_plans/4002/plan.png',
+    polygonJson: DUMMY_POLYGON_HOME,
+    createdAt: ts,
+    updatedAt: ts,
+  })
+
+  // ── Baseline ──────────────────────────────────────────────────────────────
+  db.baselines.set(TARGET_HOME, {
+    homeId: TARGET_HOME,
+    baselineVersion: 1,
+    calibratedAt: ts,
+    nLinks: 6,
+    nSubcarriers: 56,
+    nModes: 3,
+    varianceExplained: 0.861,
+    status: 'ACTIVE',
+    history: [
+      { baselineVersion: 1, calibratedAt: ts, varianceExplained: 0.861, status: 'ACTIVE', triggerReason: 'INSTALL' },
+    ],
+  })
+
+  // ── Active FIRE incident ──────────────────────────────────────────────────
+  const startedAt = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+  db.incidents.set(INCIDENT_ID, {
+    incidentId: INCIDENT_ID,
+    buildingId,
+    mode: 'FIRE',
+    status: 'ACTIVE',
+    startedAt,
+    endedAt: null,
+    lastUpdatedAt: startedAt,
+    endedBy: null,
+    ignitionHomeId: TARGET_HOME,
+    signalLoss: false,
+    snapshots: [],
+  })
+}
