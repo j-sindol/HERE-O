@@ -28,7 +28,7 @@ def _resolve_serial() -> str:
         return serial
 
     serial = _default_serial()
-    env_path = Path(__file__).parent.parent / ".env"
+    env_path = Path(__file__).resolve().parents[2] / ".env"
     try:
         lines = env_path.read_text().splitlines() if env_path.exists() else []
         lines = [line for line in lines if not line.startswith("DEVICE_SERIAL=")]
