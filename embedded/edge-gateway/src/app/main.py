@@ -26,9 +26,13 @@ async def main():
     state = State()
     node_tracker = NodeTracker()
     registry = NodeRegistry()
-    pairing = PairingManager(registry)
-    discovery = NodeDiscovery(registry, on_pairing_signal=pairing.handle_signal)
     role_controller = RoleController(registry)
+    pairing = PairingManager(registry, role_controller)
+    discovery = NodeDiscovery(
+        registry,
+        on_pairing_signal=pairing.handle_signal,
+        on_hello=pairing.handle_hello,
+    )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
 

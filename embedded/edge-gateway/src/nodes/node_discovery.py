@@ -12,9 +12,10 @@ logger = logging.getLogger(__name__)
 class NodeDiscovery:
     """Listen for HELLO packets and keep the node registry fresh."""
 
-    def __init__(self, registry: NodeRegistry, on_pairing_signal=None) -> None:
+    def __init__(self, registry: NodeRegistry, on_pairing_signal=None, on_hello=None) -> None:
         self._registry = registry
         self._on_pairing_signal = on_pairing_signal
+        self._on_hello = on_hello
         self._sock: socket.socket | None = None
         self._running = False
 
@@ -55,6 +56,8 @@ class NodeDiscovery:
                 role = msg["role"]
                 if ip and mac:
                     self._registry.register(ip, mac, role)
+                    if self._on_hello:
+                        self._on_hello(mac, role)
                     logger.info(
                         "node registered: ip=%s mac=%s role=%s",
                         ip,

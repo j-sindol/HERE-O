@@ -107,14 +107,24 @@ This script:
 Pairing is one-time logical registration, not per-switch re-registration.
 
 - FE defines `esp_num` order
-- user presses ESP BOOT buttons in FE order
-- RPi stores `esp_num <-> mac`
+- all ESP boards boot as `RX`
+- user presses the BOOT button in FE order
+- the pressed ESP reboots locally into `TX` and opens `CSI_TEST_AP`
+- RPi sees `HELLO(role=TX, mac=...)` from that board and stores `esp_num <-> mac`
+- RPi immediately sends `SET_ROLE -> RX` to return that board to `RX`
 - result is persisted in `/tmp/edge-gateway/esp_pairings.json`
 
 After that:
 - TX/RX may switch many times
 - `wlan0` may need to reconnect to the currently active TX AP
 - pairing data remains valid unless hardware changes
+
+After the last board is paired:
+- all boards are back in `RX`
+- press the BOOT button once more on any paired board
+- that board becomes the initial `TX`
+- RPi keeps it as `TX`
+- later `START_SCAN` uses the already selected `TX` as the starting point
 
 ## Operational Sequence
 
@@ -135,6 +145,8 @@ RPi log checkpoints:
 - `pairing armed (...)`
 - `node registered: ...`
 - `paired esp_num=... -> mac=...`
+- `pairing complete (...) - press a paired ESP button once more to select initial TX`
+- `initial TX selected: esp_num=... mac=...`
 - `pairing restored (...)`
 
 ESP log checkpoints:
