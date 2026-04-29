@@ -42,6 +42,17 @@ export function Layout() {
           건물 관리
         </Link>
 
+        <Link
+          to="/incidents"
+          className={`rounded border px-2 py-1 text-[11px] font-semibold transition hover:bg-surface-raised ${
+            location.pathname.startsWith('/incidents')
+              ? 'border-action-primary bg-surface-raised text-action-primary'
+              : 'border-border-default bg-surface-base text-text-secondary'
+          }`}
+        >
+          이벤트 이력
+        </Link>
+
         <div className="flex-1" />
 
         <div className="flex flex-col items-end">

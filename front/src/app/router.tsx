@@ -4,6 +4,8 @@ import AdminMainPage from '@/pages/AdminMainPage'
 import BuildingDetailPage from '@/pages/BuildingDetailPage'
 import BuildingsListPage from '@/pages/BuildingsListPage'
 import BuildingCreatePage from '@/pages/BuildingCreatePage'
+import IncidentsHistoryPage from '@/pages/IncidentsHistoryPage'
+import IncidentDetailPage from '@/pages/IncidentDetailPage'
 import RescueDashboardPage from '@/pages/RescueDashboardPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 
@@ -26,6 +28,14 @@ export const router = createBrowserRouter([
       {
         path: '/buildings/:buildingId',
         element: <BuildingDetailPage />,
+      },
+      {
+        path: '/incidents',
+        element: <IncidentsHistoryPage />,
+      },
+      {
+        path: '/incidents/:incidentId',
+        element: <IncidentDetailPage />,
       },
     ],
   },
