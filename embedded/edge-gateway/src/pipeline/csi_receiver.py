@@ -2,10 +2,10 @@ import asyncio
 import json
 import logging
 
-from config import CSI_UDP_PORT
-from inference import InferenceEngine
-from node_tracker import NodeTracker
-from state import Mode, State
+from core.config import CSI_UDP_PORT
+from core.state import Mode, State
+from nodes.node_tracker import NodeTracker
+from pipeline.inference import InferenceEngine
 
 log = logging.getLogger(__name__)
 
@@ -18,9 +18,9 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         state: State,
         ws_queue: asyncio.Queue,
     ):
-        self._tracker  = node_tracker
-        self._engine   = engine
-        self._state    = state
+        self._tracker = node_tracker
+        self._engine = engine
+        self._state = state
         self._ws_queue = ws_queue
 
     def datagram_received(self, data: bytes, addr):
@@ -29,8 +29,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         except json.JSONDecodeError:
             return
 
-        tx  = frame.get("tx_node_id")
-        rx  = frame.get("rx_node_id")
+        tx = frame.get("tx_node_id")
+        rx = frame.get("rx_node_id")
         csi = frame.get("raw_csi")
 
         if tx is None or rx is None or not csi:
@@ -43,7 +43,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
             try:
                 self._ws_queue.put_nowait(frame)
             except asyncio.QueueFull:
-                log.debug("ws_queue full — frame dropped")
+                log.debug("ws_queue full - frame dropped")
 
     def error_received(self, exc):
         log.error("UDP error: %s", exc)

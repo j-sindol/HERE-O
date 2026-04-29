@@ -1,6 +1,6 @@
 import time
 
-from config import NODE_TIMEOUT_SECS
+from core.config import NODE_TIMEOUT_SECS
 
 
 class NodeTracker:
@@ -12,7 +12,7 @@ class NodeTracker:
 
     def alive_nodes(self) -> list[int]:
         cutoff = time.monotonic() - NODE_TIMEOUT_SECS
-        return sorted(nid for nid, ts in self._last_seen.items() if ts >= cutoff)
+        return sorted(node_id for node_id, ts in self._last_seen.items() if ts >= cutoff)
 
     def is_alive(self, node_id: int) -> bool:
         ts = self._last_seen.get(node_id)
