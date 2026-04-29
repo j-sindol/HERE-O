@@ -95,11 +95,15 @@ def test_scipy_welch_peak_freq_matches_matlab_exact_bin(matlab_reference: dict):
 
 
 def test_extract_breathing_band_peak_freq_matches_matlab(matlab_reference: dict):
-    """3-2 extract.breathing_band_features 결과의 peak_freq 도 MATLAB reference 와 동일 bin.
+    """3-2 extract.breathing_band_features 결과의 peak_freq 를 MATLAB reference 와 비교.
 
-    extract.py 는 default Hann window 를 쓰지만 합성 sine 의 경우 peak 는
-    window 와 무관하게 동일 freq bin 에 위치해야 한다(window 는 누설/진폭만 변경).
-    허용 오차는 freq 해상도(df = fs / nfft) 1bin.
+    NOTE — 허용 오차 기준은 **extract.py native df** 이며 MATLAB df 가 아니다.
+        extract.py 의 _welch_psd 는 `nperseg = max(8, min(256, T))` 를 사용하고 nfft 를
+        명시하지 않아 nfft=nperseg=256. 따라서 extract native df = fs / 256.
+        MATLAB reference 는 nfft=1024 → df_matlab = fs / 1024 로 더 미세하다.
+        같은 0.25Hz target sine 이어도 두 함수의 nearest bin 이 다를 수 있다.
+        extract.py 구현을 MATLAB 파라미터에 맞추는 것이 본 task scope 가 아니므로,
+        본 테스트는 extract native df 1 bin 허용 기준으로 비교한다.
     """
     ref = matlab_reference
     x = _synthetic_sine(ref["fs"], ref["n_samples"], ref["target_freq_hz"])
@@ -108,10 +112,13 @@ def test_extract_breathing_band_peak_freq_matches_matlab(matlab_reference: dict)
     )
     extract_peak = float(out["peak_freq"])
     matlab_peak = float(ref["peak_freq_hz"])
-    df = ref["fs"] / ref["welch"]["nfft"]
-    assert abs(extract_peak - matlab_peak) <= df + 1e-9, (
-        f"extract.breathing_band_features peak_freq mismatch: "
-        f"matlab={matlab_peak} extract={extract_peak} (df={df})"
+    # extract.py _welch_psd 와 동일 공식
+    extract_nperseg = max(8, min(256, ref["n_samples"]))
+    extract_df = ref["fs"] / extract_nperseg
+    diff = abs(extract_peak - matlab_peak)
+    assert diff <= extract_df + 1e-9, (
+        f"extract peak_freq diff {diff:.6f} > extract native df {extract_df:.6f}: "
+        f"matlab={matlab_peak} extract={extract_peak}"
     )
 
 
