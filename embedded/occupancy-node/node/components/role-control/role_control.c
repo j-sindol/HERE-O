@@ -200,7 +200,7 @@ static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, ui
     xTaskCreate(burst_task, "tx_burst", 2048, args, 5, NULL);
 }
 
-static void restart_with_role(node_role_t new_role, const burst_args_t *pending_burst)
+static void restart_with_role(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         ESP_ERROR_CHECK(persist_pending_tx_burst(pending_burst));
@@ -208,9 +208,13 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
         clear_pending_tx_burst();
     }
 
-    role_manager_set(new_role);
+    if (persist_role) {
+        role_manager_set(new_role);
+    }
     s_role = new_role;
-    ESP_LOGI(TAG, "restarting to apply role=%s", role_manager_role_name(new_role));
+    ESP_LOGI(TAG, "restarting to apply role=%s (persist=%s)",
+             role_manager_role_name(new_role),
+             persist_role ? "true" : "false");
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
 }
@@ -322,7 +326,7 @@ static void activate_tx_locally(void)
 
     send_button_event();
     ESP_LOGI(TAG, "button press: switching RX -> TX for pairing/selection");
-    restart_with_role(NODE_ROLE_TX, NULL);
+    restart_with_role(NODE_ROLE_TX, NULL, false);
 }
 
 static void hello_task(void *pv)
@@ -370,6 +374,8 @@ static void handle_set_role(const cJSON *root)
     node_role_t next_role;
     cJSON *j_target = cJSON_GetObjectItemCaseSensitive(root, "target_mac");
     cJSON *j_role = cJSON_GetObjectItemCaseSensitive(root, "role");
+    cJSON *j_persist = cJSON_GetObjectItemCaseSensitive(root, "persist");
+    bool persist_role = !cJSON_IsBool(j_persist) || cJSON_IsTrue(j_persist);
 
     if (!get_canonical_mac(my_mac) || !cJSON_IsString(j_target) || !cJSON_IsString(j_role)) {
         ESP_LOGW(TAG, "SET_ROLE: missing fields");
@@ -381,12 +387,20 @@ static void handle_set_role(const cJSON *root)
 
     next_role = (strcmp(j_role->valuestring, "TX") == 0) ? NODE_ROLE_TX : NODE_ROLE_RX;
     if (s_role == next_role) {
-        ESP_LOGI(TAG, "SET_ROLE: already %s", role_manager_role_name(next_role));
+        if (persist_role) {
+            role_manager_set(next_role);
+        }
+        ESP_LOGI(TAG, "SET_ROLE: already %s (persist=%s)",
+                 role_manager_role_name(next_role),
+                 persist_role ? "true" : "false");
         return;
     }
 
-    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s", role_manager_role_name(s_role), role_manager_role_name(next_role));
-    restart_with_role(next_role, NULL);
+    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s (persist=%s)",
+             role_manager_role_name(s_role),
+             role_manager_role_name(next_role),
+             persist_role ? "true" : "false");
+    restart_with_role(next_role, NULL, persist_role);
 }
 
 static void handle_switch_role(const cJSON *root)
@@ -444,7 +458,7 @@ static void handle_switch_role(const cJSON *root)
             };
             memcpy(pending.tx_mac, tx_mac, sizeof(pending.tx_mac));
             ESP_LOGI(TAG, "SWITCH_ROLE: switching RX -> TX via reboot");
-            restart_with_role(NODE_ROLE_TX, &pending);
+            restart_with_role(NODE_ROLE_TX, &pending, true);
             return;
         }
 
@@ -458,7 +472,7 @@ static void handle_switch_role(const cJSON *root)
     if (addressed_as_rx) {
         if (s_role != NODE_ROLE_RX) {
             ESP_LOGI(TAG, "SWITCH_ROLE: switching TX -> RX via reboot");
-            restart_with_role(NODE_ROLE_RX, NULL);
+            restart_with_role(NODE_ROLE_RX, NULL, true);
             return;
         }
 

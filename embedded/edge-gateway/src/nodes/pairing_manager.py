@@ -74,6 +74,7 @@ class PairingManager:
             if mac in self._assigned.values() and mac in self._eligible_initial_tx:
                 self._active = False
                 self._pending_button_macs.discard(mac)
+                self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
                 return
             if mac in self._assigned.values():
@@ -88,7 +89,7 @@ class PairingManager:
         self._registry.assign_esp_num(mac, esp_num)
         self._pending_button_macs.discard(mac)
         log.info("paired esp_num=%d -> mac=%s", esp_num, mac)
-        self._role_controller.set_role(mac, NodeRole.RX)
+        self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
         save_pairing(self._home_id, self._assigned)
         self._eligible_initial_tx.discard(mac)
         log.info(

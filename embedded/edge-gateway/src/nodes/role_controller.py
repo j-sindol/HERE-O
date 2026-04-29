@@ -68,18 +68,19 @@ class RoleController:
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
 
-    def set_role(self, target_mac: str, role: NodeRole) -> None:
+    def set_role(self, target_mac: str, role: NodeRole, persistent: bool = True) -> None:
         target_mac = target_mac.strip().upper()
         payload = json.dumps(
             {
                 "cmd": "SET_ROLE",
                 "target_mac": target_mac,
                 "role": role.value,
+                "persist": persistent,
             }
         ).encode()
         try:
             self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
-            logger.info("SET_ROLE: mac=%s role=%s", target_mac, role.value)
+            logger.info("SET_ROLE: mac=%s role=%s persist=%s", target_mac, role.value, persistent)
             self._registry.set_role(target_mac, role)
         except OSError as exc:
             logger.error("SET_ROLE broadcast failed: %s", exc)
