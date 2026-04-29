@@ -68,6 +68,8 @@ class PairingManager:
             return
         if role != NodeRole.TX:
             return
+        if self._active and mac not in self._assigned.values():
+            self._pending_button_macs.add(mac)
         if mac not in self._pending_button_macs:
             return
         if self._active:
