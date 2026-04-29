@@ -12,29 +12,22 @@ class PairingManager:
         self._registry = registry
         self._role_controller = role_controller
         self._home_id: str | None = None
-        self._expected_esp_nums: list[int] = []
         self._assigned: dict[int, str] = {}
         self._active = False
         self._await_initial_tx = False
 
     def configure(self, home_id: str | None, layout: dict | None) -> None:
-        self._home_id = home_id
-        self._expected_esp_nums = sorted(
-            int(node["esp_num"])
-            for node in (layout or {}).get("esp_nodes", [])
-            if "esp_num" in node
-        )
-        self._assigned = {}
-        self._active = False
-        self._await_initial_tx = False
-
-        if not self._home_id or not self._expected_esp_nums:
+        if home_id:
+            self._home_id = home_id
+        if not self._home_id:
             return
 
         saved = load_pairing(self._home_id)
-        if sorted(saved) == self._expected_esp_nums:
+        if saved:
             self._registry.apply_esp_num_mappings(saved)
             self._assigned = dict(saved)
+            self._active = False
+            self._await_initial_tx = False
             log.info(
                 "pairing restored (%s, %d nodes)",
                 self._home_id,
@@ -42,11 +35,10 @@ class PairingManager:
             )
             return
 
-        log.info(
-            "pairing armed (%s): press ESP buttons in FE order for esp_num=%s",
-            self._home_id,
-            self._expected_esp_nums,
-        )
+        if self._active or self._await_initial_tx or self._assigned:
+            return
+
+        log.info("pairing armed (%s): press new ESP buttons in FE order", self._home_id)
         self._active = True
 
     def handle_signal(self, mac: str) -> None:
@@ -70,35 +62,30 @@ class PairingManager:
         if not mac or role != NodeRole.TX:
             return
         if self._active:
+            if self._await_initial_tx and mac in self._assigned.values():
+                self._active = False
+                self._await_initial_tx = False
+                log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
+                return
             if mac in self._assigned.values():
                 return
             self._pair_tx_node(mac)
-        elif self._await_initial_tx and mac in self._assigned.values():
-            self._await_initial_tx = False
-            log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
 
     def _pair_tx_node(self, mac: str) -> None:
         if not self._home_id:
             return
-        next_idx = len(self._assigned)
-        if next_idx >= len(self._expected_esp_nums):
-            self._active = False
-            return
-
-        esp_num = self._expected_esp_nums[next_idx]
+        esp_num = len(self._assigned) + 1
         self._assigned[esp_num] = mac
         self._registry.assign_esp_num(mac, esp_num)
         log.info("paired esp_num=%d -> mac=%s", esp_num, mac)
         self._role_controller.set_role(mac, NodeRole.RX)
-
-        if len(self._assigned) == len(self._expected_esp_nums):
-            save_pairing(self._home_id, self._assigned)
-            self._active = False
-            self._await_initial_tx = True
-            log.info(
-                "pairing complete (%s) - press a paired ESP button once more to select initial TX",
-                self._home_id,
-            )
+        save_pairing(self._home_id, self._assigned)
+        self._await_initial_tx = True
+        log.info(
+            "pairing progress (%s): %d node(s) paired - press a new ESP button to continue, or press a paired ESP button again to select initial TX",
+            self._home_id,
+            len(self._assigned),
+        )
 
     def _find_esp_num(self, mac: str) -> int:
         for esp_num, saved_mac in self._assigned.items():
