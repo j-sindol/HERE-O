@@ -147,6 +147,48 @@ def test_pipeline_sample_region_count_matches_expected(
     assert not failures, "region count 불일치: " + "; ".join(failures)
 
 
+def test_pipeline_always_reassigns_after_refine_merge(monkeypatch):
+    """P2 regression — pipeline이 refine+merge 후 polygon/OCR을 항상 재배정.
+
+    이전 코드는 `len(merged) != len(initial)`일 때만 재배정해서, split + merge가
+    동시에 일어나 region 개수는 같지만 bbox 좌표만 바뀐 케이스에서 polygon이
+    이전 bbox 기준으로 남는 위험이 있었다. 본 테스트는 assign_polygons_to_regions가
+    1차(initial) + 2차(final 항상 재배정) 두 번 이상 호출되는지 monkeypatch로 검증.
+    """
+    from ml.serve import preview_pipeline as pp
+
+    bbox_call_log: list[list[list[float]]] = []
+    original = pp.assign_polygons_to_regions
+
+    def tracking_assign(polys, bboxes):
+        bbox_call_log.append([list(b) for b in bboxes])
+        return original(polys, bboxes)
+
+    monkeypatch.setattr(pp, "assign_polygons_to_regions", tracking_assign)
+
+    class _MockConverter:
+        def convert(self, image_path):  # noqa: ARG002
+            return {
+                "original_shape": (1000, 2000, 3),
+                "STR": {"polygons": []},
+                "SPA": {
+                    "polygons": [
+                        {"class_id": 1, "class_name": "living_room", "area": 1,
+                         "points": [[200, 400], [300, 400], [300, 600], [200, 600]]},
+                        {"class_id": 1, "class_name": "living_room", "area": 1,
+                         "points": [[1700, 400], [1800, 400], [1800, 600], [1700, 600]]},
+                    ],
+                },
+            }
+
+    pp.run_preview_pipeline(Path("dummy.png"), _MockConverter(), ocr_wrapper=None)
+
+    assert len(bbox_call_log) >= 2, (
+        "assign_polygons_to_regions는 1차 + 재배정 두 번 이상 호출되어야 함 "
+        "(split+merge 후 bbox 좌표 변경 보호)"
+    )
+
+
 def test_pipeline_sample_regions_no_significant_overlap(
     converter: FloorplanConverter,
     available_samples: list[Path],

@@ -100,13 +100,10 @@ def run_preview_pipeline(
     # 4.6 over-split 보정 — bbox 간 IoU >= 0.30 이면 union으로 merge
     merged_bboxes = merge_overlapping_bboxes(refined_split_bboxes)
 
-    # 4.7 분할 변경 시 polygon/OCR 재배정
-    if len(merged_bboxes) != len(initial_bboxes):
-        region_polygons_list = assign_polygons_to_regions(polygons_dict, merged_bboxes)
-        region_ocr_list = assign_ocr_to_regions(ocr_boxes, merged_bboxes)
-        initial_bboxes = merged_bboxes
-    else:
-        region_ocr_list = assign_ocr_to_regions(ocr_boxes, initial_bboxes)
+    # 4.7 polygon/OCR 재배정 — split + merge 동시 발생 시 길이 동일이되 좌표가 바뀐 케이스 보호
+    region_polygons_list = assign_polygons_to_regions(polygons_dict, merged_bboxes)
+    region_ocr_list = assign_ocr_to_regions(ocr_boxes, merged_bboxes)
+    initial_bboxes = merged_bboxes
 
     # 5. 2-pass — assigned polygon 기준 bbox 재계산 + padding/clamp
     refined_bboxes = [
