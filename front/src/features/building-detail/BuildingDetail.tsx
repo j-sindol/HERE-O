@@ -18,6 +18,7 @@ import { deleteEspNode } from '@/features/building-install/api/deleteEspNode'
 import { triggerBaseline } from '@/features/building-install/api/triggerBaseline'
 import { getBaseline } from '@/features/building-install/api/getBaseline'
 import { getBaselineHistory } from '@/features/building-install/api/getBaselineHistory'
+import { startRescue } from '@/features/building-install/api/startRescue'
 import { EspPlacementCanvas, type DraftEspNode } from './components/EspPlacementCanvas'
 import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
 import type {
@@ -717,6 +718,9 @@ function HomeInstallPanel({
       <div className="border-t border-border-subtle pt-3">
         <BaselineSection homeId={home.homeId} />
       </div>
+      <div className="border-t border-border-subtle pt-3">
+        <RescueSection homeId={home.homeId} onTriggered={onSaved} />
+      </div>
     </div>
   )
 }
@@ -1321,6 +1325,68 @@ function BaselineSection({ homeId }: { homeId: string }) {
               </span>
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [315] RESCUE 시작 트리거
+// ---------------------------------------------------------------------------
+function RescueSection({ homeId, onTriggered }: { homeId: string; onTriggered: () => void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function handleStart() {
+    setSaving(true)
+    try {
+      await startRescue(homeId)
+      toast.success('RESCUE 모드가 시작되었습니다.')
+      onTriggered()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+      setConfirm(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        긴급 구조
+      </span>
+      {!confirm ? (
+        <button
+          type="button"
+          onClick={() => setConfirm(true)}
+          className="rounded border border-status-critical/50 px-3 py-1.5 text-[12px] font-semibold text-status-critical transition hover:bg-status-critical/10"
+        >
+          RESCUE 시작
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1.5 rounded border border-status-critical/40 bg-surface-base p-2">
+          <span className="text-[11px] text-text-secondary">
+            이 세대에 RESCUE 모드를 시작합니까?
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={handleStart}
+              disabled={saving}
+              className="flex-1 rounded bg-status-critical px-2 py-1 text-[11px] font-bold text-white disabled:opacity-50"
+            >
+              {saving ? '시작 중…' : '확인'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirm(false)}
+              disabled={saving}
+              className="flex-1 rounded border border-border-default px-2 py-1 text-[11px] text-text-muted hover:text-text-secondary disabled:opacity-50"
+            >
+              취소
+            </button>
+          </div>
         </div>
       )}
     </div>
