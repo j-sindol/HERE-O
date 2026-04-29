@@ -4,6 +4,7 @@ import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
+import { FloorPlan3D, type ZoneStatus3D } from './components/FloorPlan3D'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
@@ -1490,12 +1491,13 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       <div className="flex flex-1 flex-col gap-3">
         {floorPlan ? (
           <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-            <FloorPlanCanvas
+            <FloorPlan3D
               polygonJson={floorPlan.polygonJson}
-              zoneStatuses={zoneStatuses}
+              zoneStatuses={zoneStatuses as ZoneStatus3D[]}
               dimmedZoneIds={dimmedZoneIds}
               selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
               onZoneClick={handleZoneClick}
+              className="h-full w-full"
             />
           </div>
         ) : null}
@@ -1546,7 +1548,7 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
       {/* HOME plan canvas */}
       {homePlan ? (
         <div className="aspect-square w-full overflow-hidden rounded border border-border-subtle">
-          <FloorPlanCanvas polygonJson={homePlan} liveState={home.liveState} />
+          <FloorPlan3D polygonJson={homePlan} className="h-full w-full" />
         </div>
       ) : (
         <div className="flex aspect-square w-full items-center justify-center rounded border border-border-subtle text-[12px] text-text-muted">
