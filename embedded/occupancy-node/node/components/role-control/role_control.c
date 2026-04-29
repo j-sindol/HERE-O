@@ -11,10 +11,10 @@
 #include "cJSON.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_system.h"
-#include "esp_wifi.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
 
@@ -23,6 +23,9 @@
 #include "signal_transmitter.h"
 
 #define HELLO_INTERVAL_MS 10000
+#define PAIRING_REPEAT_COUNT 5
+#define PAIRING_REPEAT_INTERVAL_MS 200
+#define PAIRING_POLL_MS 50
 #define CMD_BUF_SIZE      512
 
 #define ROLE_CTRL_NAMESPACE      "role_ctrl"
@@ -46,6 +49,11 @@ typedef struct {
     uint32_t interval_ms;
     uint32_t guard_time_ms;
 } burst_args_t;
+
+static bool get_canonical_mac(uint8_t mac[6])
+{
+    return esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK;
+}
 
 static void sync_server_time(int64_t server_time_ms)
 {
@@ -199,8 +207,7 @@ static void send_hello(void)
     const occupancy_node_identity_t *identity = node_config_get_node_identity();
 
     uint8_t mac[6] = {0};
-    wifi_interface_t iface = (s_role == NODE_ROLE_TX) ? WIFI_IF_AP : WIFI_IF_STA;
-    if (esp_wifi_get_mac(iface, mac) != ESP_OK) {
+    if (!get_canonical_mac(mac)) {
         return;
     }
 
@@ -222,7 +229,7 @@ static void send_hello(void)
     int len = snprintf(
         msg,
         sizeof(msg),
-        "{\"role\":\"%s\",\"mac\":\"" MACSTR "\",\"node_id\":%u}",
+        "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\",\"node_id\":%u}",
         role_manager_role_name(s_role),
         MAC2STR(mac),
         identity->node_id
@@ -233,11 +240,80 @@ static void send_hello(void)
     ESP_LOGI(TAG, "HELLO: %s", msg);
 }
 
+static void send_pairing_signal(void)
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint8_t mac[6] = {0};
+    if (!get_canonical_mac(mac)) {
+        return;
+    }
+
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        return;
+    }
+
+    int bc = 1;
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+
+    char msg[64];
+    int len = snprintf(
+        msg,
+        sizeof(msg),
+        "{\"type\":\"PAIRING_SIGNAL\",\"mac\":\"" MACSTR "\"}",
+        MAC2STR(mac)
+    );
+
+    for (int i = 0; i < PAIRING_REPEAT_COUNT; i++) {
+        sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
+        vTaskDelay(pdMS_TO_TICKS(PAIRING_REPEAT_INTERVAL_MS));
+    }
+
+    close(sock);
+    ESP_LOGI(TAG, "PAIRING_SIGNAL: %s", msg);
+}
+
 static void hello_task(void *pv)
 {
     while (1) {
         send_hello();
         vTaskDelay(pdMS_TO_TICKS(HELLO_INTERVAL_MS));
+    }
+}
+
+static void pairing_button_task(void *pv)
+{
+    const occupancy_pairing_button_config_t *cfg = node_config_get_pairing_button_config();
+    if (!cfg->enabled || cfg->gpio_num < 0) {
+        vTaskDelete(NULL);
+        return;
+    }
+
+    gpio_config_t io_conf = {
+        .pin_bit_mask = 1ULL << cfg->gpio_num,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = cfg->active_low ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE,
+        .pull_down_en = cfg->active_low ? GPIO_PULLDOWN_DISABLE : GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&io_conf);
+
+    int last_level = gpio_get_level(cfg->gpio_num);
+    while (1) {
+        int level = gpio_get_level(cfg->gpio_num);
+        bool pressed = cfg->active_low ? (level == 0) : (level == 1);
+        bool was_pressed = cfg->active_low ? (last_level == 0) : (last_level == 1);
+        if (pressed && !was_pressed) {
+            send_pairing_signal();
+        }
+        last_level = level;
+        vTaskDelay(pdMS_TO_TICKS(PAIRING_POLL_MS));
     }
 }
 
@@ -375,6 +451,7 @@ void role_control_start(node_role_t current_role)
     s_role = current_role;
     xTaskCreate(command_listener_task, "role_cmd", 4096, NULL, 4, NULL);
     xTaskCreate(hello_task, "role_hello", 2048, NULL, 3, NULL);
+    xTaskCreate(pairing_button_task, "pair_button", 3072, NULL, 3, NULL);
 }
 
 void role_control_resume_pending_state(void)

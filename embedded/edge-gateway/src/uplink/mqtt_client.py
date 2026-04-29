@@ -15,6 +15,7 @@ from nodes.node_tracker import NodeTracker
 log = logging.getLogger(__name__)
 
 OnModeChange = Callable[[str], Awaitable[None]]
+OnLayoutUpdate = Callable[[dict], None]
 
 
 def _ts() -> str:
@@ -28,11 +29,13 @@ class MQTTClient:
         node_tracker: NodeTracker,
         loop: asyncio.AbstractEventLoop,
         on_mode_change: OnModeChange | None = None,
+        on_layout_update: OnLayoutUpdate | None = None,
     ):
         self.state = state
         self.node_tracker = node_tracker
         self._loop = loop
         self._on_mode_change = on_mode_change
+        self._on_layout_update = on_layout_update
 
         self.baseline: dict | None = load_baseline()
         self.layout: dict | None = None
@@ -138,6 +141,8 @@ class MQTTClient:
     async def _handle_layout(self, data: dict):
         self.layout = data
         save_layout(data)
+        if self._on_layout_update:
+            self._on_layout_update(data)
 
     def publish_healthcheck(self):
         hid = self.state.home_id

@@ -67,19 +67,20 @@ class RoleController:
             logger.error("STOP broadcast failed: %s", exc)
 
     def rotate_tx(self) -> int | None:
-        alive = self._registry.alive_node_ids()
-        if not alive:
+        alive_nodes = self._registry.alive_nodes()
+        if not alive_nodes:
             logger.warning("rotate_tx: no alive nodes")
             return None
 
         old_tx = self._registry.get_tx()
-        rx_nodes = self._registry.get_rx_nodes()
+        rx_nodes = [node for node in alive_nodes if old_tx is None or node.node_id != old_tx.node_id]
         if not rx_nodes:
             logger.warning("rotate_tx: no RX nodes to promote")
             return None
 
+        rx_nodes.sort(key=lambda node: (node.esp_num is None, node.esp_num or node.node_id))
         new_tx_id = rx_nodes[0].node_id
-        new_rx_ids = [node_id for node_id in alive if node_id != new_tx_id]
+        new_rx_ids = [node.node_id for node in alive_nodes if node.node_id != new_tx_id]
 
         self.switch_role(new_tx_id, new_rx_ids)
         logger.info(

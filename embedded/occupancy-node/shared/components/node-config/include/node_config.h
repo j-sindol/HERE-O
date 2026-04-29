@@ -60,6 +60,12 @@ typedef struct {
     bool active_high;
 } occupancy_tx_debug_led_config_t;
 
+typedef struct {
+    bool enabled;
+    int8_t gpio_num;
+    bool active_low;
+} occupancy_pairing_button_config_t;
+
 const occupancy_node_identity_t   *node_config_get_node_identity(void);
 const occupancy_ap_config_t       *node_config_get_ap_config(void);
 const occupancy_sta_config_t      *node_config_get_sta_config(void);
@@ -67,3 +73,4 @@ const occupancy_udp_config_t      *node_config_get_udp_config(void);
 const occupancy_radio_config_t    *node_config_get_radio_config(void);
 const occupancy_csi_debug_config_t*node_config_get_csi_debug_config(void);
 const occupancy_tx_debug_led_config_t *node_config_get_tx_debug_led_config(void);
+const occupancy_pairing_button_config_t *node_config_get_pairing_button_config(void);

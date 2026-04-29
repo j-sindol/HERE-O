@@ -5,6 +5,7 @@ from core.config import HEALTHCHECK_SECS, OCCUPANCY_SECS, TX_ROTATION_INTERVAL_S
 from core.state import Mode, State
 from core.store import load_home_id, load_layout
 from nodes.node_discovery import NodeDiscovery
+from nodes.pairing_manager import PairingManager
 from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.node_tracker import NodeTracker
 from nodes.role_controller import RoleController
@@ -25,7 +26,8 @@ async def main():
     state = State()
     node_tracker = NodeTracker()
     registry = NodeRegistry()
-    discovery = NodeDiscovery(registry)
+    pairing = PairingManager(registry)
+    discovery = NodeDiscovery(registry, on_pairing_signal=pairing.handle_signal)
     role_controller = RoleController(registry)
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
@@ -45,7 +47,13 @@ async def main():
             role_controller.stop_all()
             await ws_queue.put(None)
 
-    mqtt = MQTTClient(state, node_tracker, loop, on_mode_change=on_mode_change)
+    mqtt = MQTTClient(
+        state,
+        node_tracker,
+        loop,
+        on_mode_change=on_mode_change,
+        on_layout_update=lambda layout: pairing.configure(state.home_id, layout),
+    )
     mqtt.connect()
     discovery.start()
 
@@ -55,6 +63,7 @@ async def main():
 
     if cached := load_layout():
         mqtt.layout = cached
+        pairing.configure(state.home_id, cached)
         log.info("cached layout loaded (%d nodes)", len(cached.get("esp_nodes", [])))
 
     async def healthcheck_loop():
@@ -77,7 +86,7 @@ async def main():
             if state.is_scanning:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, engine, state, ws_queue)
+    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue)
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -102,11 +111,15 @@ async def _run_baseline(state: State, queue: asyncio.Queue):
 
 
 def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
-    nodes = sorted(registry.all_nodes(), key=lambda node: node.node_id)
+    nodes = sorted(
+        registry.all_nodes(),
+        key=lambda node: (node.esp_num is None, node.esp_num or node.node_id),
+    )
     if not nodes:
         log.warning("role assignment skipped: no discovered nodes")
         return
 
-    tx_node = next((node for node in nodes if node.role == NodeRole.TX), nodes[0])
-    rx_node_ids = [node.node_id for node in nodes if node.node_id != tx_node.node_id]
+    candidates = [node for node in nodes if node.esp_num is not None] or nodes
+    tx_node = next((node for node in candidates if node.role == NodeRole.TX), candidates[0])
+    rx_node_ids = [node.node_id for node in candidates if node.node_id != tx_node.node_id]
     role_controller.switch_role(tx_node.node_id, rx_node_ids)
