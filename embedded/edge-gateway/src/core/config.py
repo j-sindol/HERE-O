@@ -1,9 +1,12 @@
 import os
+import logging
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+log = logging.getLogger(__name__)
 
 MQTT_BROKER = os.getenv("MQTT_BROKER", "k14a206.p.ssafy.io")
 MQTT_PORT = int(os.getenv("MQTT_PORT", "443"))
@@ -16,27 +19,43 @@ def _default_serial() -> str:
         try:
             mac = open(f"/sys/class/net/{iface}/address").read().strip()
             if mac and mac != "00:00:00:00:00:00":
+                log.info("resolved DEVICE_SERIAL from %s mac: %s", iface, mac)
                 return f"RPI-MAC-{mac}"
         except OSError:
             continue
+    log.warning("failed to resolve DEVICE_SERIAL from eth0/wlan0, using fallback")
     return "RPI-UNKNOWN"
 
 
-def _resolve_serial() -> str:
-    serial = os.getenv("DEVICE_SERIAL")
-    if serial:
-        return serial
-
-    serial = _default_serial()
+def _persist_serial(serial: str) -> None:
     env_path = Path(__file__).resolve().parents[2] / ".env"
     try:
         lines = env_path.read_text().splitlines() if env_path.exists() else []
         lines = [line for line in lines if not line.startswith("DEVICE_SERIAL=")]
         lines.append(f"DEVICE_SERIAL={serial}")
         env_path.write_text("\n".join(lines) + "\n")
-    except OSError:
-        pass
-    return serial
+        log.info("persisted DEVICE_SERIAL to %s: %s", env_path, serial)
+    except OSError as exc:
+        log.warning("failed to persist DEVICE_SERIAL to %s: %s", env_path, exc)
+
+
+def _resolve_serial() -> str:
+    resolved_serial = _default_serial()
+    env_serial = os.getenv("DEVICE_SERIAL")
+
+    if env_serial == resolved_serial:
+        log.info("DEVICE_SERIAL already matches resolved mac-based serial: %s", resolved_serial)
+        return resolved_serial
+
+    if env_serial and env_serial != resolved_serial:
+        log.warning(
+            "DEVICE_SERIAL mismatch: env=%s resolved=%s - updating to resolved value",
+            env_serial,
+            resolved_serial,
+        )
+
+    _persist_serial(resolved_serial)
+    return resolved_serial
 
 
 DEVICE_SERIAL = _resolve_serial()
