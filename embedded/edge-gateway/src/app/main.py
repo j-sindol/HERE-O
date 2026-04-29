@@ -3,7 +3,14 @@ import logging
 import subprocess
 from pathlib import Path
 
-from core.config import HEALTHCHECK_SECS, OCCUPANCY_SECS, TX_ROTATION_INTERVAL_S
+from core.config import (
+    HEALTHCHECK_SECS,
+    OCCUPANCY_SECS,
+    TX_ROTATION_INTERVAL_S,
+    TDM_PACKET_COUNT,
+    TDM_INTERVAL_MS,
+    TDM_GUARD_TIME_MS,
+)
 from core.state import Mode, State
 from core.store import load_home_id, load_layout
 from nodes.node_discovery import NodeDiscovery
@@ -99,10 +106,13 @@ async def main():
                 mqtt.publish_occupancy(result)
 
     async def tx_rotation_loop():
-        if TX_ROTATION_INTERVAL_S <= 0:
-            return
+        interval = TX_ROTATION_INTERVAL_S
+        if interval <= 0:
+            # burst 완료 시간 자동 계산 + 20% 여유
+            interval = (TDM_PACKET_COUNT * TDM_INTERVAL_MS + TDM_GUARD_TIME_MS) / 1000 * 1.2
+        log.info("TX rotation interval: %.2fs", interval)
         while True:
-            await asyncio.sleep(TX_ROTATION_INTERVAL_S)
+            await asyncio.sleep(interval)
             if state.is_scanning:
                 role_controller.rotate_tx()
 
