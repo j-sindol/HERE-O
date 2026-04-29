@@ -5,8 +5,50 @@ RPi-side gateway for MQTT control, ESP discovery, CSI uplink intake, pairing per
 ## Run
 
 ```bash
+cd embedded/edge-gateway
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 python src/main.py
+```
+
+`main.py` 시작 시 `watch_csi_ap.sh`가 자동으로 백그라운드 실행됩니다.
+
+## systemd 등록 (배포용 RPi)
+
+부팅 시 자동 시작이 필요한 경우 아래와 같이 서비스를 등록합니다.
+
+```bash
+sudo nano /etc/systemd/system/edge-gateway.service
+```
+
+```ini
+[Unit]
+Description=Edge Gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/pi/S14P31A206/embedded/edge-gateway
+ExecStartPre=/bin/bash /home/pi/S14P31A206/embedded/edge-gateway/scripts/connect_csi_ap.sh
+ExecStart=/home/pi/S14P31A206/embedded/edge-gateway/.venv/bin/python src/main.py
+Restart=on-failure
+RestartSec=5
+User=root
+EnvironmentFile=/home/pi/S14P31A206/embedded/edge-gateway/.env
+
+[Install]
+WantedBy=multi-user.target
+```
+
+경로는 실제 RPi 경로로 수정하세요.
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable edge-gateway   # 부팅 시 자동 시작
+sudo systemctl start edge-gateway    # 즉시 시작
+sudo journalctl -u edge-gateway -f   # 로그 확인
 ```
 
 ## Structure
@@ -51,56 +93,44 @@ The current embedded design assumes two separate RPi network roles:
 
 This split is important because the Python gateway does not manage Wi-Fi association by itself.
 
-## Important Limitation
-
-`edge-gateway` does not automatically reconnect `wlan0` to the current TX ESP AP in Python code.
-
-What the application does:
-- listens on UDP `9000` for `HELLO` and `BUTTON_EVENT`
-- listens on UDP `5001` for CSI uplink
-- sends `SWITCH_ROLE` / `STOP` via UDP broadcast `5002`
-- connects to MQTT through the configured external path
-
-What the application does not do:
-- scan Wi-Fi networks
-- attach `wlan0` to `CSI_TEST_AP`
-- recover `wlan0` after AP handoff on TX switching
-
-That part must currently be handled by OS-level tooling or helper scripts.
-
 ## wlan0 Setup
 
-Use the helper scripts under `scripts/`.
+RPi는 두 개의 네트워크 인터페이스를 사용합니다:
 
-One-time / manual connect:
+- `eth0`: MQTT / 서버 / 외부 네트워크
+- `wlan0`: ESP AP 전용 (`CSI_TEST_AP`)
+
+### 최초 1회 프로파일 등록
+
+TX ESP가 없어도 실행 가능합니다. TX가 없으면 프로파일만 등록하고 연결은 건너뜁니다.
 
 ```bash
 cd embedded/edge-gateway/scripts
 chmod +x connect_csi_ap.sh watch_csi_ap.sh
-./connect_csi_ap.sh
+sudo ./connect_csi_ap.sh
 ```
 
-Check connection:
+systemd 서비스 등록 시 `ExecStartPre`로 자동 실행됩니다.
+
+### 자동 재연결
+
+`main.py`가 시작할 때 `watch_csi_ap.sh`를 백그라운드로 자동 실행합니다.
+
+- 5초마다 `wlan0` SSID 확인
+- `CSI_TEST_AP`가 아니면 `connect_csi_ap.sh` 호출하여 재연결
+- TX가 바뀌어 AP가 교체되면 자동으로 새 AP에 연결
+
+연결 확인:
 
 ```bash
 iwgetid -r wlan0
 ip addr show wlan0
 ```
 
-Expected:
-- SSID is `CSI_TEST_AP`
-- `wlan0` has an IPv4 address from the current TX AP
+### CTRL_BROADCAST 자동 결정
 
-Auto-reconnect watcher:
-
-```bash
-./watch_csi_ap.sh
-```
-
-This script:
-- polls `wlan0`
-- checks whether the current SSID is still `CSI_TEST_AP`
-- calls `connect_csi_ap.sh` again if association is lost
+broadcast 주소는 `wlan0`의 현재 IP에서 자동으로 계산됩니다. `.env`에 별도 설정 불필요합니다.
+`wlan0`가 연결되지 않은 경우 fallback으로 `255.255.255.255`를 사용합니다.
 
 ## Pairing Model
 
@@ -109,14 +139,14 @@ Pairing is one-time logical registration, not per-switch re-registration.
 - FE defines `esp_num` order
 - all ESP boards boot as `RX`
 - user presses the BOOT button in FE order
-- the button press emits `BUTTON_EVENT(mac=...)` first
-- the pressed ESP reboots locally into `TX` and opens `CSI_TEST_AP`
-- RPi pairs only when both `BUTTON_EVENT` and `HELLO(role=TX, mac=...)` match
-- RPi immediately sends persistent `SET_ROLE -> RX` to return that board to `RX`
+- the button press emits `BUTTON_EVENT(mac=...)` and reboots the ESP as `TX` (NVS에 TX 저장됨)
+- ESP가 TX로 부팅 후 `pairing_tx` NVS 플래그가 있으면 3초 후 `BUTTON_EVENT` 재전송 (RPi가 최초 전송을 놓친 경우 대비)
+- RPi는 활성 페어링 중(`_active=True`) 미등록 TX HELLO를 자동으로 페어링 처리 (`BUTTON_EVENT` 유실 대응)
+- RPi immediately sends persistent `SET_ROLE -> RX` to return that board to `RX` (3회 재시도)
 - if that board keeps advertising `HELLO(role=TX)`, RPi retries `SET_ROLE -> RX`
 - pairing does not require `layout` in advance; `esp_num` is assigned sequentially as `1, 2, 3, ...`
 - result is persisted in `/tmp/edge-gateway/esp_pairings.json`
-- button-driven `RX -> TX` is temporary and must not be stored in NVS
+- button-driven `RX -> TX` 는 NVS에 TX가 저장되지만, RPi의 `SET_ROLE RX (persist=true)` 가 덮어씀
 - initial TX selection is persistent and is stored in NVS
 
 After that:
@@ -133,14 +163,22 @@ After the last board is paired:
 
 ## Operational Sequence
 
-1. Flash each ESP with the same firmware image; physical identity is derived from the board MAC.
-2. Ensure all boards start from default `RX`.
-3. On RPi, connect `wlan0` to `CSI_TEST_AP`.
-4. Start the `watch_csi_ap.sh` loop.
-5. Start `edge-gateway`.
-6. Publish `home-assignment` through MQTT. `layout` is optional for pairing itself.
-7. Perform one-time pairing through BOOT button order.
-8. Run FIRE / RESCUE / BASELINE flows.
+### 최초 세팅 (RPi 1회)
+
+```bash
+sudo ./scripts/connect_csi_ap.sh   # nmcli 프로파일 등록 (TX 없어도 OK)
+```
+
+systemd 등록 시 이 단계도 자동화됩니다.
+
+### 운영 순서
+
+1. ESP 펌웨어 플래시 (`idf.py -p COM3 flash monitor`)
+2. `python src/main.py` 실행 (또는 systemd 자동 시작)
+3. MQTT로 `home-assignment` 발행 → RPi가 자동으로 pairing armed
+4. BOOT 버튼을 FE 순서대로 눌러 페어링 진행
+5. 마지막으로 이미 페어링된 ESP 버튼 한 번 더 → initial TX 선택
+6. FIRE / RESCUE / BASELINE 모드 제어
 
 ## Debug Signals
 
