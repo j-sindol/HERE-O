@@ -78,6 +78,8 @@ class PairingManager:
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
                 return
             if mac in self._assigned.values():
+                log.info("paired mac=%s is still TX - retrying SET_ROLE -> RX", mac)
+                self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
                 return
             self._pair_tx_node(mac)
 

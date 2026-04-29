@@ -13,6 +13,8 @@ from core.config import (
 from nodes.node_registry import NodeRegistry, NodeRole
 
 logger = logging.getLogger(__name__)
+SET_ROLE_RETRY_COUNT = 3
+SET_ROLE_RETRY_DELAY_SECS = 0.15
 
 
 class RoleController:
@@ -79,8 +81,17 @@ class RoleController:
             }
         ).encode()
         try:
-            self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
-            logger.info("SET_ROLE: mac=%s role=%s persist=%s", target_mac, role.value, persistent)
+            for attempt in range(SET_ROLE_RETRY_COUNT):
+                self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
+                if attempt < SET_ROLE_RETRY_COUNT - 1:
+                    time.sleep(SET_ROLE_RETRY_DELAY_SECS)
+            logger.info(
+                "SET_ROLE: mac=%s role=%s persist=%s retries=%d",
+                target_mac,
+                role.value,
+                persistent,
+                SET_ROLE_RETRY_COUNT,
+            )
             self._registry.set_role(target_mac, role)
         except OSError as exc:
             logger.error("SET_ROLE broadcast failed: %s", exc)
