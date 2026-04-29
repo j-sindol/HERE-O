@@ -113,6 +113,7 @@ Pairing is one-time logical registration, not per-switch re-registration.
 - the pressed ESP reboots locally into `TX` and opens `CSI_TEST_AP`
 - RPi pairs only when both `BUTTON_EVENT` and `HELLO(role=TX, mac=...)` match
 - RPi immediately sends persistent `SET_ROLE -> RX` to return that board to `RX`
+- if that board keeps advertising `HELLO(role=TX)`, RPi retries `SET_ROLE -> RX`
 - pairing does not require `layout` in advance; `esp_num` is assigned sequentially as `1, 2, 3, ...`
 - result is persisted in `/tmp/edge-gateway/esp_pairings.json`
 - button-driven `RX -> TX` is temporary and must not be stored in NVS
