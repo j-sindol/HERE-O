@@ -64,6 +64,7 @@ async def main():
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)
+    pairing.configure(state.home_id, None)
 
     if cached := load_layout():
         mqtt.layout = cached
