@@ -1,6 +1,7 @@
 import json
 import logging
 import socket
+import subprocess
 import time
 
 from core.config import (
@@ -15,6 +16,21 @@ from nodes.node_registry import NodeRegistry, NodeRole
 logger = logging.getLogger(__name__)
 SET_ROLE_RETRY_COUNT = 3
 SET_ROLE_RETRY_DELAY_SECS = 0.15
+
+
+def _ctrl_broadcast() -> str:
+    try:
+        out = subprocess.check_output(
+            ["ip", "-4", "addr", "show", "wlan0"],
+            text=True, stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            parts = line.split()
+            if "inet" in parts and "brd" in parts:
+                return parts[parts.index("brd") + 1]
+    except Exception:
+        pass
+    return CTRL_BROADCAST
 
 
 class RoleController:
@@ -47,7 +63,7 @@ class RoleController:
             }
         ).encode()
         try:
-            self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
             logger.info(
                 "SWITCH_ROLE: tx=%s rx=%s pkts=%d ivl=%dms guard=%dms",
                 tx_mac,
@@ -65,7 +81,7 @@ class RoleController:
     def stop_all(self) -> None:
         payload = json.dumps({"cmd": "STOP"}).encode()
         try:
-            self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
             logger.info("STOP broadcast sent")
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
@@ -82,7 +98,7 @@ class RoleController:
         ).encode()
         try:
             for attempt in range(SET_ROLE_RETRY_COUNT):
-                self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
+                self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
                 if attempt < SET_ROLE_RETRY_COUNT - 1:
                     time.sleep(SET_ROLE_RETRY_DELAY_SECS)
             logger.info(

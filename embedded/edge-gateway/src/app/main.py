@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import subprocess
+from pathlib import Path
 
 from core.config import HEALTHCHECK_SECS, OCCUPANCY_SECS, TX_ROTATION_INTERVAL_S
 from core.state import Mode, State
@@ -20,6 +22,18 @@ logging.basicConfig(
     datefmt="%Y-%m-%dT%H:%M:%S",
 )
 log = logging.getLogger(__name__)
+
+
+def _start_watch_csi_ap() -> None:
+    script = Path(__file__).parents[2] / "scripts" / "watch_csi_ap.sh"
+    if not script.exists():
+        return
+    subprocess.Popen(
+        ["bash", str(script)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    log.info("watch_csi_ap started")
 
 
 async def main():
@@ -61,6 +75,7 @@ async def main():
     mqtt.connect()
     discovery.start()
 
+    _start_watch_csi_ap()
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)

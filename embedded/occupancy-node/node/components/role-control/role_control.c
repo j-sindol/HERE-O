@@ -138,6 +138,8 @@ static void clear_pending_tx_burst(void)
     nvs_close(handle);
 }
 
+static void send_button_event(void);
+
 static void set_pairing_tx_flag(void)
 {
     nvs_handle_t h;

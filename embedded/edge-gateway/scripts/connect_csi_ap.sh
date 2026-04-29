@@ -28,5 +28,5 @@ else
     wifi-sec.psk "$PASSWORD"
 fi
 
-nmcli connection up "$PROFILE" ifname "$IFACE"
-nmcli -t -f GENERAL.CONNECTION,IP4.ADDRESS device show "$IFACE"
+nmcli connection up "$PROFILE" ifname "$IFACE" || echo "[connect_csi_ap] AP not found yet - profile saved, will connect when TX is up"
+nmcli -t -f GENERAL.CONNECTION,IP4.ADDRESS device show "$IFACE" || true
