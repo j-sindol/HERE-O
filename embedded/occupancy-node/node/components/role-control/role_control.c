@@ -23,8 +23,6 @@
 #include "signal_transmitter.h"
 
 #define HELLO_INTERVAL_MS 10000
-#define PAIRING_REPEAT_COUNT 5
-#define PAIRING_REPEAT_INTERVAL_MS 200
 #define PAIRING_POLL_MS 50
 #define CMD_BUF_SIZE 512
 
@@ -274,43 +272,15 @@ static void send_hello(void)
     ESP_LOGI(TAG, "HELLO: %s", msg);
 }
 
-static void send_pairing_signal(void)
+static void activate_tx_locally(void)
 {
-    const occupancy_udp_config_t *udp = node_config_get_udp_config();
-    uint8_t mac[6] = {0};
-    if (!get_canonical_mac(mac)) {
+    if (s_role == NODE_ROLE_TX) {
+        ESP_LOGI(TAG, "button press ignored - already TX");
         return;
     }
 
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-    if (sock < 0) {
-        return;
-    }
-
-    int bc = 1;
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
-
-    struct sockaddr_in dest = {
-        .sin_family = AF_INET,
-        .sin_port = htons(udp->discovery_port),
-        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
-    };
-
-    char msg[64];
-    int len = snprintf(
-        msg,
-        sizeof(msg),
-        "{\"type\":\"PAIRING_SIGNAL\",\"mac\":\"" MACSTR "\"}",
-        MAC2STR(mac)
-    );
-
-    for (int i = 0; i < PAIRING_REPEAT_COUNT; i++) {
-        sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
-        vTaskDelay(pdMS_TO_TICKS(PAIRING_REPEAT_INTERVAL_MS));
-    }
-
-    close(sock);
-    ESP_LOGI(TAG, "PAIRING_SIGNAL: %s", msg);
+    ESP_LOGI(TAG, "button press: switching RX -> TX for pairing/selection");
+    restart_with_role(NODE_ROLE_TX, NULL);
 }
 
 static void hello_task(void *pv)
@@ -344,11 +314,37 @@ static void pairing_button_task(void *pv)
         bool pressed = cfg->active_low ? (level == 0) : (level == 1);
         bool was_pressed = cfg->active_low ? (last_level == 0) : (last_level == 1);
         if (pressed && !was_pressed) {
-            send_pairing_signal();
+            activate_tx_locally();
         }
         last_level = level;
         vTaskDelay(pdMS_TO_TICKS(PAIRING_POLL_MS));
     }
+}
+
+static void handle_set_role(const cJSON *root)
+{
+    uint8_t my_mac[6] = {0};
+    uint8_t target_mac[6] = {0};
+    node_role_t next_role;
+    cJSON *j_target = cJSON_GetObjectItemCaseSensitive(root, "target_mac");
+    cJSON *j_role = cJSON_GetObjectItemCaseSensitive(root, "role");
+
+    if (!get_canonical_mac(my_mac) || !cJSON_IsString(j_target) || !cJSON_IsString(j_role)) {
+        ESP_LOGW(TAG, "SET_ROLE: missing fields");
+        return;
+    }
+    if (!parse_mac_string(j_target->valuestring, target_mac) || !mac_equals(target_mac, my_mac)) {
+        return;
+    }
+
+    next_role = (strcmp(j_role->valuestring, "TX") == 0) ? NODE_ROLE_TX : NODE_ROLE_RX;
+    if (s_role == next_role) {
+        ESP_LOGI(TAG, "SET_ROLE: already %s", role_manager_role_name(next_role));
+        return;
+    }
+
+    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s", role_manager_role_name(s_role), role_manager_role_name(next_role));
+    restart_with_role(next_role, NULL);
 }
 
 static void handle_switch_role(const cJSON *root)
@@ -480,6 +476,8 @@ static void command_listener_task(void *pv)
         if (cJSON_IsString(j_cmd)) {
             if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
                 handle_switch_role(root);
+            } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
+                handle_set_role(root);
             } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                 ESP_LOGI(TAG, "STOP received");
                 clear_pending_tx_burst();
