@@ -11,13 +11,15 @@
 
 static void handle_csi_summary(const csi_measurement_summary_t *summary)
 {
+    uint8_t tx_mac[6] = {0};
     if (!role_control_has_sync()) {
         return;
     }
 
+    role_control_get_current_tx_mac(tx_mac);
     data_sender_send_csi_summary(
         summary,
-        role_control_get_current_tx_esp_num(),
+        tx_mac,
         role_control_get_unix_ms()
     );
 }

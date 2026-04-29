@@ -18,6 +18,11 @@ static csi_measurement_callback_t s_callback = NULL;
 
 static void csi_cb(void *ctx, wifi_csi_info_t *data);
 
+static bool get_canonical_mac(uint8_t mac[6])
+{
+    return esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK;
+}
+
 static void enable_csi(void)
 {
     wifi_csi_config_t csi_config = {
@@ -95,22 +100,22 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
 
     wifi_frame_sync_record_frame(&frame_info);
 
-    const occupancy_node_identity_t *identity = node_config_get_node_identity();
-
     csi_measurement_summary_t summary = {
-        .rx_esp_num     = identity->esp_num,
         .rssi           = data->rx_ctrl.rssi,
         .sequence_number = frame_info.sequence_number,
         .csi_len        = (data->len < CSI_IQ_MAX_LEN) ? data->len : CSI_IQ_MAX_LEN,
     };
-    memcpy(summary.source_mac, frame_info.transmitter_mac, sizeof(summary.source_mac));
+    if (!get_canonical_mac(summary.rx_mac)) {
+        return;
+    }
+    memcpy(summary.tx_mac, frame_info.transmitter_mac, sizeof(summary.tx_mac));
 
     if (data->buf != NULL) {
         memcpy(summary.raw_csi, data->buf, (size_t)summary.csi_len);
     }
 
     ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d seq=%u",
-             MAC2STR(summary.source_mac), summary.csi_len, summary.rssi, summary.sequence_number);
+             MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.sequence_number);
     log_iq_sample(summary.raw_csi, summary.csi_len);
 
     if (s_callback != NULL) {

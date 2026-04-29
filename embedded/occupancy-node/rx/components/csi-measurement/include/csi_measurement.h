@@ -9,8 +9,8 @@
 // Full CSI summary forwarded to the RPi via data-uplink.
 // raw_csi carries the flat [I,Q,I,Q,...] array required by the D2D spec.
 typedef struct {
-    uint8_t rx_esp_num;                  // this node's logical esp_num (from node_config)
-    uint8_t source_mac[6];               // TX AP BSSID (802.11 addr2)
+    uint8_t rx_mac[6];                   // this node's canonical MAC
+    uint8_t tx_mac[6];                   // TX AP BSSID (802.11 addr2)
     int8_t  rssi;
     uint16_t sequence_number;
     int     csi_len;                     // actual number of valid bytes in raw_csi

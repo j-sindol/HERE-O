@@ -1,12 +1,5 @@
 #include "node_config.h"
 
-// IMPORTANT:
-// Change esp_num to a unique integer (1, 2, 3, ...) before flashing each device.
-// The RPi uses this value in SWITCH_ROLE commands to identify TX/RX nodes.
-static const occupancy_node_identity_t NODE_IDENTITY = {
-    .esp_num = 1,
-};
-
 static const occupancy_ap_config_t AP_CONFIG = {
     .ssid = "CSI_TEST_AP",
     .password = "12345678",
@@ -22,7 +15,6 @@ static const occupancy_sta_config_t STA_CONFIG = {
 };
 
 static const occupancy_udp_config_t UDP_CONFIG = {
-    .rpi_ipv4 = "70.12.108.102",
     .uplink_port = 5001,
     .control_port = 5002,
     .discovery_port = 9000,
@@ -50,11 +42,6 @@ static const occupancy_pairing_button_config_t PAIRING_BUTTON_CONFIG = {
     .gpio_num = 0,
     .active_low = true,
 };
-
-const occupancy_node_identity_t *node_config_get_node_identity(void)
-{
-    return &NODE_IDENTITY;
-}
 
 const occupancy_ap_config_t *node_config_get_ap_config(void)
 {

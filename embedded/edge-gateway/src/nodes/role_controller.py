@@ -25,17 +25,19 @@ class RoleController:
 
     def switch_role(
         self,
-        tx_node_id: int,
-        rx_node_ids: list[int],
+        tx_mac: str,
+        rx_macs: list[str],
         packet_count: int = TDM_PACKET_COUNT,
         interval_ms: int = TDM_INTERVAL_MS,
         guard_time_ms: int = TDM_GUARD_TIME_MS,
     ) -> None:
+        tx_mac = tx_mac.strip().upper()
+        rx_macs = [mac.strip().upper() for mac in rx_macs]
         payload = json.dumps(
             {
                 "cmd": "SWITCH_ROLE",
-                "current_tx": tx_node_id,
-                "current_rx": rx_node_ids,
+                "current_tx_mac": tx_mac,
+                "current_rx_macs": rx_macs,
                 "packet_count": packet_count,
                 "interval_ms": interval_ms,
                 "guard_time_ms": guard_time_ms,
@@ -45,16 +47,16 @@ class RoleController:
         try:
             self._sock.sendto(payload, (CTRL_BROADCAST, CONTROL_PORT))
             logger.info(
-                "SWITCH_ROLE: tx=%d rx=%s pkts=%d ivl=%dms guard=%dms",
-                tx_node_id,
-                rx_node_ids,
+                "SWITCH_ROLE: tx=%s rx=%s pkts=%d ivl=%dms guard=%dms",
+                tx_mac,
+                rx_macs,
                 packet_count,
                 interval_ms,
                 guard_time_ms,
             )
-            self._registry.set_role(tx_node_id, NodeRole.TX)
-            for rx_id in rx_node_ids:
-                self._registry.set_role(rx_id, NodeRole.RX)
+            self._registry.set_role(tx_mac, NodeRole.TX)
+            for rx_mac in rx_macs:
+                self._registry.set_role(rx_mac, NodeRole.RX)
         except OSError as exc:
             logger.error("SWITCH_ROLE broadcast failed: %s", exc)
 
@@ -66,26 +68,22 @@ class RoleController:
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
 
-    def rotate_tx(self) -> int | None:
+    def rotate_tx(self) -> str | None:
         alive_nodes = self._registry.alive_nodes()
         if not alive_nodes:
             logger.warning("rotate_tx: no alive nodes")
             return None
 
         old_tx = self._registry.get_tx()
-        rx_nodes = [node for node in alive_nodes if old_tx is None or node.node_id != old_tx.node_id]
+        rx_nodes = [node for node in alive_nodes if old_tx is None or node.mac != old_tx.mac]
         if not rx_nodes:
             logger.warning("rotate_tx: no RX nodes to promote")
             return None
 
-        rx_nodes.sort(key=lambda node: (node.esp_num is None, node.esp_num or node.node_id))
-        new_tx_id = rx_nodes[0].node_id
-        new_rx_ids = [node.node_id for node in alive_nodes if node.node_id != new_tx_id]
+        rx_nodes.sort(key=lambda node: (node.esp_num is None, node.esp_num or 0, node.mac))
+        new_tx_mac = rx_nodes[0].mac
+        new_rx_macs = [node.mac for node in alive_nodes if node.mac != new_tx_mac]
 
-        self.switch_role(new_tx_id, new_rx_ids)
-        logger.info(
-            "TX rotated: %s -> %d",
-            old_tx.node_id if old_tx else "none",
-            new_tx_id,
-        )
-        return new_tx_id
+        self.switch_role(new_tx_mac, new_rx_macs)
+        logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx_mac)
+        return new_tx_mac
