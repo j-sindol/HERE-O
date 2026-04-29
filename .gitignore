@@ -340,6 +340,9 @@ archive/
 .agents/
 presentation/
 scripts/
+!embedded/edge-gateway/scripts/
+!embedded/edge-gateway/scripts/connect_csi_ap.sh
+!embedded/edge-gateway/scripts/watch_csi_ap.sh
 ai/mlflow_data/
 ai/data/external/
 ai/data/processed/
