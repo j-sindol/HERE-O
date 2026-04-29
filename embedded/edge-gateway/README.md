@@ -109,8 +109,9 @@ Pairing is one-time logical registration, not per-switch re-registration.
 - FE defines `esp_num` order
 - all ESP boards boot as `RX`
 - user presses the BOOT button in FE order
+- the button press emits `BUTTON_EVENT(mac=...)` first
 - the pressed ESP reboots locally into `TX` and opens `CSI_TEST_AP`
-- RPi sees `HELLO(role=TX, mac=...)` from that board and stores `esp_num <-> mac`
+- RPi pairs only when both `BUTTON_EVENT` and `HELLO(role=TX, mac=...)` match
 - RPi immediately sends `SET_ROLE -> RX` to return that board to `RX`
 - pairing does not require `layout` in advance; `esp_num` is assigned sequentially as `1, 2, 3, ...`
 - result is persisted in `/tmp/edge-gateway/esp_pairings.json`

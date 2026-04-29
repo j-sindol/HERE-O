@@ -14,7 +14,8 @@ class PairingManager:
         self._home_id: str | None = None
         self._assigned: dict[int, str] = {}
         self._active = False
-        self._await_initial_tx = False
+        self._eligible_initial_tx: set[str] = set()
+        self._pending_button_macs: set[str] = set()
 
     def configure(self, home_id: str | None, layout: dict | None) -> None:
         if home_id:
@@ -27,7 +28,8 @@ class PairingManager:
             self._registry.apply_esp_num_mappings(saved)
             self._assigned = dict(saved)
             self._active = False
-            self._await_initial_tx = False
+            self._eligible_initial_tx = set(saved.values())
+            self._pending_button_macs.clear()
             log.info(
                 "pairing restored (%s, %d nodes)",
                 self._home_id,
@@ -35,11 +37,13 @@ class PairingManager:
             )
             return
 
-        if self._active or self._await_initial_tx or self._assigned:
+        if self._active or self._assigned:
             return
 
         log.info("pairing armed (%s): press new ESP buttons in FE order", self._home_id)
         self._active = True
+        self._eligible_initial_tx.clear()
+        self._pending_button_macs.clear()
 
     def handle_signal(self, mac: str) -> None:
         if not self._home_id:
@@ -49,22 +53,27 @@ class PairingManager:
         if not mac:
             return
 
-        if self._await_initial_tx and mac in self._assigned.values():
-            log.info("initial TX candidate button detected from %s - waiting for HELLO role=TX", mac)
+        self._pending_button_macs.add(mac)
+        if self._active and mac in self._assigned.values() and mac not in self._eligible_initial_tx:
+            log.info("button event received from already paired mac=%s - waiting for RX restore before TX selection", mac)
             return
-
-        if self._active and mac in self._assigned.values():
-            log.info("pairing ignored duplicate signal from %s", mac)
-            return
+        log.info("button event received from mac=%s", mac)
 
     def handle_hello(self, mac: str, role: NodeRole) -> None:
         mac = mac.strip().upper()
-        if not mac or role != NodeRole.TX:
+        if not mac:
+            return
+        if role == NodeRole.RX and mac in self._assigned.values():
+            self._eligible_initial_tx.add(mac)
+            return
+        if role != NodeRole.TX:
+            return
+        if mac not in self._pending_button_macs:
             return
         if self._active:
-            if self._await_initial_tx and mac in self._assigned.values():
+            if mac in self._assigned.values() and mac in self._eligible_initial_tx:
                 self._active = False
-                self._await_initial_tx = False
+                self._pending_button_macs.discard(mac)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
                 return
             if mac in self._assigned.values():
@@ -77,12 +86,13 @@ class PairingManager:
         esp_num = len(self._assigned) + 1
         self._assigned[esp_num] = mac
         self._registry.assign_esp_num(mac, esp_num)
+        self._pending_button_macs.discard(mac)
         log.info("paired esp_num=%d -> mac=%s", esp_num, mac)
         self._role_controller.set_role(mac, NodeRole.RX)
         save_pairing(self._home_id, self._assigned)
-        self._await_initial_tx = True
+        self._eligible_initial_tx.discard(mac)
         log.info(
-            "pairing progress (%s): %d node(s) paired - press a new ESP button to continue, or press a paired ESP button again to select initial TX",
+            "pairing progress (%s): %d node(s) paired - wait for RX restore, then press a new ESP button to continue or press a restored ESP again to select initial TX",
             self._home_id,
             len(self._assigned),
         )

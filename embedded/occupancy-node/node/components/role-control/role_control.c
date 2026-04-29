@@ -23,6 +23,8 @@
 #include "signal_transmitter.h"
 
 #define HELLO_INTERVAL_MS 10000
+#define BUTTON_EVENT_REPEAT_COUNT 3
+#define BUTTON_EVENT_REPEAT_INTERVAL_MS 120
 #define PAIRING_POLL_MS 50
 #define CMD_BUF_SIZE 512
 
@@ -272,6 +274,45 @@ static void send_hello(void)
     ESP_LOGI(TAG, "HELLO: %s", msg);
 }
 
+static void send_button_event(void)
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint8_t mac[6] = {0};
+    if (!get_canonical_mac(mac)) {
+        return;
+    }
+
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        return;
+    }
+
+    int bc = 1;
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+
+    char msg[96];
+    int len = snprintf(
+        msg,
+        sizeof(msg),
+        "{\"type\":\"BUTTON_EVENT\",\"mac\":\"" MACSTR "\",\"action\":\"PAIR_OR_SELECT_TX\"}",
+        MAC2STR(mac)
+    );
+
+    for (int i = 0; i < BUTTON_EVENT_REPEAT_COUNT; i++) {
+        sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
+        vTaskDelay(pdMS_TO_TICKS(BUTTON_EVENT_REPEAT_INTERVAL_MS));
+    }
+
+    close(sock);
+    ESP_LOGI(TAG, "BUTTON_EVENT: %s", msg);
+}
+
 static void activate_tx_locally(void)
 {
     if (s_role == NODE_ROLE_TX) {
@@ -279,6 +320,7 @@ static void activate_tx_locally(void)
         return;
     }
 
+    send_button_event();
     ESP_LOGI(TAG, "button press: switching RX -> TX for pairing/selection");
     restart_with_role(NODE_ROLE_TX, NULL);
 }
