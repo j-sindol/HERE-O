@@ -34,6 +34,7 @@
 #define KEY_PENDING_PKT_COUNT "pkt_cnt"
 #define KEY_PENDING_INTERVAL_MS "int_ms"
 #define KEY_PENDING_GUARD_MS "guard_ms"
+#define KEY_PAIRING_TX "pair_tx"
 
 static const char *TAG = "role_ctrl";
 static node_role_t s_role;
@@ -135,6 +136,37 @@ static void clear_pending_tx_burst(void)
     nvs_erase_key(handle, KEY_PENDING_GUARD_MS);
     nvs_commit(handle);
     nvs_close(handle);
+}
+
+static void set_pairing_tx_flag(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, KEY_PAIRING_TX, 1);
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static bool consume_pairing_tx_flag(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return false;
+    uint8_t val = 0;
+    bool found = (nvs_get_u8(h, KEY_PAIRING_TX, &val) == ESP_OK && val == 1);
+    if (found) {
+        nvs_erase_key(h, KEY_PAIRING_TX);
+        nvs_commit(h);
+    }
+    nvs_close(h);
+    return found;
+}
+
+static void pairing_announce_task(void *pv)
+{
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    send_button_event();
+    ESP_LOGI(TAG, "pairing TX boot: re-sent BUTTON_EVENT after network settle");
+    vTaskDelete(NULL);
 }
 
 static bool load_pending_tx_burst(burst_args_t *out_args)
@@ -325,8 +357,9 @@ static void activate_tx_locally(void)
     }
 
     send_button_event();
+    set_pairing_tx_flag();
     ESP_LOGI(TAG, "button press: switching RX -> TX for pairing/selection");
-    restart_with_role(NODE_ROLE_TX, NULL, false);
+    restart_with_role(NODE_ROLE_TX, NULL, true);
 }
 
 static void hello_task(void *pv)
@@ -550,6 +583,9 @@ void role_control_start(node_role_t current_role)
     xTaskCreate(command_listener_task, "role_cmd", 4096, NULL, 4, NULL);
     xTaskCreate(hello_task, "role_hello", 2048, NULL, 3, NULL);
     xTaskCreate(pairing_button_task, "pair_button", 3072, NULL, 3, NULL);
+    if (current_role == NODE_ROLE_TX && consume_pairing_tx_flag()) {
+        xTaskCreate(pairing_announce_task, "pair_ann", 2048, NULL, 3, NULL);
+    }
 }
 
 void role_control_resume_pending_state(void)
