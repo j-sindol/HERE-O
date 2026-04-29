@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
@@ -15,7 +15,11 @@ import { deleteFireSensor } from '@/features/building-install/api/deleteFireSens
 import { registerEspNodes } from '@/features/building-install/api/registerEspNodes'
 import { updateEspNode } from '@/features/building-install/api/updateEspNode'
 import { deleteEspNode } from '@/features/building-install/api/deleteEspNode'
+import { triggerBaseline } from '@/features/building-install/api/triggerBaseline'
+import { getBaseline } from '@/features/building-install/api/getBaseline'
+import { getBaselineHistory } from '@/features/building-install/api/getBaselineHistory'
 import { EspPlacementCanvas, type DraftEspNode } from './components/EspPlacementCanvas'
+import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
 import type {
   BuildingDetail as BuildingDetailType,
   Floor,
@@ -710,6 +714,9 @@ function HomeInstallPanel({
         onSaved={onSaved}
         onStartEspEdit={onStartEspEdit}
       />
+      <div className="border-t border-border-subtle pt-3">
+        <BaselineSection homeId={home.homeId} />
+      </div>
     </div>
   )
 }
@@ -1173,6 +1180,149 @@ function EspPlacementPanel({
           {saving ? '등록 중…' : `일괄 등록 (${draftNodes.length}개)`}
         </button>
       </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// [310][311][312] Baseline section
+// ---------------------------------------------------------------------------
+function BaselineSection({ homeId }: { homeId: string }) {
+  const [baseline, setBaseline] = useState<Baseline | null>(null)
+  const [baselineLoaded, setBaselineLoaded] = useState(false)
+  const [triggering, setTriggering] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [history, setHistory] = useState<BaselineHistoryItem[]>([])
+  const [loadingHistory, setLoadingHistory] = useState(false)
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const data = await getBaseline(homeId)
+        setBaseline(data)
+      } catch {
+        setBaseline(null)
+      } finally {
+        setBaselineLoaded(true)
+      }
+    })()
+  }, [homeId])
+
+  async function handleTrigger() {
+    setTriggering(true)
+    try {
+      await triggerBaseline(homeId, 'MANUAL_RECALIBRATION')
+      toast.success('Baseline 재수집이 요청되었습니다.')
+    } catch (err) {
+      handleApiError(err)
+    } finally {
+      setTriggering(false)
+    }
+  }
+
+  async function handleToggleHistory() {
+    if (!showHistory && history.length === 0) {
+      setLoadingHistory(true)
+      try {
+        const res = await getBaselineHistory(homeId)
+        setHistory(res.items)
+      } catch (err) {
+        handleApiError(err)
+      } finally {
+        setLoadingHistory(false)
+      }
+    }
+    setShowHistory((v) => !v)
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+          Baseline
+        </span>
+        <button
+          type="button"
+          onClick={handleTrigger}
+          disabled={!baselineLoaded || triggering}
+          className="rounded border border-border-default px-2 py-0.5 text-[11px] text-text-secondary transition hover:border-action-primary hover:text-action-primary disabled:opacity-40"
+        >
+          {triggering ? '요청 중…' : '재수집'}
+        </button>
+      </div>
+
+      {!baselineLoaded && <p className="text-[11px] text-text-muted">불러오는 중…</p>}
+
+      {baselineLoaded && baseline === null && (
+        <p className="text-[11px] text-text-muted">Baseline 데이터가 없습니다.</p>
+      )}
+
+      {baseline !== null && (
+        <div className="flex flex-col gap-1 rounded bg-surface-base px-2 py-1.5 text-[11px]">
+          <div className="flex justify-between">
+            <span className="text-text-muted">버전</span>
+            <span className="text-text-secondary">v{baseline.baselineVersion}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">상태</span>
+            <span className={baseline.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+              {baseline.status}
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">분산 설명력</span>
+            <span className="text-text-secondary">
+              {(baseline.varianceExplained * 100).toFixed(1)}%
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-text-muted">보정일</span>
+            <span className="text-text-secondary">
+              {new Date(baseline.calibratedAt).toLocaleDateString('ko-KR')}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => void handleToggleHistory()}
+        disabled={loadingHistory}
+        className="text-left text-[11px] text-action-primary hover:underline disabled:opacity-40"
+      >
+        {loadingHistory ? '불러오는 중…' : showHistory ? '이력 접기' : '이력 보기'}
+      </button>
+
+      {showHistory && !loadingHistory && history.length === 0 && (
+        <p className="text-[11px] text-text-muted">이력이 없습니다.</p>
+      )}
+
+      {showHistory && history.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {history.map((item) => (
+            <div
+              key={`${item.baselineVersion}-${item.calibratedAt}`}
+              className="flex flex-col gap-0.5 rounded border border-border-subtle bg-surface-base p-2 text-[10px]"
+            >
+              <div className="flex justify-between">
+                <span className="text-text-muted">v{item.baselineVersion}</span>
+                <span className={item.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+                  {item.status}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-muted">{item.triggerReason}</span>
+                <span className="text-text-muted">
+                  {(item.varianceExplained * 100).toFixed(1)}%
+                </span>
+              </div>
+              <span className="text-text-muted">
+                {new Date(item.calibratedAt).toLocaleDateString('ko-KR')}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
