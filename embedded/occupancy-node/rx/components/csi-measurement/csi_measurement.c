@@ -31,10 +31,10 @@ static void enable_csi(void)
         .dump_ack_en       = false,
     };
 
+    // Promiscuous mode must be enabled before CSI config in IDF v6.0+
+    ESP_ERROR_CHECK(esp_wifi_set_promiscuous(true));
     ESP_ERROR_CHECK(esp_wifi_set_csi_config(&csi_config));
     ESP_ERROR_CHECK(esp_wifi_set_csi_rx_cb(csi_cb, NULL));
-    // Promiscuous reception is required for CSI capture on ESP32.
-    ESP_ERROR_CHECK(esp_wifi_set_promiscuous(true));
     ESP_ERROR_CHECK(esp_wifi_set_csi(true));
 }
 
@@ -103,6 +103,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     if (base != WIFI_EVENT) return;
 
     if (id == WIFI_EVENT_STA_START) {
+        // IDF v6.0: CSI must be configured before esp_wifi_connect(), not after connect.
+        enable_csi();
         ESP_ERROR_CHECK(esp_wifi_connect());
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
@@ -114,7 +116,6 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         if (radio->disable_power_save) {
             ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
         }
-        enable_csi();
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         ESP_LOGW(TAG, "disconnected, retrying");
         wifi_frame_sync_reset();

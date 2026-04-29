@@ -9,6 +9,10 @@ _BUFFER     = 10    # 링크당 평균할 최근 프레임 수
 _HIGH_THRESH = 50.0  # 배포 후 실험으로 튜닝
 _LOW_THRESH  = 10.0  # 배포 후 실험으로 튜닝
 
+# HT20 802.11n: 64 subcarriers total, 56 active (exclude 4 lower guards, DC, 3 upper guards)
+_HT20_NULL = {0, 1, 2, 3, 32, 61, 62, 63}
+_HT20_ACTIVE = np.array([i for i in range(64) if i not in _HT20_NULL])
+
 
 class InferenceEngine:
     """
@@ -26,6 +30,8 @@ class InferenceEngine:
     def push(self, tx: int, rx: int, raw_csi: list[int]):
         iq = np.array(raw_csi, dtype=np.float32)
         amplitude = np.sqrt(iq[0::2] ** 2 + iq[1::2] ** 2)
+        if len(amplitude) == 64:
+            amplitude = amplitude[_HT20_ACTIVE]  # 64 → 56 active subcarriers
         self._bufs[(tx, rx)].append(amplitude)
 
     def detect(self, baseline: dict | None, layout: dict | None) -> dict:

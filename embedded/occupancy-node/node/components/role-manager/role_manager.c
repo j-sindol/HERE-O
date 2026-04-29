@@ -1,4 +1,5 @@
 #include "role_manager.h"
+#include "node_config.h"
 
 #include "nvs.h"
 #include "esp_log.h"
@@ -10,16 +11,18 @@ static const char *TAG = "role_mgr";
 
 node_role_t role_manager_get(void)
 {
+    node_role_t fallback = (node_role_t)node_config_get_node_identity()->initial_role;
+
     nvs_handle_t handle;
     if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
-        return NODE_ROLE_RX;
+        return fallback;
     }
 
     uint8_t val = 0;
     esp_err_t err = nvs_get_u8(handle, NVS_KEY_ROLE, &val);
     nvs_close(handle);
 
-    return (err == ESP_OK) ? (node_role_t)val : NODE_ROLE_RX;
+    return (err == ESP_OK) ? (node_role_t)val : fallback;
 }
 
 void role_manager_set(node_role_t role)

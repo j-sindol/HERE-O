@@ -9,9 +9,11 @@
 #define OCCUPANCY_IPV4_STR_MAX_LEN      16
 
 // Each physical device must have a unique node_id (1, 2, 3, ...).
-// Change node_id in node_config.c before flashing each device.
+// Set initial_role to 1 (TX) for exactly one node; use 0 (RX) for all others.
+// Change both fields in node_config.c before flashing each device.
 typedef struct {
     uint8_t node_id;
+    uint8_t initial_role; // 0 = RX, 1 = TX
 } occupancy_node_identity_t;
 
 typedef struct {

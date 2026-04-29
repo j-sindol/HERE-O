@@ -1,18 +1,22 @@
 #include "node_config.h"
 
 // ── IMPORTANT ─────────────────────────────────────────────────────────────────
-// Change node_id to a unique integer (1, 2, 3, ...) before flashing each device.
-// The RPi uses this value in SWITCH_ROLE commands to identify TX/RX nodes.
+// Before flashing each device, change BOTH fields:
+//   node_id:      unique integer per device (1, 2, 3, ...)
+//   initial_role: 1 (TX) for exactly ONE node, 0 (RX) for all others
+// The TX node creates the WiFi AP on first boot. Without it, RX nodes cannot
+// join the network and SWITCH_ROLE commands cannot reach any node.
 // ──────────────────────────────────────────────────────────────────────────────
 static const occupancy_node_identity_t NODE_IDENTITY = {
-    .node_id = 1,
+    .node_id      = 2,
+    .initial_role = 0, // 1 = TX, 0 = RX
 };
 
 static const occupancy_ap_config_t AP_CONFIG = {
     .ssid           = "CSI_TEST_AP",
     .password       = "12345678",
     .channel        = 1,            // CH 1 per spec (2.4GHz, 20MHz BW)
-    .authmode       = WIFI_AUTH_WPA2_PSK,
+    .authmode       = WIFI_AUTH_WPA_WPA2_PSK,
     .max_connection = 8,
 };
 
