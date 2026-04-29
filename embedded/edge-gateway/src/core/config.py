@@ -1,0 +1,67 @@
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+MQTT_BROKER = os.getenv("MQTT_BROKER", "k14a206.p.ssafy.io")
+MQTT_PORT = int(os.getenv("MQTT_PORT", "443"))
+MQTT_PATH = os.getenv("MQTT_PATH", "/mqtt")
+MQTT_USE_TLS = os.getenv("MQTT_USE_TLS", "true").lower() == "true"
+
+
+def _default_serial() -> str:
+    for iface in ("eth0", "wlan0"):
+        try:
+            mac = open(f"/sys/class/net/{iface}/address").read().strip()
+            if mac and mac != "00:00:00:00:00:00":
+                return f"RPI-MAC-{mac}"
+        except OSError:
+            continue
+    return "RPI-UNKNOWN"
+
+
+def _resolve_serial() -> str:
+    serial = os.getenv("DEVICE_SERIAL")
+    if serial:
+        return serial
+
+    serial = _default_serial()
+    env_path = Path(__file__).parent.parent / ".env"
+    try:
+        lines = env_path.read_text().splitlines() if env_path.exists() else []
+        lines = [line for line in lines if not line.startswith("DEVICE_SERIAL=")]
+        lines.append(f"DEVICE_SERIAL={serial}")
+        env_path.write_text("\n".join(lines) + "\n")
+    except OSError:
+        pass
+    return serial
+
+
+DEVICE_SERIAL = _resolve_serial()
+WS_SERVER = os.getenv("WS_SERVER", os.getenv("SERVER_WS_URL", "ws://localhost:8080"))
+
+CSI_UDP_PORT = int(os.getenv("CSI_PORT", "5001"))
+CTRL_UDP_PORT = int(os.getenv("CONTROL_PORT", "5002"))
+CTRL_BROADCAST = os.getenv("CTRL_BROADCAST", "255.255.255.255")
+DISCOVERY_PORT = int(os.getenv("DISCOVERY_PORT", "9000"))
+
+STORE_DIR = Path(os.getenv("STORE_DIR", "/tmp/edge-gateway"))
+
+NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "60"))
+HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))
+OCCUPANCY_SECS = float(os.getenv("OCCUPANCY_SECS", "0.5"))
+FREQ_MHZ = int(os.getenv("FREQ_MHZ", "2412"))
+
+SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
+SWITCH_INTERVAL_MS = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
+SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "3"))
+TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
+
+# Compatibility aliases for the refactored gateway modules.
+CSI_PORT = CSI_UDP_PORT
+CONTROL_PORT = CTRL_UDP_PORT
+TDM_PACKET_COUNT = SWITCH_PACKET_COUNT
+TDM_INTERVAL_MS = SWITCH_INTERVAL_MS
+TDM_GUARD_TIME_MS = SWITCH_GUARD_MS

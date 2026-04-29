@@ -1,0 +1,112 @@
+import asyncio
+import logging
+
+from core.config import HEALTHCHECK_SECS, OCCUPANCY_SECS, TX_ROTATION_INTERVAL_S
+from core.state import Mode, State
+from core.store import load_home_id, load_layout
+from nodes.node_discovery import NodeDiscovery
+from nodes.node_registry import NodeRegistry, NodeRole
+from nodes.node_tracker import NodeTracker
+from nodes.role_controller import RoleController
+from pipeline.csi_receiver import start_csi_receiver
+from pipeline.inference import InferenceEngine
+from uplink.mqtt_client import MQTTClient
+from uplink.ws_uploader import BaselineUploader
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S",
+)
+log = logging.getLogger(__name__)
+
+
+async def main():
+    state = State()
+    node_tracker = NodeTracker()
+    registry = NodeRegistry()
+    discovery = NodeDiscovery(registry)
+    role_controller = RoleController(registry)
+    engine = InferenceEngine()
+    ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+
+    if saved_hid := load_home_id():
+        state.set_home_id(saved_hid)
+
+    loop = asyncio.get_running_loop()
+
+    async def on_mode_change(new_mode: str):
+        if new_mode == Mode.BASELINE_LEARNING:
+            _assign_roles(registry, role_controller)
+            asyncio.create_task(_run_baseline(state, ws_queue))
+        elif new_mode in (Mode.FIRE, Mode.RESCUE):
+            _assign_roles(registry, role_controller)
+        elif new_mode == Mode.IDLE:
+            role_controller.stop_all()
+            await ws_queue.put(None)
+
+    mqtt = MQTTClient(state, node_tracker, loop, on_mode_change=on_mode_change)
+    mqtt.connect()
+    discovery.start()
+
+    log.info("booting - waiting for home-assignment")
+    await state.wait_home_id()
+    log.info("home_id: %s", state.home_id)
+
+    if cached := load_layout():
+        mqtt.layout = cached
+        log.info("cached layout loaded (%d nodes)", len(cached.get("esp_nodes", [])))
+
+    async def healthcheck_loop():
+        while True:
+            await asyncio.sleep(HEALTHCHECK_SECS)
+            mqtt.publish_healthcheck()
+
+    async def occupancy_loop():
+        while True:
+            await asyncio.sleep(OCCUPANCY_SECS)
+            if state.is_scanning:
+                result = engine.detect(mqtt.baseline, mqtt.layout)
+                mqtt.publish_occupancy(result)
+
+    async def tx_rotation_loop():
+        if TX_ROTATION_INTERVAL_S <= 0:
+            return
+        while True:
+            await asyncio.sleep(TX_ROTATION_INTERVAL_S)
+            if state.is_scanning:
+                role_controller.rotate_tx()
+
+    await start_csi_receiver(node_tracker, engine, state, ws_queue)
+    log.info("gateway running - mode: IDLE")
+
+    try:
+        await asyncio.gather(
+            healthcheck_loop(),
+            occupancy_loop(),
+            tx_rotation_loop(),
+        )
+    except asyncio.CancelledError:
+        pass
+    finally:
+        discovery.stop()
+        mqtt.disconnect()
+        log.info("gateway stopped")
+
+
+async def _run_baseline(state: State, queue: asyncio.Queue):
+    uploader = BaselineUploader(state)
+    await uploader.run(queue)
+    state.transition("STOP_SCAN", "IDLE")
+    log.info("baseline session complete - mode -> IDLE")
+
+
+def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
+    nodes = sorted(registry.all_nodes(), key=lambda node: node.node_id)
+    if not nodes:
+        log.warning("role assignment skipped: no discovered nodes")
+        return
+
+    tx_node = next((node for node in nodes if node.role == NodeRole.TX), nodes[0])
+    rx_node_ids = [node.node_id for node in nodes if node.node_id != tx_node.node_id]
+    role_controller.switch_role(tx_node.node_id, rx_node_ids)
