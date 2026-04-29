@@ -25,7 +25,7 @@ class NodeDiscovery:
             data = json.loads(payload)
             msg_type = str(data.get("type", "HELLO")).upper()
             mac = str(data.get("mac", "")).strip().upper()
-            if msg_type == "PAIRING_SIGNAL":
+            if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
                 return {"type": msg_type, "mac": mac}
             role_str = str(data.get("role", "")).upper()
             role = NodeRole.TX if role_str == "TX" else NodeRole.RX
@@ -47,7 +47,7 @@ class NodeDiscovery:
                 msg = self._parse(payload, src_ip)
                 if not msg:
                     continue
-                if msg["type"] == "PAIRING_SIGNAL":
+                if msg["type"] in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
                     if self._on_pairing_signal:
                         self._on_pairing_signal(msg["mac"])
                     continue
