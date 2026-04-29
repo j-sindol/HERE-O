@@ -17,7 +17,7 @@ static void handle_csi_summary(const csi_measurement_summary_t *summary)
 
     data_sender_send_csi_summary(
         summary,
-        role_control_get_current_tx_node_id(),
+        role_control_get_current_tx_esp_num(),
         role_control_get_unix_ms()
     );
 }

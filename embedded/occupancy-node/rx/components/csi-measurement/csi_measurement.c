@@ -98,7 +98,7 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
     const occupancy_node_identity_t *identity = node_config_get_node_identity();
 
     csi_measurement_summary_t summary = {
-        .rx_node_id     = identity->node_id,
+        .rx_esp_num     = identity->esp_num,
         .rssi           = data->rx_ctrl.rssi,
         .sequence_number = frame_info.sequence_number,
         .csi_len        = (data->len < CSI_IQ_MAX_LEN) ? data->len : CSI_IQ_MAX_LEN,

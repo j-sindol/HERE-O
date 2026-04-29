@@ -56,20 +56,22 @@ esp_err_t data_sender_init(void)
         return ESP_FAIL;
     }
 
-    int bc = 1;
-    setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
-
     s_dest.sin_family = AF_INET;
     s_dest.sin_port = htons(udp->uplink_port);
-    s_dest.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+    if (!inet_aton(udp->rpi_ipv4, &s_dest.sin_addr)) {
+        ESP_LOGE(TAG, "invalid RPi IPv4: %s", udp->rpi_ipv4);
+        close(s_sock);
+        s_sock = -1;
+        return ESP_FAIL;
+    }
 
-    ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
+    ESP_LOGI(TAG, "uplink ready: %s:%u", udp->rpi_ipv4, udp->uplink_port);
     return ESP_OK;
 }
 
 void data_sender_send_csi_summary(
     const csi_measurement_summary_t *summary,
-    uint8_t tx_node_id,
+    uint8_t tx_esp_num,
     int64_t unix_ms)
 {
     if (summary == NULL || s_sock < 0) {
@@ -82,9 +84,9 @@ void data_sender_send_csi_summary(
     int pos = snprintf(
         s_json_buf,
         sizeof(s_json_buf),
-        "{\"rx_node_id\":%u,\"tx_node_id\":%u,\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
-        summary->rx_node_id,
-        tx_node_id,
+        "{\"rx_esp_num\":%u,\"tx_esp_num\":%u,\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        summary->rx_esp_num,
+        tx_esp_num,
         summary->rssi,
         timestamp
     );
@@ -112,8 +114,8 @@ void data_sender_send_csi_summary(
     ESP_LOGD(
         TAG,
         "uplink sent: rx=%u tx=%u len=%d rssi=%d",
-        summary->rx_node_id,
-        tx_node_id,
+        summary->rx_esp_num,
+        tx_esp_num,
         summary->csi_len,
         summary->rssi
     );

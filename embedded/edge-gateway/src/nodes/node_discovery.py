@@ -28,12 +28,12 @@ class NodeDiscovery:
                 return {"type": msg_type, "mac": mac}
             role_str = str(data.get("role", "")).upper()
             role = NodeRole.TX if role_str == "TX" else NodeRole.RX
-            node_id = int(data.get("node_id", 0))
+            esp_num = int(data.get("esp_num", 0))
             return {
                 "type": msg_type,
                 "ip": src_ip,
                 "mac": mac,
-                "node_id": node_id,
+                "esp_num": esp_num,
                 "role": role,
             }
         except (json.JSONDecodeError, TypeError, ValueError):
@@ -54,15 +54,15 @@ class NodeDiscovery:
                     continue
                 ip = msg["ip"]
                 mac = msg["mac"]
-                node_id = msg["node_id"]
+                esp_num = msg["esp_num"]
                 role = msg["role"]
-                if ip and mac and node_id:
-                    self._registry.register(ip, mac, node_id, role)
+                if ip and mac and esp_num:
+                    self._registry.register(ip, mac, esp_num, role)
                     logger.info(
-                        "node registered: ip=%s mac=%s node_id=%d role=%s",
+                        "node registered: ip=%s mac=%s esp_num=%d role=%s",
                         ip,
                         mac,
-                        node_id,
+                        esp_num,
                         role.value,
                     )
             except OSError:
