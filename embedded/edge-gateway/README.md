@@ -1,50 +1,156 @@
 # edge-gateway
 
-라즈베리파이에서 동작하는 edge gateway 코드입니다.
+RPi-side gateway for MQTT control, ESP discovery, CSI uplink intake, pairing persistence, and baseline upload.
 
-## 실행
+## Run
 
 ```bash
 pip install -r requirements.txt
 python src/main.py
 ```
 
-## 디렉터리 구조
+## Structure
 
 ```text
 src/
   main.py
-    실행 진입점. 실제 앱 로직은 `app/main.py`를 호출합니다.
-
   app/
-    게이트웨이 부팅, 모드 전환, 주기 작업 실행 같은 전체 흐름을 담당합니다.
-
+    main.py
   core/
-    공통 설정, 상태 관리, 로컬 저장소 관련 코드를 둡니다.
-    - config.py
-    - state.py
-    - store.py
-
+    config.py
+    state.py
+    store.py
   nodes/
-    ESP 노드 탐색과 역할 제어 관련 코드를 둡니다.
-    - node_discovery.py
-    - node_registry.py
-    - node_tracker.py
-    - role_controller.py
-
+    node_discovery.py
+    node_registry.py
+    node_tracker.py
+    pairing_manager.py
+    role_controller.py
   pipeline/
-    CSI 수신과 추론 처리 코드를 둡니다.
-    - csi_receiver.py
-    - inference.py
-
+    csi_receiver.py
+    inference.py
   uplink/
-    서버 통신 관련 코드를 둡니다.
-    - mqtt_client.py
-    - ws_uploader.py
+    mqtt_client.py
+    ws_uploader.py
+
+scripts/
+  connect_csi_ap.sh
+  watch_csi_ap.sh
 ```
 
-## 현재 정리 기준
+## Current Network Model
 
-- `dev`의 기존 실행 흐름은 최대한 유지합니다.
-- 이번 브랜치에서 필요했던 기능 중 실제로 쓰이는 것만 남겼습니다.
-- 비어 있던 placeholder 폴더와 사용하지 않는 보조 파일은 제거했습니다.
+The current embedded design assumes two separate RPi network roles:
+
+- `eth0`
+  - MQTT / server / external network
+- `wlan0`
+  - ESP local AP network only
+  - must attach to `CSI_TEST_AP`
+  - receives ESP broadcast traffic on UDP `9000` and `5001`
+
+This split is important because the Python gateway does not manage Wi-Fi association by itself.
+
+## Important Limitation
+
+`edge-gateway` does not automatically reconnect `wlan0` to the current TX ESP AP in Python code.
+
+What the application does:
+- listens on UDP `9000` for `HELLO` and `PAIRING_SIGNAL`
+- listens on UDP `5001` for CSI uplink
+- sends `SWITCH_ROLE` / `STOP` via UDP broadcast `5002`
+- connects to MQTT through the configured external path
+
+What the application does not do:
+- scan Wi-Fi networks
+- attach `wlan0` to `CSI_TEST_AP`
+- recover `wlan0` after AP handoff on TX switching
+
+That part must currently be handled by OS-level tooling or helper scripts.
+
+## wlan0 Setup
+
+Use the helper scripts under `scripts/`.
+
+One-time / manual connect:
+
+```bash
+cd embedded/edge-gateway/scripts
+chmod +x connect_csi_ap.sh watch_csi_ap.sh
+./connect_csi_ap.sh
+```
+
+Check connection:
+
+```bash
+iwgetid -r wlan0
+ip addr show wlan0
+```
+
+Expected:
+- SSID is `CSI_TEST_AP`
+- `wlan0` has an IPv4 address from the current TX AP
+
+Auto-reconnect watcher:
+
+```bash
+./watch_csi_ap.sh
+```
+
+This script:
+- polls `wlan0`
+- checks whether the current SSID is still `CSI_TEST_AP`
+- calls `connect_csi_ap.sh` again if association is lost
+
+## Pairing Model
+
+Pairing is one-time logical registration, not per-switch re-registration.
+
+- FE defines `esp_num` order
+- user presses ESP BOOT buttons in FE order
+- RPi stores `esp_num <-> mac`
+- result is persisted in `/tmp/edge-gateway/esp_pairings.json`
+
+After that:
+- TX/RX may switch many times
+- `wlan0` may need to reconnect to the currently active TX AP
+- pairing data remains valid unless hardware changes
+
+## Operational Sequence
+
+1. Flash each ESP with the same firmware image; physical identity is derived from the board MAC.
+2. Ensure exactly one node boots as initial TX AP if your current embedded branch requires it.
+3. On RPi, connect `wlan0` to `CSI_TEST_AP`.
+4. Start the `watch_csi_ap.sh` loop.
+5. Start `edge-gateway`.
+6. Publish `home-assignment` and `layout` through MQTT.
+7. Perform one-time pairing through BOOT button order.
+8. Run FIRE / RESCUE / BASELINE flows.
+
+## Debug Signals
+
+RPi log checkpoints:
+- `node discovery listening on :9000`
+- `home_id: ...`
+- `pairing armed (...)`
+- `node registered: ...`
+- `paired esp_num=... -> mac=...`
+- `pairing restored (...)`
+
+ESP log checkpoints:
+- `HELLO: {...}`
+- `PAIRING_SIGNAL: {...}`
+- CSI enable step logs
+
+## Identity Model
+
+- FE / layout / inference use `esp_num`
+- RPi stores `esp_num <-> mac` after one-time pairing
+- ESP device-to-device control uses canonical device `mac`
+- manual integer `node_id` is no longer part of the control path
+
+## Notes
+
+- If `node registered` never appears, check `wlan0` first.
+- If `wlan0` is not attached to `CSI_TEST_AP`, ESP broadcast discovery and CSI uplink will not reach the RPi.
+- MQTT success on `eth0` does not imply ESP UDP traffic is reachable.

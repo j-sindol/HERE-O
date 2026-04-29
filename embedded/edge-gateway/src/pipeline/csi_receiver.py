@@ -32,15 +32,17 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         except json.JSONDecodeError:
             return
 
-        tx = frame.get("tx_esp_num")
-        rx = frame.get("rx_esp_num")
+        tx = str(frame.get("tx_mac", "")).strip().upper()
+        rx = str(frame.get("rx_mac", "")).strip().upper()
         csi = frame.get("raw_csi")
 
-        if tx is None or rx is None or not csi:
+        if not tx or not rx or not csi:
             return
 
-        tx_esp = int(tx)
-        rx_esp = int(rx)
+        tx_esp = self._registry.resolve_esp_num(tx)
+        rx_esp = self._registry.resolve_esp_num(rx)
+        if tx_esp is None or rx_esp is None:
+            return
 
         self._tracker.update(rx_esp)
         self._engine.push(tx_esp, rx_esp, csi)

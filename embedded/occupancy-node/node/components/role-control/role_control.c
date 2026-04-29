@@ -30,7 +30,7 @@
 
 #define ROLE_CTRL_NAMESPACE "role_ctrl"
 #define KEY_PENDING_VALID "pending"
-#define KEY_PENDING_TX_ID "tx_id"
+#define KEY_PENDING_TX_MAC "tx_mac"
 #define KEY_PENDING_PKT_COUNT "pkt_cnt"
 #define KEY_PENDING_INTERVAL_MS "int_ms"
 #define KEY_PENDING_GUARD_MS "guard_ms"
@@ -38,13 +38,13 @@
 static const char *TAG = "role_ctrl";
 static node_role_t s_role;
 
-static volatile uint8_t s_current_tx_esp_num = 0;
+static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
 static volatile TickType_t s_local_ticks_at_sync = 0;
 static volatile bool s_has_switch_role_sync = false;
 
 typedef struct {
-    uint8_t tx_esp_num;
+    uint8_t tx_mac[6];
     uint32_t packet_count;
     uint32_t interval_ms;
     uint32_t guard_time_ms;
@@ -55,21 +55,33 @@ static bool get_canonical_mac(uint8_t mac[6])
     return esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK;
 }
 
-static bool make_rpi_dest(uint16_t port, struct sockaddr_in *out_dest)
+static bool parse_mac_string(const char *text, uint8_t mac[6])
 {
-    const occupancy_udp_config_t *udp = node_config_get_udp_config();
-    if (out_dest == NULL) {
+    unsigned int parts[6] = {0};
+    if (text == NULL || mac == NULL) {
         return false;
     }
 
-    memset(out_dest, 0, sizeof(*out_dest));
-    out_dest->sin_family = AF_INET;
-    out_dest->sin_port = htons(port);
-    if (!inet_aton(udp->rpi_ipv4, &out_dest->sin_addr)) {
-        ESP_LOGE(TAG, "invalid RPi IPv4: %s", udp->rpi_ipv4);
+    if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x",
+               &parts[0], &parts[1], &parts[2],
+               &parts[3], &parts[4], &parts[5]) != 6) {
         return false;
     }
+
+    for (int i = 0; i < 6; i++) {
+        mac[i] = (uint8_t)parts[i];
+    }
     return true;
+}
+
+static bool mac_equals(const uint8_t a[6], const uint8_t b[6])
+{
+    return memcmp(a, b, 6) == 0;
+}
+
+static void format_mac_string(const uint8_t mac[6], char out[18])
+{
+    snprintf(out, 18, MACSTR, MAC2STR(mac));
 }
 
 static void sync_server_time(int64_t server_time_ms)
@@ -92,7 +104,9 @@ static esp_err_t persist_pending_tx_burst(const burst_args_t *args)
 
     err = nvs_set_u8(handle, KEY_PENDING_VALID, 1);
     if (err != ESP_OK) goto exit;
-    err = nvs_set_u8(handle, KEY_PENDING_TX_ID, args->tx_esp_num);
+    char tx_mac_str[18];
+    format_mac_string(args->tx_mac, tx_mac_str);
+    err = nvs_set_str(handle, KEY_PENDING_TX_MAC, tx_mac_str);
     if (err != ESP_OK) goto exit;
     err = nvs_set_u32(handle, KEY_PENDING_PKT_COUNT, args->packet_count);
     if (err != ESP_OK) goto exit;
@@ -115,7 +129,7 @@ static void clear_pending_tx_burst(void)
     }
 
     nvs_erase_key(handle, KEY_PENDING_VALID);
-    nvs_erase_key(handle, KEY_PENDING_TX_ID);
+    nvs_erase_key(handle, KEY_PENDING_TX_MAC);
     nvs_erase_key(handle, KEY_PENDING_PKT_COUNT);
     nvs_erase_key(handle, KEY_PENDING_INTERVAL_MS);
     nvs_erase_key(handle, KEY_PENDING_GUARD_MS);
@@ -131,7 +145,8 @@ static bool load_pending_tx_burst(burst_args_t *out_args)
     }
 
     uint8_t valid = 0;
-    uint8_t tx_esp_num = 0;
+    char tx_mac_str[18] = {0};
+    size_t tx_mac_len = sizeof(tx_mac_str);
     uint32_t packet_count = 0;
     uint32_t interval_ms = 0;
     uint32_t guard_time_ms = 0;
@@ -139,7 +154,7 @@ static bool load_pending_tx_burst(burst_args_t *out_args)
     bool ok =
         nvs_get_u8(handle, KEY_PENDING_VALID, &valid) == ESP_OK &&
         valid == 1 &&
-        nvs_get_u8(handle, KEY_PENDING_TX_ID, &tx_esp_num) == ESP_OK &&
+        nvs_get_str(handle, KEY_PENDING_TX_MAC, tx_mac_str, &tx_mac_len) == ESP_OK &&
         nvs_get_u32(handle, KEY_PENDING_PKT_COUNT, &packet_count) == ESP_OK &&
         nvs_get_u32(handle, KEY_PENDING_INTERVAL_MS, &interval_ms) == ESP_OK &&
         nvs_get_u32(handle, KEY_PENDING_GUARD_MS, &guard_time_ms) == ESP_OK;
@@ -150,7 +165,9 @@ static bool load_pending_tx_burst(burst_args_t *out_args)
         return false;
     }
 
-    out_args->tx_esp_num = tx_esp_num;
+    if (!parse_mac_string(tx_mac_str, out_args->tx_mac)) {
+        return false;
+    }
     out_args->packet_count = packet_count;
     out_args->interval_ms = interval_ms;
     out_args->guard_time_ms = guard_time_ms;
@@ -166,9 +183,9 @@ static void burst_task(void *pv)
     vTaskDelete(NULL);
 }
 
-static void schedule_tx_burst(uint8_t tx_esp_num, uint32_t packet_count, uint32_t interval_ms, uint32_t guard_time_ms)
+static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, uint32_t interval_ms, uint32_t guard_time_ms)
 {
-    s_current_tx_esp_num = tx_esp_num;
+    memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
 
     burst_args_t *args = malloc(sizeof(burst_args_t));
     if (args == NULL) {
@@ -176,7 +193,7 @@ static void schedule_tx_burst(uint8_t tx_esp_num, uint32_t packet_count, uint32_
         return;
     }
 
-    args->tx_esp_num = tx_esp_num;
+    memcpy(args->tx_mac, tx_mac, sizeof(args->tx_mac));
     args->packet_count = packet_count;
     args->interval_ms = interval_ms;
     args->guard_time_ms = guard_time_ms;
@@ -198,9 +215,11 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
     esp_restart();
 }
 
-uint8_t role_control_get_current_tx_esp_num(void)
+void role_control_get_current_tx_mac(uint8_t out_mac[6])
 {
-    return s_current_tx_esp_num;
+    if (out_mac != NULL) {
+        memcpy(out_mac, s_current_tx_mac, 6);
+    }
 }
 
 bool role_control_has_sync(void)
@@ -221,7 +240,6 @@ int64_t role_control_get_unix_ms(void)
 static void send_hello(void)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
-    const occupancy_node_identity_t *identity = node_config_get_node_identity();
 
     uint8_t mac[6] = {0};
     if (!get_canonical_mac(mac)) {
@@ -233,25 +251,27 @@ static void send_hello(void)
         return;
     }
 
-    struct sockaddr_in dest;
-    if (!make_rpi_dest(udp->discovery_port, &dest)) {
-        close(sock);
-        return;
-    }
+    int bc = 1;
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
 
     char msg[96];
     int len = snprintf(
         msg,
         sizeof(msg),
-        "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\",\"esp_num\":%u}",
+        "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\"}",
         role_manager_role_name(s_role),
-        MAC2STR(mac),
-        identity->esp_num
+        MAC2STR(mac)
     );
 
     sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
     close(sock);
-    ESP_LOGI(TAG, "HELLO -> %s:%u %s", udp->rpi_ipv4, udp->discovery_port, msg);
+    ESP_LOGI(TAG, "HELLO: %s", msg);
 }
 
 static void send_pairing_signal(void)
@@ -267,11 +287,14 @@ static void send_pairing_signal(void)
         return;
     }
 
-    struct sockaddr_in dest;
-    if (!make_rpi_dest(udp->discovery_port, &dest)) {
-        close(sock);
-        return;
-    }
+    int bc = 1;
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
 
     char msg[64];
     int len = snprintf(
@@ -287,7 +310,7 @@ static void send_pairing_signal(void)
     }
 
     close(sock);
-    ESP_LOGI(TAG, "PAIRING_SIGNAL -> %s:%u %s", udp->rpi_ipv4, udp->discovery_port, msg);
+    ESP_LOGI(TAG, "PAIRING_SIGNAL: %s", msg);
 }
 
 static void hello_task(void *pv)
@@ -330,57 +353,67 @@ static void pairing_button_task(void *pv)
 
 static void handle_switch_role(const cJSON *root)
 {
-    const occupancy_node_identity_t *identity = node_config_get_node_identity();
+    uint8_t my_mac[6] = {0};
+    if (!get_canonical_mac(my_mac)) {
+        ESP_LOGW(TAG, "SWITCH_ROLE: failed to read canonical MAC");
+        return;
+    }
 
-    cJSON *j_tx = cJSON_GetObjectItemCaseSensitive(root, "current_tx");
-    cJSON *j_rx = cJSON_GetObjectItemCaseSensitive(root, "current_rx");
+    cJSON *j_tx = cJSON_GetObjectItemCaseSensitive(root, "current_tx_mac");
+    cJSON *j_rx = cJSON_GetObjectItemCaseSensitive(root, "current_rx_macs");
     cJSON *j_count = cJSON_GetObjectItemCaseSensitive(root, "packet_count");
     cJSON *j_ivl = cJSON_GetObjectItemCaseSensitive(root, "interval_ms");
     cJSON *j_guard = cJSON_GetObjectItemCaseSensitive(root, "guard_time_ms");
     cJSON *j_time = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
 
-    if (!cJSON_IsNumber(j_tx) || !cJSON_IsArray(j_rx) ||
+    if (!cJSON_IsString(j_tx) || !cJSON_IsArray(j_rx) ||
         !cJSON_IsNumber(j_count) || !cJSON_IsNumber(j_ivl) ||
         !cJSON_IsNumber(j_guard) || !cJSON_IsNumber(j_time)) {
         ESP_LOGW(TAG, "SWITCH_ROLE: missing fields");
         return;
     }
 
-    uint8_t tx_esp_num = (uint8_t)j_tx->valueint;
+    uint8_t tx_mac[6] = {0};
+    if (!parse_mac_string(j_tx->valuestring, tx_mac)) {
+        ESP_LOGW(TAG, "SWITCH_ROLE: invalid current_tx_mac");
+        return;
+    }
     uint32_t pkt_count = (uint32_t)j_count->valueint;
     uint32_t interval_ms = (uint32_t)j_ivl->valueint;
     uint32_t guard_ms = (uint32_t)j_guard->valueint;
 
     sync_server_time((int64_t)j_time->valuedouble);
-    s_current_tx_esp_num = tx_esp_num;
+    memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
     s_has_switch_role_sync = true;
 
     bool addressed_as_rx = false;
     int rx_count = cJSON_GetArraySize(j_rx);
     for (int i = 0; i < rx_count; i++) {
         cJSON *item = cJSON_GetArrayItem(j_rx, i);
-        if (cJSON_IsNumber(item) && (uint8_t)item->valueint == identity->esp_num) {
+        uint8_t rx_mac[6] = {0};
+        if (cJSON_IsString(item) && parse_mac_string(item->valuestring, rx_mac) && mac_equals(rx_mac, my_mac)) {
             addressed_as_rx = true;
             break;
         }
     }
 
-    if (tx_esp_num == identity->esp_num) {
+    if (mac_equals(tx_mac, my_mac)) {
         if (s_role != NODE_ROLE_TX) {
             burst_args_t pending = {
-                .tx_esp_num = tx_esp_num,
                 .packet_count = pkt_count,
                 .interval_ms = interval_ms,
                 .guard_time_ms = guard_ms,
             };
+            memcpy(pending.tx_mac, tx_mac, sizeof(pending.tx_mac));
             ESP_LOGI(TAG, "SWITCH_ROLE: switching RX -> TX via reboot");
             restart_with_role(NODE_ROLE_TX, &pending);
             return;
         }
 
-        ESP_LOGI(TAG, "SWITCH_ROLE: I am TX -> %lu pkts x %lu ms (guard %lu ms)",
+        ESP_LOGI(TAG, "SWITCH_ROLE: I am TX (" MACSTR ") -> %lu pkts x %lu ms (guard %lu ms)",
+                 MAC2STR(tx_mac),
                  (unsigned long)pkt_count, (unsigned long)interval_ms, (unsigned long)guard_ms);
-        schedule_tx_burst(tx_esp_num, pkt_count, interval_ms, guard_ms);
+        schedule_tx_burst(tx_mac, pkt_count, interval_ms, guard_ms);
         return;
     }
 
@@ -391,11 +424,11 @@ static void handle_switch_role(const cJSON *root)
             return;
         }
 
-        ESP_LOGI(TAG, "SWITCH_ROLE: I am RX (tx=%u)", tx_esp_num);
+        ESP_LOGI(TAG, "SWITCH_ROLE: I am RX (tx=" MACSTR ")", MAC2STR(tx_mac));
         return;
     }
 
-    ESP_LOGD(TAG, "SWITCH_ROLE: not addressed (my_esp_num=%u tx=%u)", identity->esp_num, tx_esp_num);
+    ESP_LOGD(TAG, "SWITCH_ROLE: not addressed (my_mac=" MACSTR " tx=" MACSTR ")", MAC2STR(my_mac), MAC2STR(tx_mac));
 }
 
 static void command_listener_task(void *pv)
@@ -468,12 +501,12 @@ void role_control_start(node_role_t current_role)
 void role_control_resume_pending_state(void)
 {
     burst_args_t pending = {0};
+    uint8_t my_mac[6] = {0};
     if (!load_pending_tx_burst(&pending)) {
         return;
     }
 
-    const occupancy_node_identity_t *identity = node_config_get_node_identity();
-    if (s_role != NODE_ROLE_TX || pending.tx_esp_num != identity->esp_num) {
+    if (!get_canonical_mac(my_mac) || s_role != NODE_ROLE_TX || !mac_equals(pending.tx_mac, my_mac)) {
         clear_pending_tx_burst();
         return;
     }
@@ -481,7 +514,7 @@ void role_control_resume_pending_state(void)
     clear_pending_tx_burst();
     ESP_LOGI(TAG, "resuming pending TX burst after reboot");
     schedule_tx_burst(
-        pending.tx_esp_num,
+        pending.tx_mac,
         pending.packet_count,
         pending.interval_ms,
         pending.guard_time_ms

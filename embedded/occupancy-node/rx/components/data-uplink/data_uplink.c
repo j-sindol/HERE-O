@@ -8,6 +8,7 @@
 #include <arpa/inet.h>
 
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "lwip/sockets.h"
 
 #include "node_config.h"
@@ -58,23 +59,21 @@ esp_err_t data_sender_init(void)
 
     s_dest.sin_family = AF_INET;
     s_dest.sin_port = htons(udp->uplink_port);
-    if (!inet_aton(udp->rpi_ipv4, &s_dest.sin_addr)) {
-        ESP_LOGE(TAG, "invalid RPi IPv4: %s", udp->rpi_ipv4);
-        close(s_sock);
-        s_sock = -1;
-        return ESP_FAIL;
-    }
+    s_dest.sin_addr.s_addr = htonl(INADDR_BROADCAST);
 
-    ESP_LOGI(TAG, "uplink ready: %s:%u", udp->rpi_ipv4, udp->uplink_port);
+    int bc = 1;
+    setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+
+    ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
     return ESP_OK;
 }
 
 void data_sender_send_csi_summary(
     const csi_measurement_summary_t *summary,
-    uint8_t tx_esp_num,
+    const uint8_t tx_mac[6],
     int64_t unix_ms)
 {
-    if (summary == NULL || s_sock < 0) {
+    if (summary == NULL || tx_mac == NULL || s_sock < 0) {
         return;
     }
 
@@ -84,9 +83,9 @@ void data_sender_send_csi_summary(
     int pos = snprintf(
         s_json_buf,
         sizeof(s_json_buf),
-        "{\"rx_esp_num\":%u,\"tx_esp_num\":%u,\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
-        summary->rx_esp_num,
-        tx_esp_num,
+        "{\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        MAC2STR(summary->rx_mac),
+        MAC2STR(tx_mac),
         summary->rssi,
         timestamp
     );
@@ -113,9 +112,9 @@ void data_sender_send_csi_summary(
 
     ESP_LOGD(
         TAG,
-        "uplink sent: rx=%u tx=%u len=%d rssi=%d",
-        summary->rx_esp_num,
-        tx_esp_num,
+        "uplink sent: rx=" MACSTR " tx=" MACSTR " len=%d rssi=%d",
+        MAC2STR(summary->rx_mac),
+        MAC2STR(tx_mac),
         summary->csi_len,
         summary->rssi
     );

@@ -113,7 +113,7 @@ async def _run_baseline(state: State, queue: asyncio.Queue):
 def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
     nodes = sorted(
         registry.all_nodes(),
-        key=lambda node: (node.esp_num is None, node.esp_num or node.node_id),
+        key=lambda node: (node.esp_num is None, node.esp_num or 0, node.mac),
     )
     if not nodes:
         log.warning("role assignment skipped: no discovered nodes")
@@ -121,5 +121,5 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
 
     candidates = [node for node in nodes if node.esp_num is not None] or nodes
     tx_node = next((node for node in candidates if node.role == NodeRole.TX), candidates[0])
-    rx_node_ids = [node.node_id for node in candidates if node.node_id != tx_node.node_id]
-    role_controller.switch_role(tx_node.node_id, rx_node_ids)
+    rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
+    role_controller.switch_role(tx_node.mac, rx_macs)
