@@ -31,11 +31,32 @@ static void enable_csi(void)
         .dump_ack_en       = false,
     };
 
-    ESP_ERROR_CHECK(esp_wifi_set_csi_config(&csi_config));
-    ESP_ERROR_CHECK(esp_wifi_set_csi_rx_cb(csi_cb, NULL));
+    esp_err_t err = esp_wifi_set_csi_config(&csi_config);
+    ESP_LOGI(TAG, "esp_wifi_set_csi_config -> %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return;
+    }
+
+    err = esp_wifi_set_csi_rx_cb(csi_cb, NULL);
+    ESP_LOGI(TAG, "esp_wifi_set_csi_rx_cb -> %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return;
+    }
+
     // Promiscuous reception is required for CSI capture on ESP32.
-    ESP_ERROR_CHECK(esp_wifi_set_promiscuous(true));
-    ESP_ERROR_CHECK(esp_wifi_set_csi(true));
+    err = esp_wifi_set_promiscuous(true);
+    ESP_LOGI(TAG, "esp_wifi_set_promiscuous(true) -> %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return;
+    }
+
+    err = esp_wifi_set_csi(true);
+    ESP_LOGI(TAG, "esp_wifi_set_csi(true) -> %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return;
+    }
+
+    ESP_LOGI(TAG, "CSI enabled successfully");
 }
 
 static void log_iq_sample(const int8_t *buf, int len)
