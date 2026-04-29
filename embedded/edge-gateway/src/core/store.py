@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core.config import STORE_DIR
@@ -11,6 +12,7 @@ STORE_DIR.mkdir(parents=True, exist_ok=True)
 _BASELINE = STORE_DIR / "baseline.json"
 _LAYOUT = STORE_DIR / "layout.json"
 _HOME_ID = STORE_DIR / "home_id.txt"
+_PAIRINGS = STORE_DIR / "esp_pairings.json"
 
 
 def _write(path: Path, data: dict):
@@ -52,3 +54,29 @@ def load_home_id() -> str | None:
         return home_id or None
     except FileNotFoundError:
         return None
+
+
+def save_pairing(home_id: str, mappings: dict[int, str]):
+    payload = _read(_PAIRINGS) or {"homes": {}}
+    payload["homes"][home_id] = {
+        "home_id": home_id,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "mac_mappings": [
+            {"esp_num": esp_num, "mac": mac}
+            for esp_num, mac in sorted(mappings.items())
+        ],
+    }
+    _write(_PAIRINGS, payload)
+    log.info("pairing stored (%s, %d nodes)", home_id, len(mappings))
+
+
+def load_pairing(home_id: str) -> dict[int, str]:
+    payload = _read(_PAIRINGS) or {}
+    home_data = payload.get("homes", {}).get(home_id, {})
+    mappings = {}
+    for item in home_data.get("mac_mappings", []):
+        try:
+            mappings[int(item["esp_num"])] = str(item["mac"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return mappings

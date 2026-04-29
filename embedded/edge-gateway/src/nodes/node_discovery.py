@@ -12,8 +12,9 @@ logger = logging.getLogger(__name__)
 class NodeDiscovery:
     """Listen for HELLO packets and keep the node registry fresh."""
 
-    def __init__(self, registry: NodeRegistry) -> None:
+    def __init__(self, registry: NodeRegistry, on_pairing_signal=None) -> None:
         self._registry = registry
+        self._on_pairing_signal = on_pairing_signal
         self._sock: socket.socket | None = None
         self._running = False
 
@@ -21,13 +22,22 @@ class NodeDiscovery:
     def _parse(payload: str, src_ip: str):
         try:
             data = json.loads(payload)
+            msg_type = str(data.get("type", "HELLO")).upper()
+            mac = str(data.get("mac", "")).strip().upper()
+            if msg_type == "PAIRING_SIGNAL":
+                return {"type": msg_type, "mac": mac}
             role_str = str(data.get("role", "")).upper()
             role = NodeRole.TX if role_str == "TX" else NodeRole.RX
-            mac = str(data.get("mac", "")).strip()
             node_id = int(data.get("node_id", 0))
-            return src_ip, mac, node_id, role
+            return {
+                "type": msg_type,
+                "ip": src_ip,
+                "mac": mac,
+                "node_id": node_id,
+                "role": role,
+            }
         except (json.JSONDecodeError, TypeError, ValueError):
-            return None, None, None, None
+            return None
 
     def _recv_loop(self) -> None:
         assert self._sock is not None
@@ -35,7 +45,17 @@ class NodeDiscovery:
             try:
                 data, (src_ip, _) = self._sock.recvfrom(256)
                 payload = data.decode(errors="ignore").strip()
-                ip, mac, node_id, role = self._parse(payload, src_ip)
+                msg = self._parse(payload, src_ip)
+                if not msg:
+                    continue
+                if msg["type"] == "PAIRING_SIGNAL":
+                    if self._on_pairing_signal:
+                        self._on_pairing_signal(msg["mac"])
+                    continue
+                ip = msg["ip"]
+                mac = msg["mac"]
+                node_id = msg["node_id"]
+                role = msg["role"]
                 if ip and mac and node_id:
                     self._registry.register(ip, mac, node_id, role)
                     logger.info(

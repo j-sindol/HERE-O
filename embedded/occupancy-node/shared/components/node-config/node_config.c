@@ -45,6 +45,12 @@ static const occupancy_tx_debug_led_config_t TX_DEBUG_LED_CONFIG = {
     .active_high = true,
 };
 
+static const occupancy_pairing_button_config_t PAIRING_BUTTON_CONFIG = {
+    .enabled    = true,
+    .gpio_num   = 0,
+    .active_low = true,
+};
+
 const occupancy_node_identity_t *node_config_get_node_identity(void)
 {
     return &NODE_IDENTITY;
@@ -78,4 +84,9 @@ const occupancy_csi_debug_config_t *node_config_get_csi_debug_config(void)
 const occupancy_tx_debug_led_config_t *node_config_get_tx_debug_led_config(void)
 {
     return &TX_DEBUG_LED_CONFIG;
+}
+
+const occupancy_pairing_button_config_t *node_config_get_pairing_button_config(void)
+{
+    return &PAIRING_BUTTON_CONFIG;
 }
