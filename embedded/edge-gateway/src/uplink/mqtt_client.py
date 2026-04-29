@@ -160,35 +160,18 @@ class MQTTClient:
         status: str,
         location_zone: list,
         alive_node: list,
-        tmp: float,
     ) -> None:
-        home_id = self._home_id
-        if not home_id or not self._connected:
+        hid = self.state.home_id
+        if not hid:
             return
         payload = json.dumps(
             {
-                "home_id": home_id,
+                "home_id": hid,
                 "person_count": person_count,
                 "status": status,
                 "location_zone": location_zone,
                 "alive_node": alive_node,
-                "tmp": tmp,
-                "timestamp": _utcnow(),
+                "timestamp": _ts(),
             }
         )
-        self._client.publish(topic_occupancy(home_id), payload, qos=0)
-
-    # ── Accessors ─────────────────────────────────────────────────────────────
-
-    def get_layout(self) -> Optional[dict]:
-        return self._layout
-
-    def get_baseline(self) -> Optional[dict]:
-        return self._baseline
-
-    def get_home_id(self) -> Optional[str]:
-        return self._home_id
-
-    @property
-    def is_connected(self) -> bool:
-        return self._connected
+        self._client.publish(f"hereo/{hid}/event/occupancy", payload, qos=0)

@@ -7,6 +7,7 @@ from core.config import (
     HEALTHCHECK_SECS,
     OCCUPANCY_SECS,
     TX_ROTATION_INTERVAL_S,
+    TX_REBOOT_BUDGET_S,
     TDM_PACKET_COUNT,
     TDM_INTERVAL_MS,
     TDM_GUARD_TIME_MS,
@@ -103,13 +104,19 @@ async def main():
             await asyncio.sleep(OCCUPANCY_SECS)
             if state.is_scanning:
                 result = engine.detect(mqtt.baseline, mqtt.layout)
-                mqtt.publish_occupancy(result)
+                mqtt.publish_occupancy(
+                    person_count=result["person_count"],
+                    status=result["status"],
+                    location_zone=result["location_zone"],
+                    alive_node=node_tracker.alive_nodes(),
+                )
 
     async def tx_rotation_loop():
         interval = TX_ROTATION_INTERVAL_S
         if interval <= 0:
-            # burst 완료 시간 자동 계산 + 20% 여유
-            interval = (TDM_PACKET_COUNT * TDM_INTERVAL_MS + TDM_GUARD_TIME_MS) / 1000 * 1.2
+            # burst 시간 + ESP 재부팅/AP 전환/wlan0 재연결 여유
+            burst_s = (TDM_PACKET_COUNT * TDM_INTERVAL_MS + TDM_GUARD_TIME_MS) / 1000
+            interval = burst_s + TX_REBOOT_BUDGET_S
         log.info("TX rotation interval: %.2fs", interval)
         while True:
             await asyncio.sleep(interval)

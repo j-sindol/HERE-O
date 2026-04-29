@@ -118,16 +118,26 @@ class RoleController:
             logger.warning("rotate_tx: no alive nodes")
             return None
 
-        old_tx = self._registry.get_tx()
-        rx_nodes = [node for node in alive_nodes if old_tx is None or node.mac != old_tx.mac]
-        if not rx_nodes:
-            logger.warning("rotate_tx: no RX nodes to promote")
+        if len(alive_nodes) < 2:
+            logger.debug("rotate_tx: only 1 node, skipping rotation")
             return None
 
-        rx_nodes.sort(key=lambda node: (node.esp_num is None, node.esp_num or 0, node.mac))
-        new_tx_mac = rx_nodes[0].mac
-        new_rx_macs = [node.mac for node in alive_nodes if node.mac != new_tx_mac]
+        # esp_num 순서로 정렬, None은 뒤로
+        sorted_nodes = sorted(
+            alive_nodes,
+            key=lambda n: (n.esp_num is None, n.esp_num or 0, n.mac),
+        )
 
-        self.switch_role(new_tx_mac, new_rx_macs)
-        logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx_mac)
-        return new_tx_mac
+        old_tx = self._registry.get_tx()
+        if old_tx is None:
+            new_tx = sorted_nodes[0]
+        else:
+            # 현재 TX의 다음 인덱스 → round-robin
+            indices = [i for i, n in enumerate(sorted_nodes) if n.mac == old_tx.mac]
+            cur_idx = indices[0] if indices else -1
+            new_tx = sorted_nodes[(cur_idx + 1) % len(sorted_nodes)]
+
+        new_rx_macs = [n.mac for n in alive_nodes if n.mac != new_tx.mac]
+        self.switch_role(new_tx.mac, new_rx_macs)
+        logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
+        return new_tx.mac

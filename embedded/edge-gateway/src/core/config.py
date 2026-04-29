@@ -77,6 +77,8 @@ SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
 SWITCH_INTERVAL_MS = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
 SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "3"))
 TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
+# ESP reboot + AP handoff + wlan0 reconnect 에 필요한 여유 시간
+TX_REBOOT_BUDGET_S = int(os.getenv("TX_REBOOT_BUDGET_S", "15"))
 
 # Compatibility aliases for the refactored gateway modules.
 CSI_PORT = CSI_UDP_PORT
