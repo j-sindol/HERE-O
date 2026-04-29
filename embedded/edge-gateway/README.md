@@ -56,7 +56,7 @@ This split is important because the Python gateway does not manage Wi-Fi associa
 `edge-gateway` does not automatically reconnect `wlan0` to the current TX ESP AP in Python code.
 
 What the application does:
-- listens on UDP `9000` for `HELLO` and `PAIRING_SIGNAL`
+- listens on UDP `9000` for `HELLO` and `BUTTON_EVENT`
 - listens on UDP `5001` for CSI uplink
 - sends `SWITCH_ROLE` / `STOP` via UDP broadcast `5002`
 - connects to MQTT through the configured external path
@@ -112,9 +112,11 @@ Pairing is one-time logical registration, not per-switch re-registration.
 - the button press emits `BUTTON_EVENT(mac=...)` first
 - the pressed ESP reboots locally into `TX` and opens `CSI_TEST_AP`
 - RPi pairs only when both `BUTTON_EVENT` and `HELLO(role=TX, mac=...)` match
-- RPi immediately sends `SET_ROLE -> RX` to return that board to `RX`
+- RPi immediately sends persistent `SET_ROLE -> RX` to return that board to `RX`
 - pairing does not require `layout` in advance; `esp_num` is assigned sequentially as `1, 2, 3, ...`
 - result is persisted in `/tmp/edge-gateway/esp_pairings.json`
+- button-driven `RX -> TX` is temporary and must not be stored in NVS
+- initial TX selection is persistent and is stored in NVS
 
 After that:
 - TX/RX may switch many times
@@ -131,11 +133,11 @@ After the last board is paired:
 ## Operational Sequence
 
 1. Flash each ESP with the same firmware image; physical identity is derived from the board MAC.
-2. Ensure exactly one node boots as initial TX AP if your current embedded branch requires it.
+2. Ensure all boards start from default `RX`.
 3. On RPi, connect `wlan0` to `CSI_TEST_AP`.
 4. Start the `watch_csi_ap.sh` loop.
 5. Start `edge-gateway`.
-6. Publish `home-assignment` and `layout` through MQTT.
+6. Publish `home-assignment` through MQTT. `layout` is optional for pairing itself.
 7. Perform one-time pairing through BOOT button order.
 8. Run FIRE / RESCUE / BASELINE flows.
 
@@ -147,13 +149,12 @@ RPi log checkpoints:
 - `pairing armed (...)`
 - `node registered: ...`
 - `paired esp_num=... -> mac=...`
-- `pairing complete (...) - press a paired ESP button once more to select initial TX`
 - `initial TX selected: esp_num=... mac=...`
 - `pairing restored (...)`
 
 ESP log checkpoints:
 - `HELLO: {...}`
-- `PAIRING_SIGNAL: {...}`
+- `BUTTON_EVENT: {...}`
 - CSI enable step logs
 
 ## Identity Model
