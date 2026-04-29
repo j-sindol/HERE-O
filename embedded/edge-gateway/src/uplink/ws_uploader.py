@@ -118,7 +118,7 @@ class BaselineUploader:
         return {
             "type": "csi_frame",
             "home_id": hid,
-            "esp_num": raw.get("tx_node_id"),
+            "esp_num": raw.get("tx_esp_num"),
             "sequence": self._seq,
             "freq_mhz": FREQ_MHZ,
             "rssi": raw.get("rssi", 0),

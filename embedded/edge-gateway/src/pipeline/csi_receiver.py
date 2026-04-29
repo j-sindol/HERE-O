@@ -32,22 +32,22 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         except json.JSONDecodeError:
             return
 
-        tx = frame.get("tx_node_id")
-        rx = frame.get("rx_node_id")
+        tx = frame.get("tx_esp_num")
+        rx = frame.get("rx_esp_num")
         csi = frame.get("raw_csi")
 
         if tx is None or rx is None or not csi:
             return
 
-        tx_esp = self._registry.resolve_esp_num(int(tx))
-        rx_esp = self._registry.resolve_esp_num(int(rx))
+        tx_esp = int(tx)
+        rx_esp = int(rx)
 
         self._tracker.update(rx_esp)
         self._engine.push(tx_esp, rx_esp, csi)
 
         if self._state.mode == Mode.BASELINE_LEARNING:
-            frame["tx_node_id"] = tx_esp
-            frame["rx_node_id"] = rx_esp
+            frame["tx_esp_num"] = tx_esp
+            frame["rx_esp_num"] = rx_esp
             try:
                 self._ws_queue.put_nowait(frame)
             except asyncio.QueueFull:
