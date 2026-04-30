@@ -155,6 +155,7 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+embedded/occupancy-node/shared/components/node-config/include/secret.h
 
 # Spyder project settings
 .spyderproject
