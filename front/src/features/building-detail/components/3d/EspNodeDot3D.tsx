@@ -3,11 +3,11 @@ import { Text } from '@react-three/drei'
 type Props = {
   x: number
   y: number
-  nodeId: string
+  espNum: number
 }
 
-export function EspNodeDot3D({ x, y, nodeId }: Props) {
-  const label = nodeId.split('-').pop() ?? nodeId
+export function EspNodeDot3D({ x, y, espNum }: Props) {
+  const label = String(espNum)
   return (
     <group position={[x, 0.35, y]}>
       <mesh>

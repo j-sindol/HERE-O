@@ -5,7 +5,6 @@ import type { Group } from 'three'
 type Props = {
   x: number
   y: number // 2D y = 3D z
-  nodeId: string
   espNum: number
   onDragStart: () => void
   onUpdateEnd: (x: number, z: number) => void
