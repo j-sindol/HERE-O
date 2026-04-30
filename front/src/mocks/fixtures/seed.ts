@@ -6,7 +6,8 @@ export function loadSeed(): void {
   const FLOOR_PLAN_ID = 4001
   const HOME_PLAN_ID = 4002
   const INCIDENT_ID = 7001
-  const TARGET_HOME = 'HOME-A304-1201'
+  // homeId 형식: HOME-{buildingId}-{floor02d}{seq02d}
+  const TARGET_HOME = 'HOME-1001-1201'
 
   // ── Building ──────────────────────────────────────────────────────────────
   const floors = Array.from({ length: 12 }, (_, i) => ({
@@ -18,7 +19,6 @@ export function loadSeed(): void {
     buildingId,
     name: '한빛아파트 101동',
     address: '서울특별시 강남구 테헤란로 123',
-    buildingCode: 'A304',
     floors,
     activeIncidentId: INCIDENT_ID,
     createdAt: ts,
@@ -29,7 +29,7 @@ export function loadSeed(): void {
     for (let seq = 1; seq <= 4; seq++) {
       const floorStr = String(floor).padStart(2, '0')
       const seqStr = String(seq).padStart(2, '0')
-      const homeId = `HOME-A304-${floorStr}${seqStr}`
+      const homeId = `HOME-${buildingId}-${floorStr}${seqStr}`
       db.homes.set(homeId, {
         homeId,
         buildingId,
@@ -47,12 +47,13 @@ export function loadSeed(): void {
   const home1201 = db.homes.get(TARGET_HOME)!
   home1201.homePlanId = HOME_PLAN_ID
   home1201.floorPlanZoneId = 'zone-1'
-  home1201.rpiDeviceId = 'RPI-A304-MAC-AA:BB:CC:DD:EE:FF'
-  home1201.fireSensorSerial = 'FS-A304-7F12-9933'
+  home1201.rpiDeviceId = 'RPI-MAC-AA:BB:CC:DD:EE:FF'
+  home1201.fireSensorSerial = 'FS-7F12-9933'
 
-  db.espNodes.set('esp-1201-1', { nodeId: 'esp-1201-1', espNum: 1, x: 1.2, y: 0.8, homeId: TARGET_HOME })
-  db.espNodes.set('esp-1201-2', { nodeId: 'esp-1201-2', espNum: 2, x: 4.5, y: 1.4, homeId: TARGET_HOME })
-  db.espNodes.set('esp-1201-3', { nodeId: 'esp-1201-3', espNum: 3, x: 0.8, y: 4.1, homeId: TARGET_HOME })
+  // espNodes key: `${homeId}:${espNum}`
+  db.espNodes.set(`${TARGET_HOME}:1`, { espNum: 1, x: 1.2, y: 0.8, homeId: TARGET_HOME })
+  db.espNodes.set(`${TARGET_HOME}:2`, { espNum: 2, x: 4.5, y: 1.4, homeId: TARGET_HOME })
+  db.espNodes.set(`${TARGET_HOME}:3`, { espNum: 3, x: 0.8, y: 4.1, homeId: TARGET_HOME })
 
   // ── Floor plans ───────────────────────────────────────────────────────────
   db.floorPlans.set(FLOOR_PLAN_ID, {
