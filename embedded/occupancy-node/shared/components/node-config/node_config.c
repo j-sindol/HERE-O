@@ -1,17 +1,33 @@
 #include "node_config.h"
 
+#if __has_include("secret.h")
+#include "secret.h"
+#endif
+
+#ifndef OCCUPANCY_WIFI_SSID
+#define OCCUPANCY_WIFI_SSID "CSI_TEST_AP"
+#endif
+
+#ifndef OCCUPANCY_WIFI_PASSWORD
+#define OCCUPANCY_WIFI_PASSWORD "12345678"
+#endif
+
+#ifndef OCCUPANCY_WIFI_CHANNEL
+#define OCCUPANCY_WIFI_CHANNEL 1
+#endif
+
 static const occupancy_ap_config_t AP_CONFIG = {
-    .ssid = "CSI_TEST_AP",
-    .password = "12345678",
-    .channel = 1,
+    .ssid = OCCUPANCY_WIFI_SSID,
+    .password = OCCUPANCY_WIFI_PASSWORD,
+    .channel = OCCUPANCY_WIFI_CHANNEL,
     .authmode = WIFI_AUTH_WPA2_PSK,
     .max_connection = 8,
 };
 
 static const occupancy_sta_config_t STA_CONFIG = {
-    .ssid = "CSI_TEST_AP",
-    .password = "12345678",
-    .channel = 1,
+    .ssid = OCCUPANCY_WIFI_SSID,
+    .password = OCCUPANCY_WIFI_PASSWORD,
+    .channel = OCCUPANCY_WIFI_CHANNEL,
 };
 
 static const occupancy_udp_config_t UDP_CONFIG = {
@@ -22,7 +38,7 @@ static const occupancy_udp_config_t UDP_CONFIG = {
 };
 
 static const occupancy_radio_config_t RADIO_CONFIG = {
-    .wifi_channel = 1,
+    .wifi_channel = OCCUPANCY_WIFI_CHANNEL,
     .disable_power_save = true,
 };
 

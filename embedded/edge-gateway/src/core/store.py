@@ -13,6 +13,7 @@ _BASELINE = STORE_DIR / "baseline.json"
 _LAYOUT = STORE_DIR / "layout.json"
 _HOME_ID = STORE_DIR / "home_id.txt"
 _PAIRINGS = STORE_DIR / "esp_pairings.json"
+_INITIAL_TX = STORE_DIR / "initial_tx.json"
 
 
 def _write(path: Path, data: dict):
@@ -80,3 +81,24 @@ def load_pairing(home_id: str) -> dict[int, str]:
         except (KeyError, TypeError, ValueError):
             continue
     return mappings
+
+
+def save_initial_tx(home_id: str, mac: str):
+    payload = _read(_INITIAL_TX) or {"homes": {}}
+    payload["homes"][home_id] = {
+        "home_id": home_id,
+        "mac": mac.strip().upper(),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _write(_INITIAL_TX, payload)
+    log.info("initial TX stored (%s -> %s)", home_id, mac.strip().upper())
+
+
+def load_initial_tx(home_id: str) -> str | None:
+    payload = _read(_INITIAL_TX) or {}
+    home_data = payload.get("homes", {}).get(home_id, {})
+    mac = home_data.get("mac")
+    if not isinstance(mac, str):
+        return None
+    mac = mac.strip().upper()
+    return mac or None

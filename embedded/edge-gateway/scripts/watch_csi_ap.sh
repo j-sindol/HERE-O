@@ -6,6 +6,7 @@ CONNECT_SCRIPT="$SCRIPT_DIR/connect_csi_ap.sh"
 
 IFACE="${IFACE:-wlan0}"
 SSID="${SSID:-CSI_TEST_AP}"
+CHANNEL="${CHANNEL:-1}"
 INTERVAL_SECS="${INTERVAL_SECS:-5}"
 STATUS_EVERY="${STATUS_EVERY:-6}"
 
@@ -20,7 +21,7 @@ while true; do
   iteration=$((iteration + 1))
   if [[ "$current_ssid" != "$SSID" ]]; then
     echo "[watch_csi_ap] ssid='$current_ssid' expected='$SSID' -> reconnecting $IFACE"
-    IFACE="$IFACE" SSID="$SSID" "$CONNECT_SCRIPT" || true
+    IFACE="$IFACE" SSID="$SSID" CHANNEL="$CHANNEL" "$CONNECT_SCRIPT" || true
   elif (( iteration % STATUS_EVERY == 0 )); then
     echo "[watch_csi_ap] $IFACE connected to $current_ssid"
   fi

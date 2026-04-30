@@ -1,6 +1,6 @@
 import logging
 
-from core.store import load_pairing, save_pairing
+from core.store import load_initial_tx, load_pairing, save_initial_tx, save_pairing
 from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.role_controller import RoleController
 
@@ -16,6 +16,7 @@ class PairingManager:
         self._active = False
         self._eligible_initial_tx: set[str] = set()
         self._pending_button_macs: set[str] = set()
+        self._selected_initial_tx_mac: str | None = None
 
     def configure(self, home_id: str | None, layout: dict | None) -> None:
         if home_id:
@@ -30,11 +31,18 @@ class PairingManager:
             self._active = False
             self._eligible_initial_tx = set(saved.values())
             self._pending_button_macs.clear()
+            self._selected_initial_tx_mac = load_initial_tx(self._home_id)
             log.info(
                 "pairing restored (%s, %d nodes)",
                 self._home_id,
                 len(saved),
             )
+            if self._selected_initial_tx_mac:
+                log.info(
+                    "initial TX restored (%s -> %s)",
+                    self._home_id,
+                    self._selected_initial_tx_mac,
+                )
             return
 
         if self._active or self._assigned:
@@ -44,6 +52,7 @@ class PairingManager:
         self._active = True
         self._eligible_initial_tx.clear()
         self._pending_button_macs.clear()
+        self._selected_initial_tx_mac = None
 
     def handle_signal(self, mac: str) -> None:
         if not self._home_id:
@@ -55,7 +64,10 @@ class PairingManager:
 
         self._pending_button_macs.add(mac)
         if self._active and mac in self._assigned.values() and mac not in self._eligible_initial_tx:
-            log.info("button event received from already paired mac=%s - waiting for RX restore before TX selection", mac)
+            log.info(
+                "button event received from already paired mac=%s - waiting for RX restore before TX selection",
+                mac,
+            )
             return
         log.info("button event received from mac=%s", mac)
 
@@ -63,33 +75,50 @@ class PairingManager:
         mac = mac.strip().upper()
         if not mac:
             return
+
         self._role_controller.observe_role(mac, role)
+
         if role == NodeRole.RX and mac in self._assigned.values():
             self._eligible_initial_tx.add(mac)
             return
+
         if role != NodeRole.TX:
             return
-        # 이미 페어링된 MAC이 TX로 남아있으면 pending 여부 무관하게 RX로 복귀 재시도
-        # (단, eligible_initial_tx면 initial TX 선택 흐름으로 진행)
+
+        # After pairing ends, the explicitly selected initial TX must stay TX
+        # until scan-mode switching takes over.
+        if not self._active and self._selected_initial_tx_mac == mac:
+            log.info("paired mac=%s remains TX as selected initial TX", mac)
+            return
+
+        # While pairing is active, a paired board that is still advertising as TX
+        # before becoming eligible for initial selection should be pushed back to RX.
         if mac in self._assigned.values() and mac not in self._eligible_initial_tx:
             log.info("paired mac=%s is still TX - retrying SET_ROLE -> RX", mac)
             self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
             return
+
         if self._active and mac not in self._assigned.values():
             self._pending_button_macs.add(mac)
+
         if mac not in self._pending_button_macs:
             return
+
         if self._active:
             if mac in self._assigned.values() and mac in self._eligible_initial_tx:
                 self._active = False
-                self._pending_button_macs.discard(mac)
+                self._selected_initial_tx_mac = mac
+                self._pending_button_macs.clear()
+                save_initial_tx(self._home_id, mac)
                 self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
                 return
+
             if mac in self._assigned.values():
                 log.info("paired mac=%s is still TX - retrying SET_ROLE -> RX", mac)
                 self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
                 return
+
             self._pair_tx_node(mac)
 
     def _pair_tx_node(self, mac: str) -> None:
