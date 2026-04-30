@@ -4,6 +4,9 @@ import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
+import { FloorPlan3D, type ZoneStatus3D } from './components/FloorPlan3D'
+import { RenderModeToggle } from './components/RenderModeToggle'
+import { useRenderMode } from '@/hooks/useRenderMode'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
@@ -18,7 +21,9 @@ import { deleteEspNode } from '@/features/building-install/api/deleteEspNode'
 import { triggerBaseline } from '@/features/building-install/api/triggerBaseline'
 import { getBaseline } from '@/features/building-install/api/getBaseline'
 import { getBaselineHistory } from '@/features/building-install/api/getBaselineHistory'
-import { EspPlacementCanvas, type DraftEspNode } from './components/EspPlacementCanvas'
+import { startRescue } from '@/features/building-install/api/startRescue'
+import { type DraftEspNode } from './components/EspPlacementCanvas'
+import { Esp3DPlacementCanvas } from './components/Esp3DPlacementCanvas'
 import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
 import type {
   BuildingDetail as BuildingDetailType,
@@ -717,6 +722,9 @@ function HomeInstallPanel({
       <div className="border-t border-border-subtle pt-3">
         <BaselineSection homeId={home.homeId} />
       </div>
+      <div className="border-t border-border-subtle pt-3">
+        <RescueSection homeId={home.homeId} onTriggered={onSaved} />
+      </div>
     </div>
   )
 }
@@ -907,27 +915,7 @@ type EspNodeRowProps = {
 }
 
 function EspNodeRow({ esp, onSaved }: EspNodeRowProps) {
-  const [editing, setEditing] = useState(false)
-  const [x, setX] = useState(String(esp.x))
-  const [y, setY] = useState(String(esp.y))
-  const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
-
-  async function handleUpdate() {
-    const nx = parseFloat(x)
-    const ny = parseFloat(y)
-    if (isNaN(nx) || isNaN(ny)) return
-    setSaving(true)
-    try {
-      await updateEspNode(esp.nodeId, nx, ny)
-      toast.success(`${esp.nodeId} 좌표가 수정되었습니다.`)
-      setEditing(false)
-      onSaved()
-    } catch (err) {
-      handleApiError(err)
-      setSaving(false)
-    }
-  }
 
   async function handleDelete() {
     setDeleting(true)
@@ -942,70 +930,23 @@ function EspNodeRow({ esp, onSaved }: EspNodeRowProps) {
   }
 
   return (
-    <div className="flex flex-col gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
-      <div className="flex items-center justify-between gap-1">
+    <div className="flex items-center justify-between gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
+      <div className="flex flex-col gap-0.5">
         <span className="font-mono text-text-secondary">
           {esp.espNum}. {esp.nodeId}
         </span>
-        <div className="flex gap-1">
-          <button
-            type="button"
-            onClick={() => setEditing((v) => !v)}
-            className="rounded px-1.5 py-0.5 text-text-muted hover:text-action-primary"
-          >
-            수정
-          </button>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={deleting}
-            className="rounded px-1.5 py-0.5 text-text-muted hover:text-status-fire disabled:opacity-40"
-          >
-            {deleting ? '…' : '삭제'}
-          </button>
-        </div>
-      </div>
-
-      {editing && (
-        <div className="flex flex-col gap-1 pt-1">
-          <div className="flex items-center gap-1">
-            <span className="w-4 text-text-muted">x</span>
-            <input
-              type="number"
-              step="0.1"
-              value={x}
-              onChange={(e) => setX(e.target.value)}
-              disabled={saving}
-              className="w-full rounded border border-border-default bg-surface-raised px-1.5 py-0.5 text-[11px] font-mono text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
-            />
-          </div>
-          <div className="flex items-center gap-1">
-            <span className="w-4 text-text-muted">y</span>
-            <input
-              type="number"
-              step="0.1"
-              value={y}
-              onChange={(e) => setY(e.target.value)}
-              disabled={saving}
-              className="w-full rounded border border-border-default bg-surface-raised px-1.5 py-0.5 text-[11px] font-mono text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={handleUpdate}
-            disabled={saving}
-            className="rounded bg-action-primary px-2 py-0.5 text-[11px] font-semibold text-white disabled:opacity-40"
-          >
-            {saving ? '저장 중…' : '저장'}
-          </button>
-        </div>
-      )}
-
-      {!editing && (
         <span className="text-text-muted">
           x {esp.x} / y {esp.y}
         </span>
-      )}
+      </div>
+      <button
+        type="button"
+        onClick={handleDelete}
+        disabled={deleting}
+        className="rounded px-1.5 py-0.5 text-text-muted hover:text-status-fire disabled:opacity-40"
+      >
+        {deleting ? '…' : '삭제'}
+      </button>
     </div>
   )
 }
@@ -1116,17 +1057,26 @@ function EspPlacementPanel({
       </div>
 
       <p className="text-[11px] text-text-muted">
-        도면을 클릭해 ESP 위치를 추가하세요. 회색 점 = 기존 등록. 파란 점 = 새로 추가.
+        도면 클릭 → 새 ESP 추가(파란 점). 기존 ESP(주황 점)는 드래그해서 위치 수정.
       </p>
 
       <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-        <EspPlacementCanvas
+        <Esp3DPlacementCanvas
           polygonJson={polygonJson}
           existingNodes={home.espNodes}
           draftNodes={draftNodes}
           selectedDraftId={selectedDraftId}
           onAddNode={handleAddNode}
           onSelectDraft={setSelectedDraftId}
+          onUpdateExistingNode={async (nodeId, x, y) => {
+            try {
+              await updateEspNode(nodeId, x, y)
+              toast.success(`${nodeId} 좌표가 수정되었습니다.`)
+              onDone()
+            } catch (err) {
+              handleApiError(err)
+            }
+          }}
         />
       </div>
 
@@ -1328,6 +1278,68 @@ function BaselineSection({ homeId }: { homeId: string }) {
 }
 
 // ---------------------------------------------------------------------------
+// [315] RESCUE 시작 트리거
+// ---------------------------------------------------------------------------
+function RescueSection({ homeId, onTriggered }: { homeId: string; onTriggered: () => void }) {
+  const [confirm, setConfirm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function handleStart() {
+    setSaving(true)
+    try {
+      await startRescue(homeId)
+      toast.success('RESCUE 모드가 시작되었습니다.')
+      onTriggered()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+      setConfirm(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        긴급 구조
+      </span>
+      {!confirm ? (
+        <button
+          type="button"
+          onClick={() => setConfirm(true)}
+          className="rounded border border-status-critical/50 px-3 py-1.5 text-[12px] font-semibold text-status-critical transition hover:bg-status-critical/10"
+        >
+          RESCUE 시작
+        </button>
+      ) : (
+        <div className="flex flex-col gap-1.5 rounded border border-status-critical/40 bg-surface-base p-2">
+          <span className="text-[11px] text-text-secondary">
+            이 세대에 RESCUE 모드를 시작합니까?
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              onClick={handleStart}
+              disabled={saving}
+              className="flex-1 rounded bg-status-critical px-2 py-1 text-[11px] font-bold text-white disabled:opacity-50"
+            >
+              {saving ? '시작 중…' : '확인'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirm(false)}
+              disabled={saving}
+              className="flex-1 rounded border border-border-default px-2 py-1 text-[11px] text-text-muted hover:text-text-secondary disabled:opacity-50"
+            >
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Monitoring view
 // ---------------------------------------------------------------------------
 type MonitoringViewProps = {
@@ -1391,6 +1403,7 @@ type FloorViewProps = {
 }
 
 function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorViewProps) {
+  const { mode: renderMode, toggle: toggleRenderMode } = useRenderMode()
   const floorPlan = floor.floorPlanRef ? detail.floorPlans[floor.floorPlanRef] : null
 
   const zoneStatuses: ZoneStatus[] = floor.homes
@@ -1424,13 +1437,25 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       <div className="flex flex-1 flex-col gap-3">
         {floorPlan ? (
           <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-            <FloorPlanCanvas
-              polygonJson={floorPlan.polygonJson}
-              zoneStatuses={zoneStatuses}
-              dimmedZoneIds={dimmedZoneIds}
-              selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
-              onZoneClick={handleZoneClick}
-            />
+            <RenderModeToggle mode={renderMode} onToggle={toggleRenderMode} />
+            {renderMode === '3d' ? (
+              <FloorPlan3D
+                polygonJson={floorPlan.polygonJson}
+                zoneStatuses={zoneStatuses as ZoneStatus3D[]}
+                dimmedZoneIds={dimmedZoneIds}
+                selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
+                onZoneClick={handleZoneClick}
+                className="h-full w-full"
+              />
+            ) : (
+              <FloorPlanCanvas
+                polygonJson={floorPlan.polygonJson}
+                zoneStatuses={zoneStatuses}
+                dimmedZoneIds={dimmedZoneIds}
+                selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
+                onZoneClick={handleZoneClick}
+              />
+            )}
           </div>
         ) : null}
 
@@ -1480,7 +1505,7 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
       {/* HOME plan canvas */}
       {homePlan ? (
         <div className="aspect-square w-full overflow-hidden rounded border border-border-subtle">
-          <FloorPlanCanvas polygonJson={homePlan} liveState={home.liveState} />
+          <FloorPlan3D polygonJson={homePlan} liveState={home.liveState} className="h-full w-full" />
         </div>
       ) : (
         <div className="flex aspect-square w-full items-center justify-center rounded border border-border-subtle text-[12px] text-text-muted">

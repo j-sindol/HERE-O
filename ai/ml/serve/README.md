@@ -522,6 +522,121 @@ HEREO_FP_MAX_E2E_SAMPLES=5 uv run pytest ../tests/ai/ml/serve/test_e2e_pipeline.
 
 → 본인이 결과 공유 시 Claude가 `ai/notebooks/evidence/2026-XX-XX-e2e-multi-sample.{md,json,png}` 별도 commit으로 정리.
 
+## 5-4.3 (S14P31A206-348) — Preview Split / Multi-unit Grouping
+
+한 PNG에 여러 세대 평면도(2~4 단위)가 존재하는 경우 BE 저장 단위를 정의하기 위한 **region 분할 + region별 metadata 재배정** 파이프라인.
+
+### Scope
+
+- ✅ **A 알고리즘 (anchor-based)**: SPA polygon에서 거실/주방/현관/욕실 anchor를 카운트 → priority 첫 번째 ≥ 2건 클래스로 deterministic clustering (numpy.argmin nearest, KMeans 미사용)
+- ✅ **internal whitespace post-refinement (4번째 region 보충)**: anchor cluster 후 region bbox 내부에 큰 gap이 있고 양쪽 polygon density·면적 임계 통과 시 추가 분할. DEH multi-floor 케이스(2층 + 옥탑이 한 cluster에 묶임) 해소 — 3중 guard(density 5% / sub-bbox area 5% / max_depth=1)로 over-split 방지.
+- ✅ **merge overlapping bboxes**: anchor cluster 중복 또는 over-split 잔존 보호 — IoU ≥ 0.30 인 bbox 쌍 union으로 merge.
+- ✅ **C 알고리즘 (whitespace fallback)**: A 실패 시 STR+SPA fillPoly mask projection profile에서 ≥ 5% gap 탐지 → horizontal 우선 vertical fallback
+- ✅ **single-region fallback**: A·C 모두 실패 시 전체 이미지 1개 region (013947302 회귀 보호)
+- ✅ **2-pass bbox**: anchor cluster bbox는 SPA만으로 작아질 수 있어, polygon 배정 후 STR+SPA 전체 points 기준 재계산 + 2% padding + 이미지 경계 clamp
+- ✅ **region_id deterministic 정렬**: y bin (max(20px, 10% image_h)) → x → reading order (top-to-bottom, left-to-right)
+- ✅ **OCR/polygon centroid → region 배정**: bbox 내부면 그 region, 아니면 nearest center
+- ✅ **region별 metadata 재생성**: 전체 이미지 metadata 복사 X — region 배정 OCR로 5-4.1 `extract_metadata` 재호출
+- ✅ **Pydantic wrapper**: `FloorplanPreviewResult` (multi region 포함, regions ≥ 1 강제), `FloorplanRegionResult` (region_id / bbox / metadata / polygons)
+- ✅ **diagnostic CLI**: 실 sample에서 internal split이 reject된 사유(gap/density/area) 수치 진단 — 추측 튜닝 대신 데이터 기반 임계 조정용 (`ml.serve.diagnose_preview_split`)
+
+**Scope 제외 (후속 task):**
+- region별 crop 재추론 (M1 segmentation 재실행) — 1차 scope 외
+- multi-unit 기준 IoU baseline 재해석 — 5-4.3 머지 후 별도 task
+- 평형/면적 값(70A㎡, 84A㎡, 2층, 옥탑층 등) 텍스트 정규화 — 5-4.1 OCR + 5-4.2 LLM normalization 영역
+- LLM 기반 metadata 정규화 — 5-4.2 backlog
+
+### 산출물
+
+- `ml/serve/preview_schema.py` — `FloorplanPreviewResult` / `FloorplanRegionResult` (Pydantic v2, `extra="forbid"`)
+- `ml/serve/preview_split.py` — `split_by_anchor`, `split_by_whitespace`, `split_single_region`, `refine_region_by_internal_whitespace`, `merge_overlapping_bboxes`, `sort_bboxes_reading_order`, `diagnose_internal_whitespace`, `ANCHOR_PRIORITY`
+- `ml/serve/preview_assigner.py` — `assign_polygons_to_regions`, `assign_ocr_to_regions`, `recompute_bbox_from_assigned`
+- `ml/serve/preview_pipeline.py` — `run_preview_pipeline` (E2E), `detect_split_bboxes` (A → C → single)
+- `ml/serve/extract_preview_metadata.py` — CLI + `--debug-overlay` flag (region bbox PNG 시각화)
+- `ml/serve/diagnose_preview_split.py` — developer/debug CLI (실 sample reject 사유 진단)
+- `tests/ai/ml/serve/test_preview_schema.py` — Pydantic schema 검증 (validation, JSON roundtrip, extra=forbid)
+- `tests/ai/ml/serve/test_preview_split.py` — anchor / whitespace / refine / merge 합성 테스트 (max_depth/density/area guard 단위 검증)
+- `tests/ai/ml/serve/test_preview_assigner.py` — region 배정 + 2-pass bbox clamp
+- `tests/ai/ml/serve/test_preview_pipeline.py` — pipeline E2E (single-unit 회귀 + 4 sample strict region count + bbox overlap < 0.30)
+
+### 임계값 (실 sample 진단 기반 결정)
+
+| 파라미터 | 값 | 근거 |
+|---|---|---|
+| `INTERNAL_REFINE_GAP_RATIO` | 0.05 | bbox dim의 5% 이상 빈 공간만 gap 후보 |
+| `INTERNAL_REFINE_DENSITY_RATIO` | 0.05 | gap 양쪽 polygon pixel density ≥ 5% (DEH 옥탑 12% 통과) |
+| `INTERNAL_REFINE_MIN_SUBBBOX_RATIO` | 0.05 | sub-bbox 면적 ≥ bbox의 5% (DEH 옥탑 8.4% 통과). diagnostic으로 측정 후 결정 |
+| `INTERNAL_REFINE_MAX_DEPTH` | 1 | 1단계 분할만 — over-split 1차 guard |
+| `MERGE_BBOX_IOU_THRESHOLD` | 0.30 | IoU ≥ 0.30 시 union merge — over-split 2차 guard |
+
+### 4 sample 실측 결과 (2026-04-29)
+
+| sample | algorithm | regions | 의미 영역 검증 |
+|---|---|---|---|
+| `APT_FP_STR_007564746` | anchor_living_room | **4** | 4 unit 평면도 정확 분리 |
+| `APT_FP_STR_013947302` | single_region | **1** | single-unit 회귀 보호 |
+| `APT_FP_STR_014442174` | anchor_living_room | **2** | 2 unit 정확 분리 |
+| `DEH_FP_STR_189546632` | anchor_living_room | **4** | 1층 / 2층 / 1층 변형 / 지붕·옥탑 분리 (이전 묶임 해소, internal split이 보충) |
+
+### CLI 실행
+
+```bash
+cd ai
+
+# 단위 테스트 (합성 + 실 sample auto-skip)
+uv run pytest ../tests/ai/ml/serve/test_preview_schema.py \
+              ../tests/ai/ml/serve/test_preview_split.py \
+              ../tests/ai/ml/serve/test_preview_assigner.py \
+              ../tests/ai/ml/serve/test_preview_pipeline.py -v
+
+# 단일 sample preview metadata 추출 + region overlay PNG
+# 주의: --debug-overlay는 store_true flag (경로 인자 받지 않음).
+#       overlay 위치는 --out 옆에 자동 생성 (<stem>_overlay.png).
+# 주의: APT는 .PNG (대문자), DEH는 .png (소문자) — 본 sample 저장 컨벤션.
+uv run python -m ml.serve.extract_preview_metadata \
+    --image /path/to/APT_FP_STR_007564746.PNG \
+    --out /tmp/preview.json \
+    --debug-overlay \
+    --no-ocr
+
+# Diagnostic CLI — internal split이 reject된 사유 수치 진단 (튜닝 전용)
+uv run python -m ml.serve.diagnose_preview_split \
+    --image /path/to/DEH_FP_STR_189546632.png \
+    --out /tmp/deh_diagnostic.json
+# 출력: 각 region bbox에 대해 gap 후보별 density / sub-bbox area / decision (PASS/REJECT_BY_*)
+```
+
+### BE contract (초안)
+
+```json
+{
+  "source_image": "/path/to/APT_FP_STR_007564746.PNG",
+  "original_shape": [H, W, 3],
+  "is_multi_unit": true,
+  "split_algorithm": "anchor_living_room",
+  "regions": [
+    {
+      "region_id": "region_0",
+      "bbox": [x_min, y_min, x_max, y_max],
+      "metadata": { "complex_name": "...", "unit_type": "84A", ... },
+      "polygons": { "STR": [...], "SPA": [...] },
+      "needs_review": false,
+      "crop_path": null,
+      "crop_info": null
+    }
+  ]
+}
+```
+
+`crop_path` / `crop_info`는 후속 task에서 region 단위 재추론 시 채움.
+
+### Evidence (4 sample 실측, 2026-04-29)
+
+- 4 sample 모두 region count + 의미 단위 overlay 시각 검증 통과
+- DEH multi-floor 케이스 (이전 anchor만으로는 2층+옥탑 묶임)는 `diagnose_preview_split`으로 reject 사유 측정 → `min_subbbox_area_ratio` 0.20 → 0.05로 데이터 기반 조정 → 4 region 분리 성공
+- pytest E2E (auto-skip 패턴): `test_pipeline_sample_region_count_matches_expected`, `test_pipeline_sample_regions_no_significant_overlap` — 환경에 sample 4건 모두 있을 때 strict assert
+- overlay PNG는 `temp/preview_split_refine_evidence_auto/` (gitignored) — MR body 첨부용
+
 ## 자료 출처 / 라이선스
 
 - **모델**: AI Hub 건축 도면 데이터 (dataSetSn=71465) — 한국정보화진흥원(NIA) 약관 준수, 연구·개발 비상업 용도

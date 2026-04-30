@@ -2,6 +2,7 @@ import { Client, type StompSubscription } from '@stomp/stompjs'
 import SockJS from 'sockjs-client'
 import { env } from '@/lib/env'
 import { parseEnvelope } from '@/lib/wsEnvelope'
+import { mockSubscribe } from '@/mocks/mockTransport'
 import type { WsEnvelope } from '@/types/ws'
 
 type AnyEnvelope = WsEnvelope<string, unknown>
@@ -12,13 +13,12 @@ const topicHandlers = new Map<string, Set<SubscriptionHandler>>()
 // topic → active STOMP subscription (invalidated on disconnect)
 const activeStompSubs = new Map<string, StompSubscription>()
 
+// Only activate real STOMP client when not in mock mode
 const stompClient = new Client({
   webSocketFactory: () => new SockJS(env.wsUrl) as unknown as WebSocket,
   reconnectDelay: 5000,
   onConnect: () => {
-    // Randomise next reconnect delay for jitter
     stompClient.reconnectDelay = 5000 + Math.trunc(Math.random() * 1500)
-    // Re-establish all registered topic subscriptions after connect / reconnect
     activeStompSubs.clear()
     for (const [topic, handlers] of topicHandlers.entries()) {
       if (handlers.size === 0) continue
@@ -37,22 +37,30 @@ const stompClient = new Client({
   },
 })
 
-stompClient.activate()
+if (!env.useMock) {
+  stompClient.activate()
+}
 
 /**
  * Subscribe to a STOMP topic.
+ * In mock mode routes through in-memory mockTransport instead of real STOMP.
  * Returns an unsubscribe function — call it on component unmount.
- * If the client is not yet connected the subscription will be activated
- * automatically once the connection is established (or re-established).
  */
 export function subscribe(topic: string, handler: SubscriptionHandler): () => void {
+  if (env.useMock) {
+    return mockSubscribe(topic, (raw) => {
+      const envelope = parseEnvelope<string, unknown>(raw)
+      if (envelope === null) return
+      handler(envelope)
+    })
+  }
+
   if (!topicHandlers.has(topic)) {
     topicHandlers.set(topic, new Set())
   }
   const handlers = topicHandlers.get(topic)!
   handlers.add(handler)
 
-  // If already connected and no underlying STOMP sub for this topic yet, create one now
   if (stompClient.connected && !activeStompSubs.has(topic)) {
     activeStompSubs.set(
       topic,
