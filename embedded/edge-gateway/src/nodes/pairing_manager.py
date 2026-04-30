@@ -63,10 +63,17 @@ class PairingManager:
         mac = mac.strip().upper()
         if not mac:
             return
+        self._role_controller.observe_role(mac, role)
         if role == NodeRole.RX and mac in self._assigned.values():
             self._eligible_initial_tx.add(mac)
             return
         if role != NodeRole.TX:
+            return
+        # 이미 페어링된 MAC이 TX로 남아있으면 pending 여부 무관하게 RX로 복귀 재시도
+        # (단, eligible_initial_tx면 initial TX 선택 흐름으로 진행)
+        if mac in self._assigned.values() and mac not in self._eligible_initial_tx:
+            log.info("paired mac=%s is still TX - retrying SET_ROLE -> RX", mac)
+            self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
             return
         if self._active and mac not in self._assigned.values():
             self._pending_button_macs.add(mac)

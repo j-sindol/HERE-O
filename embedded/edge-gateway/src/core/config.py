@@ -67,6 +67,9 @@ CTRL_BROADCAST = os.getenv("CTRL_BROADCAST", "255.255.255.255")
 DISCOVERY_PORT = int(os.getenv("DISCOVERY_PORT", "9000"))
 
 STORE_DIR = Path(os.getenv("STORE_DIR", "/tmp/edge-gateway"))
+BASELINE_RECORDINGS_DIR = Path(
+    os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
+)
 
 NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "60"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))

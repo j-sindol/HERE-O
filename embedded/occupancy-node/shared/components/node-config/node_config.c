@@ -33,7 +33,7 @@ static const occupancy_csi_debug_config_t CSI_DEBUG_CONFIG = {
 
 static const occupancy_tx_debug_led_config_t TX_DEBUG_LED_CONFIG = {
     .enabled = true,
-    .gpio_num = 48,
+    .gpio_num = 38,
     .active_high = true,
 };
 

@@ -208,3 +208,17 @@ ESP log checkpoints:
 - If `node registered` never appears, check `wlan0` first.
 - If `wlan0` is not attached to `CSI_TEST_AP`, ESP broadcast discovery and CSI uplink will not reach the RPi.
 - MQTT success on `eth0` does not imply ESP UDP traffic is reachable.
+
+## Baseline Recording
+
+When the gateway enters `BASELINE_LEARNING`, it now uploads CSI to the baseline WebSocket and also stores raw multi-RX CSI locally on the RPi.
+
+Local recordings are written under:
+
+```text
+${BASELINE_RECORDINGS_DIR:-${STORE_DIR}/baseline-recordings}/<home_id>/session-YYYYMMDDTHHMMSS/
+  session.json
+  frames.csi.jsonl
+```
+
+Each frame keeps `tx_mac`, `rx_mac`, `tx_esp_num`, `rx_esp_num`, `link_id`, `iq`, `rssi`, and `timestamp`, so baseline capture can be replayed or inspected offline even when one TX is observed by multiple RX nodes.
