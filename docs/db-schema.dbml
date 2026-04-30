@@ -1,0 +1,387 @@
+// ================================================================
+// HERE:O — DB 스키마 (ERDCloud / dbdiagram.io 임포트용 DBML)
+// ----------------------------------------------------------------
+// ERDCloud 사용법:
+//   1) https://www.erdcloud.com 접속
+//   2) "Create New Diagram" → 우상단 "Import" → "DBML" 선택
+//   3) 본 파일 내용 전체 붙여넣기
+// dbdiagram.io 사용법:
+//   1) https://dbdiagram.io 접속
+//   2) 좌측 에디터에 본 파일 내용 전체 붙여넣기
+// ----------------------------------------------------------------
+// 원본: docs/db-schema.md (이 파일은 그 ERD 시각화 사본)
+// ================================================================
+
+Project hereo {
+  database_type: 'PostgreSQL'
+  Note: '''
+  HERE:O 화재 대응 시스템 — PostgreSQL + MongoDB 이중 저장소
+  - PG: 구조화 메타·관계형 이력
+  - Mongo: 대용량·중첩 JSON (도면 polygon / raw CSI / baseline 값 본체)
+  - 교차 참조: PG 컬럼에 Mongo `_id` 또는 S3 key 저장
+  '''
+}
+
+// ================================================================
+// Enums (PostgreSQL CHECK 제약을 ERD상 enum으로 표현)
+// ================================================================
+
+Enum floor_plan_category {
+  FLOOR
+  HOME
+}
+
+Enum ocr_status_enum {
+  PENDING_UPLOAD
+  PROCESSING
+  DONE
+  FAILED
+}
+
+Enum baseline_trigger_reason_enum {
+  INSTALL
+  MANUAL_RECALIBRATION
+}
+
+Enum baseline_status_enum {
+  ACTIVE
+  SUPERSEDED
+  FAILED
+}
+
+Enum incident_mode_enum {
+  FIRE
+  RESCUE
+}
+
+Enum incident_status_enum {
+  ACTIVE
+  CLOSED
+}
+
+Enum vital_status_enum {
+  STABLE
+  WEAK
+  NONE
+  UNKNOWN
+}
+
+// ================================================================
+// PostgreSQL Tables
+// ================================================================
+
+Table building [headercolor: #2E86DE] {
+  building_id bigserial [pk]
+  name varchar(200) [not null]
+  address varchar(500) [not null]
+  floor_count int [not null, note: 'CHECK > 0']
+  created_at timestamptz [not null, default: `NOW()`]
+  deleted_at timestamptz [note: '소프트 삭제']
+
+  Indexes {
+    name [name: 'idx_building_name', note: 'gin trigram (pg_trgm)']
+    address [name: 'idx_building_address', note: 'gin trigram (pg_trgm)']
+  }
+}
+
+Table floor [headercolor: #2E86DE] {
+  building_id bigint [not null, note: 'ON DELETE CASCADE']
+  floor_number int [not null]
+  floor_plan_id bigint [note: 'NULL=미매핑. category=FLOOR 만 허용 (앱 검증)']
+  created_at timestamptz [not null, default: `NOW()`]
+
+  Indexes {
+    (building_id, floor_number) [pk]
+    floor_plan_id [name: 'idx_floor_plan_id']
+  }
+}
+
+Table home [headercolor: #2E86DE] {
+  home_id varchar(50) [pk, note: "'HOME-101-1201' 형식 (HOME-{buildingId}-{floor02d}{seq02d}). MQTT 토픽 변수와 동일"]
+  building_id bigint [not null]
+  floor_number int [not null]
+  home_seq int [not null, note: '층 내 순번 (1, 2, 3, ...)']
+  home_number varchar(20) [not null, note: "UI 라벨 ('1201호')"]
+  home_plan_id bigint [note: 'category=HOME 만 허용 (앱 검증)']
+  floor_plan_zone_id varchar(50) [note: '소속 층 FLOOR 도면 polygon zone 식별자']
+  created_at timestamptz [not null, default: `NOW()`]
+  deleted_at timestamptz [note: '소프트 삭제']
+
+  Indexes {
+    (building_id, floor_number, home_seq) [unique, name: 'uq_home_building_floor_seq']
+    building_id [name: 'idx_home_building']
+    (building_id, floor_number) [name: 'idx_home_building_floor']
+    home_plan_id [name: 'idx_home_plan_id']
+  }
+
+  Note: 'FK (building_id, floor_number) → floor.(building_id, floor_number)'
+}
+
+Table rpi_device [headercolor: #16A085] {
+  rpi_device_id varchar(100) [pk, note: "'RPI-MAC-...'"]
+  home_id varchar(50) [not null, unique, note: '세대당 1대']
+  registered_at timestamptz [not null, default: `NOW()`]
+  last_seen_at timestamptz [note: 'healthcheck 최종 수신']
+}
+
+Table fire_sensor [headercolor: #16A085] {
+  serial_number varchar(100) [pk, note: "'FS-7F12-9933'"]
+  home_id varchar(50) [not null, unique, note: '세대당 1대']
+  registered_at timestamptz [not null, default: `NOW()`]
+  last_seen_at timestamptz
+}
+
+Table esp_node [headercolor: #16A085] {
+  home_id varchar(50) [not null]
+  esp_num int [not null, note: '디바이스가 MQTT로 보내는 숫자 ID. 세대 내 고유']
+  x decimal(10,4) [not null, note: '집 도면 로컬 x (m)']
+  y decimal(10,4) [not null, note: '집 도면 로컬 y (m)']
+  registered_at timestamptz [not null, default: `NOW()`]
+  updated_at timestamptz [not null, default: `NOW()`]
+  last_seen_at timestamptz [note: 'occupancy alive_node 최종 포함 시각']
+
+  Indexes {
+    (home_id, esp_num) [pk]
+    home_id [name: 'idx_esp_node_home']
+  }
+}
+
+Table floor_plan [headercolor: #8E44AD] {
+  floor_plan_id bigserial [pk]
+  building_id bigint [not null]
+  category floor_plan_category [not null]
+  type_code varchar(20) [not null, note: "'A', 'B', ..."]
+  s3_image_key varchar(500) [not null, note: 'S3 원본 이미지 키']
+  mongo_doc_id varchar(100) [note: 'MongoDB floor_plans._id']
+  ocr_status ocr_status_enum [not null]
+  created_at timestamptz [not null, default: `NOW()`]
+  updated_at timestamptz [not null, default: `NOW()`]
+
+  Indexes {
+    (building_id, category, type_code) [unique, name: 'uq_floor_plan_building_category_type']
+    building_id [name: 'idx_floor_plan_building']
+    (building_id, category) [name: 'idx_floor_plan_category']
+  }
+
+  Note: '''
+  건물 단위로 공유되는 도면. category로 FLOOR/HOME 구분.
+  planRef는 DB 미저장: (category, building_id, type_code)로 계산.
+  '''
+}
+
+Table baseline [headercolor: #E67E22] {
+  baseline_id bigserial [pk]
+  home_id varchar(50) [not null]
+  baseline_version int [not null, note: '세대 내 단조증가']
+  session_id uuid [not null, note: 'WS 업로드 세션 ID (Mongo raw_csi_chunks.sessionId 참조)']
+  trigger_reason baseline_trigger_reason_enum [not null]
+  status baseline_status_enum [not null]
+  n_links int [not null]
+  n_subcarriers int [not null]
+  n_modes int [not null]
+  variance_explained decimal(6,4)
+  baseline_eigenvalue_count int
+  mongo_doc_id varchar(100) [note: 'MongoDB baseline_values._id']
+  calibrated_at timestamptz
+  triggered_at timestamptz [not null, default: `NOW()`]
+
+  Indexes {
+    (home_id, baseline_version) [unique, name: 'uq_baseline_home_version']
+    (home_id, status) [name: 'idx_baseline_home_status']
+    home_id [unique, name: 'uq_baseline_active_home', note: "PARTIAL UNIQUE WHERE status='ACTIVE' (세대당 ACTIVE 1개)"]
+  }
+}
+
+Table incident [headercolor: #C0392B] {
+  incident_id bigserial [pk]
+  building_id bigint [not null]
+  origin_home_id varchar(50) [not null, note: 'FIRE: 발화점 / RESCUE: 대상 세대']
+  mode incident_mode_enum [not null]
+  status incident_status_enum [not null]
+  started_at timestamptz [not null, default: `NOW()`]
+  ended_at timestamptz
+  ended_by varchar(100) [note: '인증 도입 시 사용자 식별']
+  signal_loss boolean [not null, default: false]
+
+  Indexes {
+    (building_id, status) [name: 'idx_incident_building_status']
+    (status, started_at) [name: 'idx_incident_status_started']
+    origin_home_id [name: 'idx_incident_origin_home']
+    building_id [unique, name: 'uq_incident_active_per_building', note: "PARTIAL UNIQUE WHERE status='ACTIVE' (건물당 ACTIVE 1개, FIRE/RESCUE 무관)"]
+  }
+}
+
+Table incident_occupancy_snapshot [headercolor: #C0392B] {
+  snapshot_id bigserial [pk]
+  incident_id bigint [not null, note: 'ON DELETE CASCADE']
+  home_id varchar(50) [not null]
+  snapshot_at timestamptz [not null]
+  person_count int [not null]
+  vital_status vital_status_enum [not null]
+  person_positions jsonb [not null, note: '[{zoneId, label, x, y, confidence}] 절대좌표']
+  alive_node_esp_nums "int[]" [not null, note: '디바이스 원본 alive_node']
+
+  Indexes {
+    (incident_id, home_id, snapshot_at) [name: 'idx_snapshot_incident_home_time']
+  }
+
+  Note: '이벤트 진행 중 10초 주기 저장. 사후 리포트용.'
+}
+
+// ================================================================
+// MongoDB Collections (참고용 — RDB가 아니므로 가상 테이블로 표현)
+// ================================================================
+
+Table mongo__floor_plans [headercolor: #4A90E2] {
+  _id varchar(100) [pk]
+  floorPlanId bigint [note: 'PG floor_plan.floor_plan_id 역참조']
+  buildingId bigint
+  category varchar(10) [note: "'FLOOR' | 'HOME'"]
+  typeCode varchar(20)
+  polygonJson jsonb [note: 'OCR 결과: STR(door/window/wall) + SPA(living_room/bedroom...)']
+  createdAt timestamptz
+  updatedAt timestamptz
+
+  Indexes {
+    floorPlanId [unique]
+    (buildingId, category, typeCode) [unique]
+  }
+
+  Note: 'MongoDB collection. PG floor_plan.mongo_doc_id ↔ _id'
+}
+
+Table mongo__baseline_values [headercolor: #4A90E2] {
+  _id varchar(100) [pk]
+  homeId varchar(50) [note: 'PG home.home_id 역참조']
+  baselineVersion int
+  sessionId uuid
+  calibratedAt timestamptz
+  nLinks int
+  nSubcarriers int
+  nModes int
+  meanAmplitude jsonb [note: 'float64[n_links][n_subcarriers]']
+  environmentalModes jsonb [note: 'float64[n_modes][n_subcarriers]']
+  modeEnergies jsonb [note: 'float64[n_modes]']
+  varianceExplained decimal
+  baselineEigenvalueCount int
+
+  Indexes {
+    (homeId, baselineVersion) [name: 'idx_homeId_version_desc']
+    sessionId [unique]
+  }
+
+  Note: 'MongoDB collection. PG baseline.mongo_doc_id ↔ _id. 문서당 ~5KB.'
+}
+
+Table mongo__raw_csi_chunks [headercolor: #4A90E2] {
+  _id varchar(100) [pk]
+  sessionId uuid [note: 'WS 세션 ID — PG baseline.session_id 와 동일']
+  homeId varchar(50)
+  trigger varchar(20)
+  nNodes int
+  nAntennas int
+  nSubcarriers int
+  samplingRateHz decimal
+  expectedFrames int
+  totalFramesReceived int
+  startedAt timestamptz
+  endedAt timestamptz [note: 'TTL index — 30일 후 자동 삭제']
+  frames jsonb [note: '[{espNum, sequence, freqMhz, rssi, noiseFloor, iq[], timestamp}]']
+
+  Indexes {
+    sessionId [unique]
+    (homeId, startedAt) [name: 'idx_homeId_startedAt_desc']
+    endedAt [name: 'idx_endedAt_ttl_30d']
+  }
+
+  Note: 'WS baseline 세션별 raw CSI. 단일 문서 ~1.5–3MB (16MB 한도 내).'
+}
+
+// ================================================================
+// Foreign Keys (PG)
+// ================================================================
+
+// floor → building
+Ref: floor.building_id > building.building_id [delete: cascade]
+
+// floor → floor_plan (FLOOR 매핑)
+Ref: floor.floor_plan_id > floor_plan.floor_plan_id
+
+// home → building
+Ref: home.building_id > building.building_id
+
+// home → floor (composite)
+Ref: home.(building_id, floor_number) > floor.(building_id, floor_number)
+
+// home → floor_plan (HOME 매핑)
+Ref: home.home_plan_id > floor_plan.floor_plan_id
+
+// rpi_device → home (1:1)
+Ref: rpi_device.home_id - home.home_id
+
+// fire_sensor → home (1:1)
+Ref: fire_sensor.home_id - home.home_id
+
+// esp_node → home (N:1)
+Ref: esp_node.home_id > home.home_id
+
+// floor_plan → building
+Ref: floor_plan.building_id > building.building_id
+
+// baseline → home
+Ref: baseline.home_id > home.home_id
+
+// incident → building
+Ref: incident.building_id > building.building_id
+
+// incident → home (origin)
+Ref: incident.origin_home_id > home.home_id
+
+// incident_occupancy_snapshot → incident
+Ref: incident_occupancy_snapshot.incident_id > incident.incident_id [delete: cascade]
+
+// incident_occupancy_snapshot → home
+Ref: incident_occupancy_snapshot.home_id > home.home_id
+
+// ================================================================
+// Cross-store References (PG ↔ MongoDB, 점선 시각화용)
+// ================================================================
+
+Ref: floor_plan.mongo_doc_id - mongo__floor_plans._id
+Ref: baseline.mongo_doc_id - mongo__baseline_values._id
+Ref: baseline.session_id - mongo__raw_csi_chunks.sessionId
+
+// ================================================================
+// Table Groups
+// ================================================================
+
+TableGroup core_meta [color: #2E86DE] {
+  building
+  floor
+  home
+}
+
+TableGroup devices [color: #16A085] {
+  rpi_device
+  fire_sensor
+  esp_node
+}
+
+TableGroup floor_plans_pg [color: #8E44AD] {
+  floor_plan
+}
+
+TableGroup baseline_pg [color: #E67E22] {
+  baseline
+}
+
+TableGroup incidents [color: #C0392B] {
+  incident
+  incident_occupancy_snapshot
+}
+
+TableGroup mongodb [color: #4A90E2] {
+  mongo__floor_plans
+  mongo__baseline_values
+  mongo__raw_csi_chunks
+}
