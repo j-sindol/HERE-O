@@ -6,9 +6,10 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 type Props = {
   center: [number, number]  // [x, z] polygon center
   mode?: 'top' | 'orbit'   // default: 'orbit'
+  enabled?: boolean         // false while dragging an ESP marker
 }
 
-export function CameraRig({ center, mode = 'orbit' }: Props) {
+export function CameraRig({ center, mode = 'orbit', enabled = true }: Props) {
   const { camera } = useThree()
   const controlsRef = useRef<OrbitControlsImpl>(null)
   const [cx, cz] = center
@@ -30,6 +31,7 @@ export function CameraRig({ center, mode = 'orbit' }: Props) {
   return (
     <OrbitControls
       ref={controlsRef}
+      enabled={enabled}
       enableRotate={mode === 'orbit'}
       enablePan={true}
       enableZoom={true}
