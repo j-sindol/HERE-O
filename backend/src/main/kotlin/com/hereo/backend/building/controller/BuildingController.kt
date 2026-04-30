@@ -5,6 +5,8 @@ import com.hereo.backend.building.dto.CreateBuildingResponse
 import com.hereo.backend.building.service.BuildingService
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -21,4 +23,10 @@ class BuildingController(
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@Valid @RequestBody request: CreateBuildingRequest): CreateBuildingResponse =
         buildingService.create(request)
+
+    @DeleteMapping("/{buildingId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun delete(@PathVariable buildingId: Long) {
+        buildingService.softDelete(buildingId)
+    }
 }

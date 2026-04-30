@@ -12,6 +12,7 @@ import com.hereo.backend.repository.FloorRepository
 import com.hereo.backend.repository.HomeRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
 
 @Service
 class BuildingService(
@@ -62,5 +63,12 @@ class BuildingService(
             totalHomeCount = homes.size,
             createdAt = saved.createdAt!!,
         )
+    }
+
+    @Transactional
+    fun softDelete(buildingId: Long) {
+        val building = buildingRepository.findByBuildingIdAndDeletedAtIsNull(buildingId)
+            ?: throw BusinessException(BuildingErrorCode.BUILDING_NOT_FOUND)
+        building.deletedAt = OffsetDateTime.now()
     }
 }
