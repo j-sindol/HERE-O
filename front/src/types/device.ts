@@ -3,7 +3,6 @@ export type RpiNode = {
 }
 
 export type EspNode = {
-  nodeId: string
   espNum: number
   x: number
   y: number
