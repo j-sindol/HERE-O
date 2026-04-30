@@ -5,6 +5,8 @@ import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
 import { FloorPlan3D, type ZoneStatus3D } from './components/FloorPlan3D'
+import { RenderModeToggle } from './components/RenderModeToggle'
+import { useRenderMode } from '@/hooks/useRenderMode'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
@@ -1458,6 +1460,7 @@ type FloorViewProps = {
 }
 
 function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorViewProps) {
+  const { mode: renderMode, toggle: toggleRenderMode } = useRenderMode()
   const floorPlan = floor.floorPlanRef ? detail.floorPlans[floor.floorPlanRef] : null
 
   const zoneStatuses: ZoneStatus[] = floor.homes
@@ -1491,14 +1494,25 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       <div className="flex flex-1 flex-col gap-3">
         {floorPlan ? (
           <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-            <FloorPlan3D
-              polygonJson={floorPlan.polygonJson}
-              zoneStatuses={zoneStatuses as ZoneStatus3D[]}
-              dimmedZoneIds={dimmedZoneIds}
-              selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
-              onZoneClick={handleZoneClick}
-              className="h-full w-full"
-            />
+            <RenderModeToggle mode={renderMode} onToggle={toggleRenderMode} />
+            {renderMode === '3d' ? (
+              <FloorPlan3D
+                polygonJson={floorPlan.polygonJson}
+                zoneStatuses={zoneStatuses as ZoneStatus3D[]}
+                dimmedZoneIds={dimmedZoneIds}
+                selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
+                onZoneClick={handleZoneClick}
+                className="h-full w-full"
+              />
+            ) : (
+              <FloorPlanCanvas
+                polygonJson={floorPlan.polygonJson}
+                zoneStatuses={zoneStatuses}
+                dimmedZoneIds={dimmedZoneIds}
+                selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
+                onZoneClick={handleZoneClick}
+              />
+            )}
           </div>
         ) : null}
 
@@ -1548,7 +1562,7 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
       {/* HOME plan canvas */}
       {homePlan ? (
         <div className="aspect-square w-full overflow-hidden rounded border border-border-subtle">
-          <FloorPlan3D polygonJson={homePlan} className="h-full w-full" />
+          <FloorPlan3D polygonJson={homePlan} liveState={home.liveState} className="h-full w-full" />
         </div>
       ) : (
         <div className="flex aspect-square w-full items-center justify-center rounded border border-border-subtle text-[12px] text-text-muted">
