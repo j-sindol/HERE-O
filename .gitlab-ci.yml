@@ -75,9 +75,10 @@ deploy:
     # ─ htpasswd 생성 및 전송 ─────────────────────────────────────────
     - docker run --rm httpd:2.4-alpine htpasswd -nbB "$MLFLOW_USER" "$MLFLOW_PASSWORD" | ssh ubuntu@$EC2_HOST "cat > ~/app/nginx/.htpasswd"
 
-    # ─ Docker Compose (ubuntu@EC2에서 실행) ──────────────────────────
+    # ─ Docker Hub 로그인 (ubuntu@EC2) + Docker Compose 배포 ──────────
     - |
       ssh ubuntu@$EC2_HOST "
+        echo '$DOCKER_HUB_PASSWORD' | docker login -u '$DOCKER_HUB_USER' --password-stdin &&
         cd ~/app &&
         docker volume create certbot_www 2>/dev/null || true &&
         docker volume create certbot_conf 2>/dev/null || true &&
