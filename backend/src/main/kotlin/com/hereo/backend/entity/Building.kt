@@ -12,9 +12,6 @@ import java.time.OffsetDateTime
 @Entity
 @Table(name = "building")
 class Building(
-    @Column(name = "building_code", nullable = false, unique = true, length = 50)
-    var buildingCode: String,
-
     @Column(name = "name", nullable = false, length = 200)
     var name: String,
 
