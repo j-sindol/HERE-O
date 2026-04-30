@@ -14,6 +14,26 @@
 
 static const char *TAG = "main";
 
+static void log_network_config(node_role_t role)
+{
+    const occupancy_ap_config_t *ap = node_config_get_ap_config();
+    const occupancy_sta_config_t *sta = node_config_get_sta_config();
+    const occupancy_radio_config_t *radio = node_config_get_radio_config();
+
+    ESP_LOGI(
+        TAG,
+        "config: role=%s radio_ch=%u ap_ssid=%s ap_ch=%u ap_password_set=%s sta_ssid=%s sta_ch=%u sta_password_set=%s",
+        role_manager_role_name(role),
+        radio->wifi_channel,
+        ap->ssid,
+        ap->channel,
+        ap->password[0] != '\0' ? "yes" : "no",
+        sta->ssid,
+        sta->channel,
+        sta->password[0] != '\0' ? "yes" : "no"
+    );
+}
+
 static void handle_csi_summary(const csi_measurement_summary_t *summary)
 {
     uint8_t tx_mac[6] = {0};
@@ -46,6 +66,7 @@ void app_main(void)
 
     node_role_t role = role_manager_get();
     ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
+    log_network_config(role);
 
     if (role == NODE_ROLE_TX) {
         // signal_transmitter_start owns its own netif + event loop + WiFi AP.

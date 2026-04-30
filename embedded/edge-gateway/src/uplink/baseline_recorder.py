@@ -84,6 +84,8 @@ class BaselineRecorder:
             "type": "csi_frame",
             "home_id": hid,
             "sequence": self._seq,
+            "cycle_index": raw.get("cycle_index", 1),
+            "cycle_tx_mac": raw.get("cycle_tx_mac"),
             "timestamp": raw.get("timestamp", _ts()),
             "freq_mhz": FREQ_MHZ,
             "rssi": raw.get("rssi", 0),

@@ -13,6 +13,7 @@ from core.config import (
     TDM_PACKET_COUNT,
     TX_REBOOT_BUDGET_S,
 )
+from core.state import State
 from nodes.node_registry import NodeRegistry, NodeRole
 
 logger = logging.getLogger(__name__)
@@ -38,8 +39,9 @@ def _ctrl_broadcast() -> str:
 class RoleController:
     """Broadcast SWITCH_ROLE and STOP commands to ESP nodes."""
 
-    def __init__(self, registry: NodeRegistry) -> None:
+    def __init__(self, registry: NodeRegistry, state: State) -> None:
         self._registry = registry
+        self._state = state
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self._lock = threading.Lock()
@@ -123,6 +125,7 @@ class RoleController:
                 logger.info("handoff observed via HELLO: tx=%s", mac)
                 self._pending_tx_mac = None
                 self._pending_deadline = 0.0
+                self._state.observe_baseline_tx(mac)
 
     def _switch_in_progress(self) -> bool:
         with self._lock:

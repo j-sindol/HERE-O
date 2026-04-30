@@ -53,6 +53,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
             frame["tx_esp_num"] = tx_esp
             frame["rx_esp_num"] = rx_esp
             frame["link_id"] = f"link_{tx_esp}_to_{rx_esp}"
+            frame["cycle_index"] = self._state.baseline_cycle_index
+            frame["cycle_tx_mac"] = self._state.baseline_current_tx_mac or tx
             try:
                 self._ws_queue.put_nowait(frame)
             except asyncio.QueueFull:

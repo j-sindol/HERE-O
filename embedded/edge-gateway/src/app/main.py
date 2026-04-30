@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 import subprocess
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from core.config import (
     TDM_INTERVAL_MS,
     TDM_GUARD_TIME_MS,
 )
+from core.relay import RelayController
 from core.state import Mode, State
 from core.store import load_home_id, load_layout
 from nodes.node_discovery import NodeDiscovery
@@ -37,6 +39,9 @@ def _start_watch_csi_ap() -> None:
     script = Path(__file__).parents[2] / "scripts" / "watch_csi_ap.sh"
     if not script.exists():
         return
+    if os.geteuid() != 0:
+        log.warning("watch_csi_ap skipped: root required for nmcli control; run scripts/connect_csi_ap.sh with sudo or start gateway as root")
+        return
     subprocess.Popen(
         ["bash", str(script)],
         stdout=subprocess.DEVNULL,
@@ -47,9 +52,11 @@ def _start_watch_csi_ap() -> None:
 
 async def main():
     state = State()
+    relay = RelayController(gpio_pin=23)
+    relay.setup()
     node_tracker = NodeTracker()
     registry = NodeRegistry()
-    role_controller = RoleController(registry)
+    role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
     discovery = NodeDiscovery(
         registry,
@@ -66,8 +73,13 @@ async def main():
     loop = asyncio.get_running_loop()
 
     async def on_mode_change(new_mode: str):
+        relay.set_mode(new_mode)
         if new_mode == Mode.BASELINE_LEARNING:
-            _assign_roles(registry, role_controller)
+            tx_node, candidates = _assign_roles(registry, role_controller)
+            state.begin_baseline_cycle(
+                [node.mac for node in candidates],
+                tx_node.mac if tx_node else None,
+            )
             asyncio.create_task(_run_baseline(state, ws_queue, record_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             _assign_roles(registry, role_controller)
@@ -123,7 +135,7 @@ async def main():
         log.info("TX rotation interval: %.2fs", interval)
         while True:
             await asyncio.sleep(interval)
-            if state.is_scanning:
+            if state.rotates_tx:
                 role_controller.rotate_tx()
 
     await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue)
@@ -138,6 +150,7 @@ async def main():
     except asyncio.CancelledError:
         pass
     finally:
+        relay.cleanup()
         discovery.stop()
         mqtt.disconnect()
         log.info("gateway stopped")
@@ -161,9 +174,15 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
     )
     if not nodes:
         log.warning("role assignment skipped: no discovered nodes")
-        return
+        return None, []
 
     candidates = [node for node in nodes if node.esp_num is not None] or nodes
     tx_node = next((node for node in candidates if node.role == NodeRole.TX), candidates[0])
     rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
+    if tx_node.role == NodeRole.TX and all(
+        node.mac == tx_node.mac or node.role == NodeRole.RX for node in candidates
+    ):
+        log.info("role assignment skipped: current TX/RX layout already matches")
+        return tx_node, candidates
     role_controller.switch_role(tx_node.mac, rx_macs)
+    return tx_node, candidates
