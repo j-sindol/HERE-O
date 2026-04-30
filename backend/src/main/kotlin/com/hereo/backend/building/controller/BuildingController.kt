@@ -1,5 +1,6 @@
 package com.hereo.backend.building.controller
 
+import com.hereo.backend.building.dto.BuildingDetailResponse
 import com.hereo.backend.building.dto.BuildingSearchItem
 import com.hereo.backend.building.dto.CreateBuildingRequest
 import com.hereo.backend.building.dto.CreateBuildingResponse
@@ -42,4 +43,8 @@ class BuildingController(
         @RequestParam(defaultValue = "20") size: Int,
     ): PageResponse<BuildingSearchItem> =
         buildingService.search(query, page, size)
+
+    @GetMapping("/{buildingId}")
+    fun getDetail(@PathVariable buildingId: Long): BuildingDetailResponse =
+        buildingService.getDetail(buildingId)
 }

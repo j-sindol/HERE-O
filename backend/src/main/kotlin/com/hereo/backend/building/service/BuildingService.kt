@@ -1,5 +1,6 @@
 package com.hereo.backend.building.service
 
+import com.hereo.backend.building.dto.BuildingDetailResponse
 import com.hereo.backend.building.dto.BuildingSearchItem
 import com.hereo.backend.building.dto.CreateBuildingRequest
 import com.hereo.backend.building.dto.CreateBuildingResponse
@@ -9,11 +10,15 @@ import com.hereo.backend.common.exception.BusinessException
 import com.hereo.backend.common.exception.CommonErrorCode
 import com.hereo.backend.entity.Building
 import com.hereo.backend.entity.Floor
+import com.hereo.backend.entity.FloorPlan
 import com.hereo.backend.entity.Home
 import com.hereo.backend.repository.BuildingRepository
+import com.hereo.backend.repository.EspNodeRepository
+import com.hereo.backend.repository.FloorPlanRepository
 import com.hereo.backend.repository.FloorRepository
 import com.hereo.backend.repository.HomeRepository
 import com.hereo.backend.repository.IncidentRepository
+import com.hereo.backend.repository.RpiDeviceRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -25,6 +30,9 @@ class BuildingService(
     private val floorRepository: FloorRepository,
     private val homeRepository: HomeRepository,
     private val incidentRepository: IncidentRepository,
+    private val espNodeRepository: EspNodeRepository,
+    private val rpiDeviceRepository: RpiDeviceRepository,
+    private val floorPlanRepository: FloorPlanRepository,
 ) {
 
     @Transactional
@@ -103,6 +111,88 @@ class BuildingService(
             )
         }
     }
+
+    @Transactional(readOnly = true)
+    fun getDetail(buildingId: Long): BuildingDetailResponse {
+        val building = buildingRepository.findByBuildingIdAndDeletedAtIsNull(buildingId)
+            ?: throw BusinessException(BuildingErrorCode.BUILDING_NOT_FOUND)
+
+        val floors = floorRepository.findAllByBuildingIdOrderByFloorNumberAsc(buildingId)
+        val homes = homeRepository
+            .findAllByBuildingIdAndDeletedAtIsNullOrderByFloorNumberAscHomeSeqAsc(buildingId)
+        val homeIds = homes.map { it.homeId }
+        val espNodes = if (homeIds.isEmpty()) emptyList()
+                       else espNodeRepository.findAllByHomeIdIn(homeIds)
+        val rpis = if (homeIds.isEmpty()) emptyList()
+                   else rpiDeviceRepository.findAllByHomeIdIn(homeIds)
+        val plans = floorPlanRepository.findAllByBuildingId(buildingId)
+
+        val plansById: Map<Long, FloorPlan> = plans.mapNotNull { p ->
+            p.floorPlanId?.let { it to p }
+        }.toMap()
+        val espByHomeId = espNodes.groupBy { it.homeId }
+        val rpiByHomeId = rpis.associateBy { it.homeId }
+        val homesByFloor = homes.groupBy { it.floorNumber }
+
+        val floorPlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
+        val homePlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
+
+        val floorDetails = floors.map { floor ->
+            val floorPlan = floor.floorPlanId?.let { plansById[it] }
+            val floorPlanRef = floorPlan?.let { fp ->
+                planRefOf(fp).also { ref -> floorPlansUsed[ref] = planInfoOf(fp) }
+            }
+            val homeDetails = (homesByFloor[floor.floorNumber] ?: emptyList()).map { home ->
+                val homePlan = home.homePlanId?.let { plansById[it] }
+                val homePlanRef = homePlan?.let { hp ->
+                    planRefOf(hp).also { ref -> homePlansUsed[ref] = planInfoOf(hp) }
+                }
+                BuildingDetailResponse.HomeDetail(
+                    homeId = home.homeId,
+                    homeNumber = home.homeNumber,
+                    homePlanRef = homePlanRef,
+                    floorPlanZoneId = home.floorPlanZoneId,
+                    rpi = rpiByHomeId[home.homeId]?.let {
+                        BuildingDetailResponse.RpiInfo(it.rpiDeviceId)
+                    },
+                    espNodes = (espByHomeId[home.homeId] ?: emptyList()).map { e ->
+                        BuildingDetailResponse.EspNodeInfo(e.espNum, e.x, e.y)
+                    },
+                    liveState = null,
+                )
+            }
+            BuildingDetailResponse.FloorDetail(
+                floorNumber = floor.floorNumber,
+                floorPlanRef = floorPlanRef,
+                homes = homeDetails,
+            )
+        }
+
+        return BuildingDetailResponse(
+            buildingId = building.buildingId!!,
+            name = building.name,
+            address = building.address,
+            floorCount = building.floorCount,
+            activeIncident = null,
+            floors = floorDetails,
+            floorPlans = floorPlansUsed.toMap(),
+            homePlans = homePlansUsed.toMap(),
+        )
+    }
+
+    private fun planRefOf(plan: FloorPlan): String =
+        when (plan.category) {
+            FloorPlan.Category.FLOOR -> "FP-${plan.buildingId}-${plan.typeCode}"
+            FloorPlan.Category.HOME -> "HP-${plan.buildingId}-${plan.typeCode}"
+        }
+
+    private fun planInfoOf(plan: FloorPlan): BuildingDetailResponse.FloorPlanInfo =
+        BuildingDetailResponse.FloorPlanInfo(
+            floorPlanId = plan.floorPlanId!!,
+            category = plan.category.name,
+            typeCode = plan.typeCode,
+            polygonJson = null,
+        )
 
     companion object {
         private const val MAX_PAGE_SIZE = 100
