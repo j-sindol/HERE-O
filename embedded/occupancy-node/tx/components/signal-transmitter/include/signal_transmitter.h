@@ -1,6 +1,12 @@
 #pragma once
 
+#include <stdint.h>
 #include "esp_err.h"
 
-// The signal transmitter brings up the dedicated AP and generates periodic Wi-Fi traffic for CSI capture.
+// Initialises the WiFi AP and UDP socket. Does NOT start autonomous broadcasting.
+// TX only sends on explicit RPi SWITCH_ROLE command (Leader-Follower principle).
 esp_err_t signal_transmitter_start(void);
+
+// Sends exactly `packet_count` UDP frames spaced `interval_ms` ms apart.
+// Called by role_control after guard_time_ms delay following a SWITCH_ROLE command.
+void signal_transmitter_send_burst(uint32_t packet_count, uint32_t interval_ms);

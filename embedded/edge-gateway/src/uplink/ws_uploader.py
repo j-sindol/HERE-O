@@ -5,8 +5,8 @@ from datetime import datetime, timezone
 
 import websockets
 
-from config import FREQ_MHZ, WS_SERVER
-from state import State
+from core.config import FREQ_MHZ, WS_SERVER
+from core.state import State
 
 log = logging.getLogger(__name__)
 
@@ -18,43 +18,45 @@ def _ts() -> str:
 class BaselineUploader:
     def __init__(self, state: State):
         self._state = state
-        self._seq   = 0
-        self._sent  = 0
+        self._seq = 0
+        self._sent = 0
 
     async def run(self, queue: asyncio.Queue):
-        hid     = self._state.home_id
-        url     = f"{WS_SERVER}/ws/baseline/{hid}"
+        hid = self._state.home_id
+        url = f"{WS_SERVER}/ws/baseline/{hid}"
         backoff = 1
 
         while True:
             try:
                 await self._session(url, hid, queue)
                 return
-            except websockets.exceptions.WebSocketException as e:
-                log.error("WS error: %s — retry in %ds", e, backoff)
+            except websockets.exceptions.WebSocketException as exc:
+                log.error("WS error: %s - retry in %ds", exc, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 30)
-            except Exception as e:
-                log.error("WS unexpected error: %s", e, exc_info=True)
+            except Exception as exc:
+                log.error("WS unexpected error: %s", exc, exc_info=True)
                 return
 
     async def _session(self, url: str, hid: str, queue: asyncio.Queue):
-        async with websockets.connect(
-            url, subprotocols=["hereo.baseline.v1"]
-        ) as ws:
+        async with websockets.connect(url, subprotocols=["hereo.baseline.v1"]) as ws:
             log.info("WS connected: %s", url)
 
-            await ws.send(json.dumps({
-                "type":             "session_start",
-                "home_id":          hid,
-                "trigger":          "INSTALL",
-                "n_nodes":          0,
-                "n_antennas":       1,
-                "n_subcarriers":    56,
-                "expected_frames":  12000,
-                "sampling_rate_hz": 20.0,
-                "started_at":       _ts(),
-            }))
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "session_start",
+                        "home_id": hid,
+                        "trigger": "INSTALL",
+                        "n_nodes": 0,
+                        "n_antennas": 1,
+                        "n_subcarriers": 56,
+                        "expected_frames": 12000,
+                        "sampling_rate_hz": 20.0,
+                        "started_at": _ts(),
+                    }
+                )
+            )
 
             ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=10.0))
             if ack.get("type") != "session_ack":
@@ -68,26 +70,30 @@ class BaselineUploader:
             try:
                 while True:
                     frame = await asyncio.wait_for(queue.get(), timeout=60.0)
-                    if frame is None:  # sentinel: STOP_SCAN 수신 시
+                    if frame is None:
                         break
                     await ws.send(json.dumps(self._make_frame(frame, hid)))
                     self._sent += 1
             except asyncio.TimeoutError:
-                log.warning("CSI queue timeout — ending session")
+                log.warning("CSI queue timeout - ending session")
             finally:
                 recv_task.cancel()
 
-            await ws.send(json.dumps({
-                "type":              "session_end",
-                "home_id":           hid,
-                "total_frames_sent": self._sent,
-                "ended_at":          _ts(),
-            }))
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "session_end",
+                        "home_id": hid,
+                        "total_frames_sent": self._sent,
+                        "ended_at": _ts(),
+                    }
+                )
+            )
 
             closed = json.loads(await asyncio.wait_for(ws.recv(), timeout=30.0))
             if closed.get("type") == "session_closed":
                 log.info(
-                    "session_closed — server received %d frames",
+                    "session_closed - server received %d frames",
                     closed.get("received_frames"),
                 )
 
@@ -95,14 +101,14 @@ class BaselineUploader:
         try:
             async for raw in ws:
                 msg = json.loads(raw)
-                t = msg.get("type")
-                if t == "progress":
+                msg_type = msg.get("type")
+                if msg_type == "progress":
                     log.info(
                         "progress %d/%d",
                         msg.get("received_frames"),
                         msg.get("expected_frames"),
                     )
-                elif t == "error":
+                elif msg_type == "error":
                     log.error("server error [%s]: %s", msg.get("code"), msg.get("message"))
         except Exception:
             pass
@@ -110,12 +116,12 @@ class BaselineUploader:
     def _make_frame(self, raw: dict, hid: str) -> dict:
         self._seq += 1
         return {
-            "type":      "csi_frame",
-            "home_id":   hid,
-            "esp_num":   raw.get("tx_node_id"),
-            "sequence":  self._seq,
-            "freq_mhz":  FREQ_MHZ,
-            "rssi":      raw.get("rssi", 0),
-            "iq":        raw.get("raw_csi", []),
+            "type": "csi_frame",
+            "home_id": hid,
+            "esp_num": raw.get("tx_esp_num"),
+            "sequence": self._seq,
+            "freq_mhz": FREQ_MHZ,
+            "rssi": raw.get("rssi", 0),
+            "iq": raw.get("raw_csi", []),
             "timestamp": raw.get("timestamp", _ts()),
         }

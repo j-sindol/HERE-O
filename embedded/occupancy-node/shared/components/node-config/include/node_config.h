@@ -4,11 +4,10 @@
 #include <stdint.h>
 #include "esp_wifi_types_generic.h"
 
-#define OCCUPANCY_WIFI_SSID_MAX_LEN 32
+#define OCCUPANCY_WIFI_SSID_MAX_LEN     32
 #define OCCUPANCY_WIFI_PASSWORD_MAX_LEN 64
-#define OCCUPANCY_IPV4_STR_MAX_LEN 16
+#define OCCUPANCY_IPV4_STR_MAX_LEN      16
 
-// AP config is used by the TX role, while the same credentials are mirrored into the RX STA config below.
 typedef struct {
     char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN];
     char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN];
@@ -24,10 +23,10 @@ typedef struct {
 } occupancy_sta_config_t;
 
 typedef struct {
-    char destination_ip[OCCUPANCY_IPV4_STR_MAX_LEN];
-    uint16_t destination_port;
+    uint16_t uplink_port;
+    uint16_t control_port;
+    uint16_t discovery_port;
     uint32_t startup_delay_ms;
-    uint32_t send_interval_ms;
 } occupancy_udp_config_t;
 
 typedef struct {
@@ -52,10 +51,16 @@ typedef struct {
     bool active_high;
 } occupancy_tx_debug_led_config_t;
 
-// Config getters expose read-only singletons so every component reads the same deployment values.
+typedef struct {
+    bool enabled;
+    int8_t gpio_num;
+    bool active_low;
+} occupancy_pairing_button_config_t;
+
 const occupancy_ap_config_t *node_config_get_ap_config(void);
 const occupancy_sta_config_t *node_config_get_sta_config(void);
-const occupancy_udp_config_t *node_config_get_tx_udp_config(void);
+const occupancy_udp_config_t *node_config_get_udp_config(void);
 const occupancy_radio_config_t *node_config_get_radio_config(void);
 const occupancy_csi_debug_config_t *node_config_get_csi_debug_config(void);
 const occupancy_tx_debug_led_config_t *node_config_get_tx_debug_led_config(void);
+const occupancy_pairing_button_config_t *node_config_get_pairing_button_config(void);
