@@ -2,8 +2,11 @@ import { useMemo } from 'react'
 import { Text, Line } from '@react-three/drei'
 import { SceneRoot } from '@/components/three/SceneRoot'
 import { CameraRig } from './CameraRig'
+import { PersonMarker3D } from './3d/PersonMarker3D'
+import { EspNodeDot3D } from './3d/EspNodeDot3D'
+import { TempBadge3D } from './3d/TempBadge3D'
 import { polygonToShape, centroid } from '@/lib/three/polygonToShape'
-import type { LiveStatus } from '@/types/incident'
+import type { LiveState, LiveStatus } from '@/types/incident'
 
 // ---------------------------------------------------------------------------
 // Provisional schema — mirrors FloorPlanCanvas
@@ -135,6 +138,7 @@ type Props = {
   dimmedZoneIds?: string[]
   selectedZoneId?: string | null
   onZoneClick?: (zoneId: string) => void
+  liveState?: LiveState | null
   className?: string
 }
 
@@ -144,6 +148,7 @@ export function FloorPlan3D({
   dimmedZoneIds,
   selectedZoneId,
   onZoneClick,
+  liveState,
   className = '',
 }: Props) {
   if (!isFloorPlanPolygon(polygonJson)) {
@@ -174,6 +179,23 @@ export function FloorPlan3D({
           onClick={onZoneClick ? () => onZoneClick(zone.id) : undefined}
         />
       ))}
+      {liveState && (
+        <>
+          {liveState.personPositions.map((pos, i) => (
+            <PersonMarker3D
+              key={i}
+              x={pos.x}
+              y={pos.y}
+              label={pos.label}
+              confidence={pos.confidence}
+            />
+          ))}
+          {liveState.aliveEspNodes.map((esp) => (
+            <EspNodeDot3D key={esp.nodeId} x={esp.x} y={esp.y} nodeId={esp.nodeId} />
+          ))}
+          <TempBadge3D tmp={liveState.tmp} canvasWidth={width} canvasHeight={height} />
+        </>
+      )}
     </SceneRoot>
   )
 }
