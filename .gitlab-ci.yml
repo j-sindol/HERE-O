@@ -5,6 +5,7 @@ stages:
 variables:
   BACKEND_IMAGE: $DOCKER_HUB_USER/hereo-backend
   FRONTEND_IMAGE: $DOCKER_HUB_USER/hereo-frontend
+  VITE_USE_MOCK: "false"   # GitLab CI/CD Variables에서 "true"로 override 가능
 
 # ─── Build Backend ────────────────────────────────────────────────────────────
 build-backend:
@@ -20,7 +21,12 @@ build-backend:
 build-frontend:
   stage: build
   script:
-    - docker build --build-arg VITE_API_TARGET=https://$EC2_HOST --build-arg VITE_API_BASE_URL=https://$EC2_HOST/api/v1 --build-arg VITE_WS_URL=wss://$EC2_HOST/ws --build-arg VITE_USE_MOCK=true -t $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA ./front
+    - docker build
+        --build-arg VITE_API_TARGET=https://$EC2_HOST
+        --build-arg VITE_API_BASE_URL=https://$EC2_HOST/api/v1
+        --build-arg VITE_WS_URL=wss://$EC2_HOST/ws
+        --build-arg VITE_USE_MOCK=$VITE_USE_MOCK
+        -t $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA ./front
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"
@@ -30,7 +36,7 @@ build-frontend:
 deploy:
   stage: deploy
   script:
-    # 이미지 태깅 및 푸시 (password는 stdin으로 전달 — 프로세스 리스트 노출 방지)
+    # ─ Docker Hub 로그인 및 이미지 푸시 (runner에서 실행) ───────────
     - echo "$DOCKER_HUB_PASSWORD" | docker login -u "$DOCKER_HUB_USER" --password-stdin
     - docker tag $BACKEND_IMAGE:$CI_COMMIT_SHORT_SHA $BACKEND_IMAGE:latest
     - docker tag $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA $FRONTEND_IMAGE:latest
@@ -38,53 +44,73 @@ deploy:
     - docker push $BACKEND_IMAGE:latest
     - docker push $FRONTEND_IMAGE:$CI_COMMIT_SHORT_SHA
     - docker push $FRONTEND_IMAGE:latest
-    # 설정 파일 배포
-    - mkdir -p ~/app/nginx
-    - cp docker-compose.yml ~/app/docker-compose.yml
-    - cp nginx/nginx.conf ~/app/nginx/nginx.conf
+
+    # ─ SSH 에이전트 설정 (ubuntu 계정으로 EC2 접속) ─────────────────
+    - eval $(ssh-agent -s)
+    - echo "$EC2_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh && chmod 700 ~/.ssh
+    - ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+    # ─ 디렉터리 준비 ─────────────────────────────────────────────────
+    - ssh ubuntu@$EC2_HOST "mkdir -p ~/app/nginx ~/app/mosquitto/config ~/app/rabbitmq"
+
+    # ─ 설정 파일 전송 (scp) ──────────────────────────────────────────
+    - scp docker-compose.yml ubuntu@$EC2_HOST:~/app/docker-compose.yml
+    - scp nginx/nginx.conf ubuntu@$EC2_HOST:~/app/nginx/nginx.conf
+    - scp mosquitto/config/mosquitto.conf ubuntu@$EC2_HOST:~/app/mosquitto/config/mosquitto.conf
+    - scp rabbitmq/rabbitmq.conf ubuntu@$EC2_HOST:~/app/rabbitmq/rabbitmq.conf
+    - scp rabbitmq/enabled_plugins ubuntu@$EC2_HOST:~/app/rabbitmq/enabled_plugins
+    - scp rabbitmq/definitions.json ubuntu@$EC2_HOST:~/app/rabbitmq/definitions.json
+
+    # ─ .env 생성 ─────────────────────────────────────────────────────
     - |
-      printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nTAG=%s\nEC2_HOST=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nMONGO_DB=%s\nMONGO_USER=%s\nMONGO_PASSWORD=%s\nRABBITMQ_DEFAULT_USER=%s\nRABBITMQ_DEFAULT_PASS=%s\nAWS_REGION=%s\nAWS_S3_BUCKET=%s\nAWS_ACCESS_KEY=%s\nAWS_SECRET_KEY=%s\n' \
-        "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$CI_COMMIT_SHORT_SHA" "$EC2_HOST" \
-        "$POSTGRES_DB" "$POSTGRES_USER" "$POSTGRES_PASSWORD" \
-        "$MONGO_DB" "$MONGO_USER" "$MONGO_PASSWORD" \
-        "$RABBITMQ_DEFAULT_USER" "$RABBITMQ_DEFAULT_PASS" \
-        "$AWS_REGION" "$AWS_S3_BUCKET" "$AWS_ACCESS_KEY" "$AWS_SECRET_KEY" \
-        > ~/app/.env
-    - mkdir -p ~/app/mosquitto/config
-    - cp mosquitto/config/mosquitto.conf ~/app/mosquitto/config/mosquitto.conf
-    - mkdir -p ~/app/rabbitmq
-    - cp rabbitmq/rabbitmq.conf ~/app/rabbitmq/rabbitmq.conf
-    - cp rabbitmq/enabled_plugins ~/app/rabbitmq/enabled_plugins
-    - cp rabbitmq/definitions.json ~/app/rabbitmq/definitions.json
-    # MLflow / RabbitMQ Mgmt basic auth 자격증명 생성 (nginx가 마운트, 같은 .htpasswd 공유)
-    - docker run --rm httpd:2.4-alpine htpasswd -nbB "$MLFLOW_USER" "$MLFLOW_PASSWORD" > ~/app/nginx/.htpasswd
-    - cd ~/app
-    # external 볼륨(certbot)이 없으면 생성 — 최초 배포 대응. 이미 있으면 에러 무시
-    - docker volume create certbot_www 2>/dev/null || true
-    - docker volume create certbot_conf 2>/dev/null || true
-    # 인프라 컨테이너가 없으면 먼저 띄우기 (최초 배포 대응)
-    - docker compose up -d postgres mongo rabbitmq mosquitto mlflow
-    # 앱 컨테이너만 업데이트 (postgres/mongo는 유지)
-    - docker compose pull backend frontend
-    - docker compose up -d --no-deps backend frontend
-    # backend가 준비될 때까지 대기 (최초 배포 시 DB 초기화 완료 보장)
+      ssh ubuntu@$EC2_HOST "printf 'BACKEND_IMAGE=%s\nFRONTEND_IMAGE=%s\nTAG=%s\nEC2_HOST=%s\nPOSTGRES_DB=%s\nPOSTGRES_USER=%s\nPOSTGRES_PASSWORD=%s\nMONGO_DB=%s\nMONGO_USER=%s\nMONGO_PASSWORD=%s\nRABBITMQ_DEFAULT_USER=%s\nRABBITMQ_DEFAULT_PASS=%s\nAWS_REGION=%s\nAWS_S3_BUCKET=%s\nAWS_ACCESS_KEY=%s\nAWS_SECRET_KEY=%s\n' \
+        '$BACKEND_IMAGE' '$FRONTEND_IMAGE' '$CI_COMMIT_SHORT_SHA' '$EC2_HOST' \
+        '$POSTGRES_DB' '$POSTGRES_USER' '$POSTGRES_PASSWORD' \
+        '$MONGO_DB' '$MONGO_USER' '$MONGO_PASSWORD' \
+        '$RABBITMQ_DEFAULT_USER' '$RABBITMQ_DEFAULT_PASS' \
+        '$AWS_REGION' '$AWS_S3_BUCKET' '$AWS_ACCESS_KEY' '$AWS_SECRET_KEY' \
+        > ~/app/.env"
+
+    # ─ htpasswd 생성 및 전송 ─────────────────────────────────────────
+    - docker run --rm httpd:2.4-alpine htpasswd -nbB "$MLFLOW_USER" "$MLFLOW_PASSWORD" | ssh ubuntu@$EC2_HOST "cat > ~/app/nginx/.htpasswd"
+
+    # ─ Docker Compose (ubuntu@EC2에서 실행) ──────────────────────────
     - |
-      echo "Waiting for backend to be ready..."
-      for i in $(seq 1 30); do
-        if docker exec backend wget -qO- http://localhost:8080/actuator/health > /dev/null 2>&1; then
-          echo "Backend is ready!"
-          break
-        fi
-        echo "  attempt $i/30..."
-        sleep 2
-      done
-    # nginx + certbot 기동 (upstream IP는 nginx.conf의 resolver가 10초 내 자동 갱신)
-    - docker compose up -d nginx certbot
-    # nginx.conf(template)만 바뀌고 compose 서비스 정의는 그대로인 경우,
-    # 위 compose up은 no-op이라 envsubst가 다시 안 돌아감. 안전하게 재시작.
-    - docker restart nginx
-    # 이전 이미지 정리
-    - docker image prune -af --filter "until=1h"
+      ssh ubuntu@$EC2_HOST "
+        cd ~/app &&
+        docker volume create certbot_www 2>/dev/null || true &&
+        docker volume create certbot_conf 2>/dev/null || true &&
+        docker compose up -d postgres mongo rabbitmq mosquitto mlflow &&
+        docker compose pull backend frontend &&
+        docker compose up -d --no-deps backend frontend
+      "
+
+    # ─ Backend health check ───────────────────────────────────────────
+    - |
+      ssh ubuntu@$EC2_HOST "
+        echo 'Waiting for backend to be ready...'
+        for i in \$(seq 1 30); do
+          if docker exec backend wget -qO- http://localhost:8080/actuator/health > /dev/null 2>&1; then
+            echo 'Backend is ready!'
+            break
+          fi
+          echo \"  attempt \$i/30...\"
+          sleep 2
+        done
+      "
+
+    # ─ nginx + certbot 기동 ───────────────────────────────────────────
+    - |
+      ssh ubuntu@$EC2_HOST "
+        cd ~/app &&
+        docker compose up -d nginx certbot &&
+        docker restart nginx
+      "
+
+    # ─ 이전 이미지 정리 ───────────────────────────────────────────────
+    - ssh ubuntu@$EC2_HOST "docker image prune -af --filter 'until=1h'"
+
   rules:
     - if: $CI_COMMIT_BRANCH == "main"
   environment:
