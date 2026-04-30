@@ -191,7 +191,7 @@ export function FloorPlan3D({
             />
           ))}
           {liveState.aliveEspNodes.map((esp) => (
-            <EspNodeDot3D key={esp.nodeId} x={esp.x} y={esp.y} nodeId={esp.nodeId} />
+            <EspNodeDot3D key={esp.espNum} x={esp.x} y={esp.y} espNum={esp.espNum} />
           ))}
           <TempBadge3D tmp={liveState.tmp} canvasWidth={width} canvasHeight={height} />
         </>

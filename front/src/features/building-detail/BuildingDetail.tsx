@@ -92,7 +92,7 @@ export function BuildingDetail({ buildingId }: Props) {
         <div className="flex flex-1 flex-col gap-0.5">
           <h2 className="text-xl font-semibold text-text-primary">{detail.name}</h2>
           <span className="text-sm text-text-secondary">{detail.address}</span>
-          <span className="text-[12px] text-text-muted">코드: {detail.buildingCode}</span>
+
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
           {activeIncident ? (
@@ -903,25 +903,26 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
       )}
 
       {home.espNodes.map((esp) => (
-        <EspNodeRow key={esp.nodeId} esp={esp} onSaved={onSaved} />
+        <EspNodeRow key={esp.espNum} esp={esp} homeId={home.homeId} onSaved={onSaved} />
       ))}
     </div>
   )
 }
 
 type EspNodeRowProps = {
-  esp: { nodeId: string; espNum: number; x: number; y: number }
+  esp: { espNum: number; x: number; y: number }
+  homeId: string
   onSaved: () => void
 }
 
-function EspNodeRow({ esp, onSaved }: EspNodeRowProps) {
+function EspNodeRow({ esp, homeId, onSaved }: EspNodeRowProps) {
   const [deleting, setDeleting] = useState(false)
 
   async function handleDelete() {
     setDeleting(true)
     try {
-      await deleteEspNode(esp.nodeId)
-      toast.success(`${esp.nodeId} 삭제되었습니다.`)
+      await deleteEspNode(homeId, esp.espNum)
+      toast.success(`ESP #${esp.espNum} 삭제되었습니다.`)
       onSaved()
     } catch (err) {
       handleApiError(err)
@@ -933,7 +934,7 @@ function EspNodeRow({ esp, onSaved }: EspNodeRowProps) {
     <div className="flex items-center justify-between gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
       <div className="flex flex-col gap-0.5">
         <span className="font-mono text-text-secondary">
-          {esp.espNum}. {esp.nodeId}
+          ESP #{esp.espNum}
         </span>
         <span className="text-text-muted">
           x {esp.x} / y {esp.y}
@@ -987,21 +988,10 @@ function EspPlacementPanel({
       {
         draftId,
         espNum: home.espNodes.length + prev.length + 1,
-        nodeId: '',
         x,
         y,
       },
     ])
-  }
-
-  function updateDraft(draftId: string, field: 'nodeId' | 'x' | 'y', value: string) {
-    setDraftNodes((prev) =>
-      prev.map((n) =>
-        n.draftId === draftId
-          ? { ...n, [field]: field === 'nodeId' ? value : parseFloat(value) || 0 }
-          : n,
-      ),
-    )
   }
 
   function removeDraft(draftId: string) {
@@ -1014,11 +1004,6 @@ function EspPlacementPanel({
   }
 
   async function handleRegister() {
-    const invalid = draftNodes.filter((n) => !n.nodeId.trim())
-    if (invalid.length > 0) {
-      toast.error('모든 ESP의 nodeId를 입력해 주세요.')
-      return
-    }
     if (draftNodes.length === 0) {
       toast.error('배치할 ESP를 1개 이상 추가해 주세요.')
       return
@@ -1027,7 +1012,7 @@ function EspPlacementPanel({
     try {
       const res = await registerEspNodes(
         home.homeId,
-        draftNodes.map(({ espNum, nodeId, x, y }) => ({ espNum, nodeId, x, y })),
+        draftNodes.map(({ espNum, x, y }) => ({ espNum, x, y })),
       )
       if (!res.layoutPublished) {
         toast.error('ESP 등록 완료. control/layout 발신 실패 — RPi 상태를 확인해 주세요.')
@@ -1068,10 +1053,10 @@ function EspPlacementPanel({
           selectedDraftId={selectedDraftId}
           onAddNode={handleAddNode}
           onSelectDraft={setSelectedDraftId}
-          onUpdateExistingNode={async (nodeId, x, y) => {
+          onUpdateExistingNode={async (espNum, x, y) => {
             try {
-              await updateEspNode(nodeId, x, y)
-              toast.success(`${nodeId} 좌표가 수정되었습니다.`)
+              await updateEspNode(home.homeId, espNum, x, y)
+              toast.success(`ESP #${espNum} 좌표가 수정되었습니다.`)
               onDone()
             } catch (err) {
               handleApiError(err)
@@ -1086,16 +1071,8 @@ function EspPlacementPanel({
           {draftNodes.map((node) => (
             <div key={node.draftId} className="flex items-center gap-2">
               <span className="w-5 flex-shrink-0 text-[11px] text-text-muted">{node.espNum}</span>
-              <input
-                type="text"
-                value={node.nodeId}
-                onChange={(e) => updateDraft(node.draftId, 'nodeId', e.target.value)}
-                placeholder={`esp-${home.homeId.slice(-4)}-${node.espNum}`}
-                disabled={saving}
-                className="flex-1 rounded border border-border-default bg-surface-base px-2 py-1 text-[11px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
-              />
-              <span className="text-[10px] text-text-muted">
-                {node.x}/{node.y}
+              <span className="flex-1 text-[10px] text-text-muted font-mono">
+                x {node.x} / y {node.y}
               </span>
               <button
                 type="button"

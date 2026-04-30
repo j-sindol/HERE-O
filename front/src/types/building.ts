@@ -33,7 +33,6 @@ export type BuildingDetail = {
   buildingId: number
   name: string
   address: string
-  buildingCode: string
   floorCount: number
   activeIncident: ActiveIncidentSummary | null
   floors: Floor[]
@@ -45,7 +44,6 @@ export type Building = {
   buildingId: number
   name: string
   address: string
-  buildingCode: string
   floorCount: number
   hasActiveIncident: boolean
 }
@@ -58,7 +56,6 @@ export type BuildingFloorInput = {
 export type BuildingCreateRequest = {
   name: string
   address: string
-  buildingCode: string
   floors: BuildingFloorInput[]
 }
 
@@ -66,7 +63,6 @@ export type BuildingCreateResponse = {
   buildingId: number
   name: string
   address: string
-  buildingCode: string
   floorCount: number
   totalHomeCount: number
   createdAt: IsoDateTime

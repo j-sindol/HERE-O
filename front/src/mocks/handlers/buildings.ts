@@ -7,7 +7,6 @@ export const buildingHandlers = [
     const body = (await request.json()) as {
       name: string
       address: string
-      buildingCode: string
       floors: { floorNumber: number; homeCount: number }[]
     }
 
@@ -19,18 +18,17 @@ export const buildingHandlers = [
       buildingId,
       name: body.name,
       address: body.address,
-      buildingCode: body.buildingCode,
       floors: body.floors.map((f) => ({ floorNumber: f.floorNumber, floorPlanId: null })),
       activeIncidentId: null,
       createdAt,
     })
 
-    // Auto-create home records
+    // Auto-create home records — homeId: HOME-{buildingId}-{floor02d}{seq02d}
     for (const floor of body.floors) {
       for (let seq = 1; seq <= floor.homeCount; seq++) {
         const floorStr = String(floor.floorNumber).padStart(2, '0')
         const seqStr = String(seq).padStart(2, '0')
-        const homeId = `HOME-${body.buildingCode}-${floorStr}${seqStr}`
+        const homeId = `HOME-${buildingId}-${floorStr}${seqStr}`
         const homeNumber = `${floor.floorNumber}${seqStr}호`
         db.homes.set(homeId, {
           homeId,
@@ -50,7 +48,6 @@ export const buildingHandlers = [
         buildingId,
         name: body.name,
         address: body.address,
-        buildingCode: body.buildingCode,
         floorCount: body.floors.length,
         totalHomeCount,
         createdAt,
@@ -88,7 +85,6 @@ export const buildingHandlers = [
         buildingId: b.buildingId,
         name: b.name,
         address: b.address,
-        buildingCode: b.buildingCode,
         floorCount: b.floors.length,
         hasActiveIncident: b.activeIncidentId !== null,
       })),

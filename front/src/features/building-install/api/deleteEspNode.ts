@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/apiClient'
 
-export async function deleteEspNode(nodeId: string): Promise<void> {
-  await apiClient.delete(`/esp-nodes/${nodeId}`)
+export async function deleteEspNode(homeId: string, espNum: number): Promise<void> {
+  await apiClient.delete(`/homes/${homeId}/esp-nodes/${espNum}`)
 }

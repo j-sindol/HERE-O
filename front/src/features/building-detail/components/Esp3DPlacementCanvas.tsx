@@ -37,7 +37,7 @@ type Props = {
   selectedDraftId: string | null
   onAddNode: (x: number, y: number) => void
   onSelectDraft: (draftId: string | null) => void
-  onUpdateExistingNode: (nodeId: string, x: number, y: number) => void
+  onUpdateExistingNode: (espNum: number, x: number, y: number) => void
   className?: string
 }
 
@@ -107,15 +107,14 @@ export function Esp3DPlacementCanvas({
       {/* Existing ESP nodes — draggable (orange) */}
       {existingNodes.map((esp) => (
         <DraggableEspMarker
-          key={esp.nodeId}
+          key={esp.espNum}
           x={esp.x}
           y={esp.y}
-          nodeId={esp.nodeId}
           espNum={esp.espNum}
           onDragStart={() => setIsDragging(true)}
           onUpdateEnd={(nx, nz) => {
             setIsDragging(false)
-            onUpdateExistingNode(esp.nodeId, nx, nz)
+            onUpdateExistingNode(esp.espNum, nx, nz)
           }}
         />
       ))}

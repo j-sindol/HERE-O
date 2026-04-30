@@ -2,7 +2,6 @@ import { apiClient } from '@/lib/apiClient'
 import type { IsoDateTime } from '@/types/api'
 
 type EspNodeInput = {
-  nodeId: string
   espNum: number
   x: number
   y: number

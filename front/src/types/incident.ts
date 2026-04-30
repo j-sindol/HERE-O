@@ -15,7 +15,7 @@ export type PersonPosition = {
 }
 
 export type AliveEspNode = {
-  nodeId: string
+  espNum: number
   x: number
   y: number
   lastSeenAt: IsoDateTime
