@@ -334,7 +334,8 @@ mydocs/
 AGENTS.md
 
 # ------------Custom------------
-docs/
+docs-private/
+**/jiraToken.txt
 temp/
 temp.md
 archive/
