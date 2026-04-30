@@ -15,6 +15,7 @@ class PairingManager:
         self._assigned: dict[int, str] = {}
         self._active = False
         self._eligible_initial_tx: set[str] = set()
+        self._eligible_initial_tx_on_disconnect: set[str] = set()
         self._pending_button_macs: set[str] = set()
         self._selected_initial_tx_mac: str | None = None
 
@@ -30,6 +31,7 @@ class PairingManager:
             self._assigned = dict(saved)
             self._active = False
             self._eligible_initial_tx = set(saved.values())
+            self._eligible_initial_tx_on_disconnect.clear()
             self._pending_button_macs.clear()
             self._selected_initial_tx_mac = load_initial_tx(self._home_id)
             log.info(
@@ -51,6 +53,7 @@ class PairingManager:
         log.info("pairing armed (%s): press new ESP buttons in FE order", self._home_id)
         self._active = True
         self._eligible_initial_tx.clear()
+        self._eligible_initial_tx_on_disconnect.clear()
         self._pending_button_macs.clear()
         self._selected_initial_tx_mac = None
 
@@ -97,11 +100,15 @@ class PairingManager:
             not self._active
             and self._selected_initial_tx_mac is None
             and mac in self._assigned.values()
-            and mac in self._eligible_initial_tx
+            and (
+                mac in self._eligible_initial_tx
+                or mac in self._eligible_initial_tx_on_disconnect
+            )
             and mac in self._pending_button_macs
         ):
             self._selected_initial_tx_mac = mac
             self._pending_button_macs.clear()
+            self._eligible_initial_tx_on_disconnect.discard(mac)
             save_initial_tx(self._home_id, mac)
             self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
             log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
@@ -110,6 +117,13 @@ class PairingManager:
         # While pairing is active, a paired board that is still advertising as TX
         # before becoming eligible for initial selection should be pushed back to RX.
         if mac in self._assigned.values() and mac not in self._eligible_initial_tx:
+            current_tx = self._registry.get_tx()
+            if current_tx and current_tx.mac == mac:
+                self._eligible_initial_tx_on_disconnect.add(mac)
+                log.info(
+                    "paired mac=%s marked eligible on AP disconnect (current TX cannot emit RX HELLO after demotion)",
+                    mac,
+                )
             log.info("paired mac=%s is still TX - retrying SET_ROLE -> RX", mac)
             self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
             return
@@ -125,6 +139,7 @@ class PairingManager:
                 self._active = False
                 self._selected_initial_tx_mac = mac
                 self._pending_button_macs.clear()
+                self._eligible_initial_tx_on_disconnect.discard(mac)
                 save_initial_tx(self._home_id, mac)
                 self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
