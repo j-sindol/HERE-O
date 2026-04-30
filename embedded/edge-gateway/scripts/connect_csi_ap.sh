@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ENV_FILE="${ENV_FILE:-$SCRIPT_DIR/../.env}"
+
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  . "$ENV_FILE"
+  set +a
+fi
+
 IFACE="${IFACE:-wlan0}"
 SSID="${SSID:-CSI_TEST_AP}"
 PASSWORD="${PASSWORD:-12345678}"
@@ -11,6 +21,8 @@ if ! command -v nmcli >/dev/null 2>&1; then
   echo "nmcli is required on the RPi to manage wlan0" >&2
   exit 1
 fi
+
+echo "[connect_csi_ap] IFACE=$IFACE SSID=$SSID CHANNEL=$CHANNEL PROFILE=$PROFILE"
 
 nmcli radio wifi on
 

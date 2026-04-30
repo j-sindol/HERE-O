@@ -10,6 +10,7 @@ except ImportError:
 
 log = logging.getLogger(__name__)
 
+
 class RelayController:
     def __init__(self, gpio_pin: int = 23, active_high: bool = True) -> None:
         self._gpio_pin = gpio_pin
@@ -20,43 +21,54 @@ class RelayController:
     def setup(self) -> None:
         """GPIO 핀 초기화 (gpiozero 사용)"""
         if OutputDevice is None:
-            log.warning("Relay disabled: 'gpiozero' library not found. "
-                        "Please run 'pip install gpiozero lgpio' in your venv.")
+            log.warning(
+                "Relay disabled: 'gpiozero' library not found. "
+                "Please run 'pip install gpiozero lgpio' in your venv."
+            )
             return
 
         try:
-            # gpiozero는 내부적으로 SOC base address를 자동으로 탐지하여 
+            # gpiozero는 내부적으로 SOC base address를 자동으로 탐지하여
             # 기존 RPi.GPIO에서 발생하던 RuntimeError를 방지합니다.
             self._device = OutputDevice(
-                self._gpio_pin, 
-                active_high=self._active_high, 
-                initial_value=False
+                self._gpio_pin,
+                active_high=self._active_high,
+                initial_value=False,
             )
             self._enabled = True
-            log.info("Relay ready on GPIO%d using gpiozero (lgpio backend)", self._gpio_pin)
+            log.info(
+                "Relay ready on GPIO%d using gpiozero (lgpio backend)",
+                self._gpio_pin,
+            )
             self.set_mode(Mode.IDLE)
         except Exception as exc:
-            log.warning("Relay setup failed on GPIO%d: %s", self._gpio_pin, exc)
+            log.warning(
+                "Relay setup failed on GPIO%d: %s", self._gpio_pin, exc
+            )
 
     def set_mode(self, mode: str) -> None:
         """시스템 모드에 따른 릴레이 상태 제어"""
         if not self._enabled or not self._device:
             return
-        
+
         # FIRE, RESCUE, BASELINE_LEARNING 모드일 때 릴레이 활성화
         active = mode in (Mode.FIRE, Mode.RESCUE, Mode.BASELINE_LEARNING)
-        
+
         if active:
             self._device.on()
         else:
             self._device.off()
-            
-        log.info("Relay GPIO%d -> %s (System Mode: %s)", 
-                 self._gpio_pin, "ON" if active else "OFF", mode)
+
+        log.info(
+            "Relay GPIO%d -> %s (System Mode: %s)",
+            self._gpio_pin,
+            "ON" if active else "OFF",
+            mode,
+        )
 
     def cleanup(self) -> None:
         """프로그램 종료 시 자원 해제"""
         if self._enabled and self._device:
             self._device.close()
             self._enabled = False
-            log.info("Relay GPIO%d cleanup complete.", self._gpio_pin)            log.info("Relay GPIO%d cleanup complete.", self._gpio_pin)
+            log.info("Relay GPIO%d cleanup complete.", self._gpio_pin)

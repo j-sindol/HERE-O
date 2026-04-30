@@ -91,6 +91,22 @@ class PairingManager:
             log.info("paired mac=%s remains TX as selected initial TX", mac)
             return
 
+        # After pairing is complete, a restored paired RX can be promoted to
+        # the initial TX when the user presses the button again.
+        if (
+            not self._active
+            and self._selected_initial_tx_mac is None
+            and mac in self._assigned.values()
+            and mac in self._eligible_initial_tx
+            and mac in self._pending_button_macs
+        ):
+            self._selected_initial_tx_mac = mac
+            self._pending_button_macs.clear()
+            save_initial_tx(self._home_id, mac)
+            self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
+            log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
+            return
+
         # While pairing is active, a paired board that is still advertising as TX
         # before becoming eligible for initial selection should be pushed back to RX.
         if mac in self._assigned.values() and mac not in self._eligible_initial_tx:
