@@ -1,15 +1,20 @@
 package com.hereo.backend.building.service
 
+import com.hereo.backend.building.dto.BuildingSearchItem
 import com.hereo.backend.building.dto.CreateBuildingRequest
 import com.hereo.backend.building.dto.CreateBuildingResponse
 import com.hereo.backend.building.exception.BuildingErrorCode
+import com.hereo.backend.common.dto.PageResponse
 import com.hereo.backend.common.exception.BusinessException
+import com.hereo.backend.common.exception.CommonErrorCode
 import com.hereo.backend.entity.Building
 import com.hereo.backend.entity.Floor
 import com.hereo.backend.entity.Home
 import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.FloorRepository
 import com.hereo.backend.repository.HomeRepository
+import com.hereo.backend.repository.IncidentRepository
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -19,6 +24,7 @@ class BuildingService(
     private val buildingRepository: BuildingRepository,
     private val floorRepository: FloorRepository,
     private val homeRepository: HomeRepository,
+    private val incidentRepository: IncidentRepository,
 ) {
 
     @Transactional
@@ -70,5 +76,35 @@ class BuildingService(
         val building = buildingRepository.findByBuildingIdAndDeletedAtIsNull(buildingId)
             ?: throw BusinessException(BuildingErrorCode.BUILDING_NOT_FOUND)
         building.deletedAt = OffsetDateTime.now()
+    }
+
+    @Transactional(readOnly = true)
+    fun search(query: String?, pageNumber: Int, pageSize: Int): PageResponse<BuildingSearchItem> {
+        if (pageNumber < 0 || pageSize !in 1..MAX_PAGE_SIZE) {
+            throw BusinessException(
+                CommonErrorCode.INVALID_REQUEST,
+                "page는 0 이상, size는 1~$MAX_PAGE_SIZE 사이여야 합니다.",
+            )
+        }
+        val pageable = PageRequest.of(pageNumber, pageSize)
+        val page = buildingRepository.searchActive(query?.takeIf { it.isNotBlank() }, pageable)
+        val ids = page.content.mapNotNull { it.buildingId }
+        val activeIds: Set<Long> =
+            if (ids.isEmpty()) emptySet()
+            else incidentRepository.findActiveBuildingIdsIn(ids).toSet()
+
+        return PageResponse.from(page) { b ->
+            BuildingSearchItem(
+                buildingId = b.buildingId!!,
+                name = b.name,
+                address = b.address,
+                floorCount = b.floorCount,
+                hasActiveIncident = b.buildingId in activeIds,
+            )
+        }
+    }
+
+    companion object {
+        private const val MAX_PAGE_SIZE = 100
     }
 }
