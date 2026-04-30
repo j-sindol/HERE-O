@@ -32,6 +32,18 @@ void role_manager_set(node_role_t role)
     ESP_LOGI(TAG, "role saved: %s", role_manager_role_name(role));
 }
 
+void role_manager_clear(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
+        return;
+    }
+    nvs_erase_key(handle, NVS_KEY_ROLE);
+    nvs_commit(handle);
+    nvs_close(handle);
+    ESP_LOGI(TAG, "role cleared from NVS");
+}
+
 const char *role_manager_role_name(node_role_t role)
 {
     return role == NODE_ROLE_TX ? "TX" : "RX";

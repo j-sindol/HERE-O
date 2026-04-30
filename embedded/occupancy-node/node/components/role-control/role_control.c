@@ -26,6 +26,7 @@
 #define BUTTON_EVENT_REPEAT_COUNT 3
 #define BUTTON_EVENT_REPEAT_INTERVAL_MS 120
 #define PAIRING_POLL_MS 50
+#define PAIRING_LONG_PRESS_MS 3000
 #define CMD_BUF_SIZE 512
 
 #define ROLE_CTRL_NAMESPACE "role_ctrl"
@@ -139,6 +140,23 @@ static void clear_pending_tx_burst(void)
 }
 
 static void send_button_event(void);
+
+static void clear_role_control_state(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_erase_key(h, KEY_PENDING_VALID);
+    nvs_erase_key(h, KEY_PENDING_TX_MAC);
+    nvs_erase_key(h, KEY_PENDING_PKT_COUNT);
+    nvs_erase_key(h, KEY_PENDING_INTERVAL_MS);
+    nvs_erase_key(h, KEY_PENDING_GUARD_MS);
+    nvs_erase_key(h, KEY_PAIRING_TX);
+    nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGI(TAG, "role control state cleared from NVS");
+}
 
 static void set_pairing_tx_flag(void)
 {
@@ -364,6 +382,19 @@ static void activate_tx_locally(void)
     restart_with_role(NODE_ROLE_TX, NULL, true);
 }
 
+static void reset_role_to_rx_locally(void)
+{
+    clear_pending_tx_burst();
+    clear_role_control_state();
+    role_manager_clear();
+    s_role = NODE_ROLE_RX;
+    s_has_switch_role_sync = false;
+    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
+    ESP_LOGI(TAG, "long press: cleared role state -> restarting as RX");
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_restart();
+}
+
 static void hello_task(void *pv)
 {
     while (1) {
@@ -390,12 +421,28 @@ static void pairing_button_task(void *pv)
     gpio_config(&io_conf);
 
     int last_level = gpio_get_level(cfg->gpio_num);
+    TickType_t press_started = 0;
+    bool long_press_handled = false;
     while (1) {
         int level = gpio_get_level(cfg->gpio_num);
         bool pressed = cfg->active_low ? (level == 0) : (level == 1);
         bool was_pressed = cfg->active_low ? (last_level == 0) : (last_level == 1);
         if (pressed && !was_pressed) {
-            activate_tx_locally();
+            press_started = xTaskGetTickCount();
+            long_press_handled = false;
+        }
+        if (pressed) {
+            TickType_t held_ms = (xTaskGetTickCount() - press_started) * portTICK_PERIOD_MS;
+            if (!long_press_handled && held_ms >= PAIRING_LONG_PRESS_MS) {
+                long_press_handled = true;
+                reset_role_to_rx_locally();
+            }
+        }
+        if (!pressed && was_pressed) {
+            TickType_t held_ms = (xTaskGetTickCount() - press_started) * portTICK_PERIOD_MS;
+            if (!long_press_handled && held_ms < PAIRING_LONG_PRESS_MS) {
+                activate_tx_locally();
+            }
         }
         last_level = level;
         vTaskDelay(pdMS_TO_TICKS(PAIRING_POLL_MS));
