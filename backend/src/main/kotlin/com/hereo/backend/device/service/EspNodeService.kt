@@ -3,9 +3,12 @@ package com.hereo.backend.device.service
 import com.hereo.backend.common.exception.BusinessException
 import com.hereo.backend.device.dto.RegisterEspNodesRequest
 import com.hereo.backend.device.dto.RegisterEspNodesResponse
+import com.hereo.backend.device.dto.UpdateEspNodeRequest
+import com.hereo.backend.device.dto.UpdateEspNodeResponse
 import com.hereo.backend.device.exception.DeviceErrorCode
 import com.hereo.backend.device.messaging.ControlLayoutPublisher
 import com.hereo.backend.entity.EspNode
+import com.hereo.backend.entity.EspNodeId
 import com.hereo.backend.entity.Home
 import com.hereo.backend.repository.EspNodeRepository
 import com.hereo.backend.repository.FloorPlanMongoRepository
@@ -65,6 +68,37 @@ class EspNodeService(
             },
             layoutPublished = published,
         )
+    }
+
+    @Transactional
+    fun update(homeId: String, espNum: Int, request: UpdateEspNodeRequest): UpdateEspNodeResponse {
+        val home = requireHomeWithPlan(homeId)
+        val node = espNodeRepository.findById(EspNodeId(home.homeId, espNum)).getOrNull()
+            ?: throw BusinessException(DeviceErrorCode.ESP_NODE_NOT_FOUND)
+
+        node.x = request.x
+        node.y = request.y
+
+        val allNodes = espNodeRepository.findAllByHomeIdIn(listOf(home.homeId))
+        val published = publishLayout(home, allNodes)
+
+        return UpdateEspNodeResponse(
+            homeId = home.homeId,
+            espNum = node.espNum,
+            x = node.x,
+            y = node.y,
+            updatedAt = node.updatedAt!!,
+            layoutPublished = published,
+        )
+    }
+
+    @Transactional
+    fun delete(homeId: String, espNum: Int) {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(DeviceErrorCode.HOME_NOT_FOUND)
+        val node = espNodeRepository.findById(EspNodeId(home.homeId, espNum)).getOrNull()
+            ?: throw BusinessException(DeviceErrorCode.ESP_NODE_NOT_FOUND)
+        espNodeRepository.delete(node)
     }
 
     private fun requireHomeWithPlan(homeId: String): Home {
