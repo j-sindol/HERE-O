@@ -2,16 +2,24 @@ package com.hereo.backend.floorplan.service
 
 import com.hereo.backend.building.exception.BuildingErrorCode
 import com.hereo.backend.common.exception.BusinessException
+import com.hereo.backend.common.exception.CommonErrorCode
 import com.hereo.backend.config.AwsS3Properties
 import com.hereo.backend.entity.FloorPlan
+import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
+import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
 import com.hereo.backend.floorplan.dto.PresignedUrlRequest
 import com.hereo.backend.floorplan.dto.PresignedUrlResponse
+import com.hereo.backend.floorplan.exception.FloorPlanErrorCode
+import com.hereo.backend.floorplan.messaging.OcrRequestMessage
+import com.hereo.backend.floorplan.messaging.OcrRequestProducer
 import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.FloorPlanRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 @Service
 class FloorPlanService(
@@ -19,6 +27,7 @@ class FloorPlanService(
     private val floorPlanRepository: FloorPlanRepository,
     private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
+    private val ocrRequestProducer: OcrRequestProducer,
 ) {
 
     @Transactional
@@ -62,6 +71,35 @@ class FloorPlanService(
             presignedUrl = presignedUrl,
             s3Key = s3Key,
             expiresIn = expirySeconds,
+        )
+    }
+
+    @Transactional
+    fun commit(floorPlanId: Long, request: CommitFloorPlanRequest): CommitFloorPlanResponse {
+        val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+        }
+        if (!request.imageUrl.contains(plan.s3ImageKey)) {
+            throw BusinessException(
+                CommonErrorCode.INVALID_REQUEST,
+                "imageUrl이 발급된 s3 key와 일치하지 않습니다.",
+            )
+        }
+        plan.ocrStatus = FloorPlan.OcrStatus.PROCESSING
+
+        ocrRequestProducer.publish(
+            OcrRequestMessage(
+                floorPlanId = plan.floorPlanId!!,
+                buildingId = plan.buildingId,
+                s3ImageKey = plan.s3ImageKey,
+                requestedAt = OffsetDateTime.now(ZoneOffset.UTC),
+            )
+        )
+
+        return CommitFloorPlanResponse(
+            floorPlanId = plan.floorPlanId!!,
+            planRef = planRefOf(plan),
+            ocrStatus = plan.ocrStatus.name,
         )
     }
 
