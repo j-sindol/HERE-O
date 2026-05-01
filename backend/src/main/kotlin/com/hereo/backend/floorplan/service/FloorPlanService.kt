@@ -5,9 +5,11 @@ import com.hereo.backend.common.exception.BusinessException
 import com.hereo.backend.common.exception.CommonErrorCode
 import com.hereo.backend.config.AwsS3Properties
 import com.hereo.backend.entity.FloorPlan
+import com.hereo.backend.entity.FloorId
 import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
 import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
 import com.hereo.backend.floorplan.dto.FloorPlanResponse
+import com.hereo.backend.floorplan.dto.MapFloorPlanResponse
 import com.hereo.backend.floorplan.dto.PresignedUrlRequest
 import com.hereo.backend.floorplan.dto.PresignedUrlResponse
 import com.hereo.backend.floorplan.exception.FloorPlanErrorCode
@@ -16,6 +18,7 @@ import com.hereo.backend.floorplan.messaging.OcrRequestProducer
 import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
+import com.hereo.backend.repository.FloorRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
@@ -28,6 +31,7 @@ class FloorPlanService(
     private val buildingRepository: BuildingRepository,
     private val floorPlanRepository: FloorPlanRepository,
     private val floorPlanMongoRepository: FloorPlanMongoRepository,
+    private val floorRepository: FloorRepository,
     private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
     private val ocrRequestProducer: OcrRequestProducer,
@@ -133,6 +137,28 @@ class FloorPlanService(
             polygonJson = polygonJson,
             createdAt = plan.createdAt!!,
             updatedAt = plan.updatedAt!!,
+        )
+    }
+
+    @Transactional
+    fun mapFloorPlanToFloor(buildingId: Long, floorNumber: Int, floorPlanId: Long): MapFloorPlanResponse {
+        val floor = floorRepository.findById(FloorId(buildingId, floorNumber)).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_NOT_FOUND)
+        }
+        val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+        }
+        if (plan.buildingId != buildingId) {
+            throw BusinessException(FloorPlanErrorCode.FLOOR_PLAN_BUILDING_MISMATCH)
+        }
+        if (plan.category != FloorPlan.Category.FLOOR) {
+            throw BusinessException(FloorPlanErrorCode.INVALID_FLOOR_PLAN_CATEGORY)
+        }
+        floor.floorPlanId = plan.floorPlanId
+        return MapFloorPlanResponse(
+            buildingId = buildingId,
+            floorNumber = floorNumber,
+            floorPlanRef = planRefOf(plan),
         )
     }
 
