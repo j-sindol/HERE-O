@@ -62,10 +62,14 @@ services:
       AWS_S3_BUCKET: ${AWS_S3_BUCKET}
       AWS_ACCESS_KEY: ${AWS_ACCESS_KEY}
       AWS_SECRET_KEY: ${AWS_SECRET_KEY}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+      MQTT_CLIENT_ID: hereo-backend
     depends_on:
       - postgres
       - mongo
       - rabbitmq
+      - mosquitto
     restart: unless-stopped
 
   # ─── PostgreSQL ───────────────────────────────────────────────
