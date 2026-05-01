@@ -2,11 +2,13 @@ package com.hereo.backend.floorplan.controller
 
 import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
 import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
+import com.hereo.backend.floorplan.dto.FloorPlanResponse
 import com.hereo.backend.floorplan.dto.PresignedUrlRequest
 import com.hereo.backend.floorplan.dto.PresignedUrlResponse
 import com.hereo.backend.floorplan.service.FloorPlanService
 import jakarta.validation.Valid
 import org.springframework.http.HttpStatus
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -31,4 +33,8 @@ class FloorPlanController(
         @PathVariable floorPlanId: Long,
         @Valid @RequestBody request: CommitFloorPlanRequest,
     ): CommitFloorPlanResponse = floorPlanService.commit(floorPlanId, request)
+
+    @GetMapping("/{floorPlanId}")
+    fun get(@PathVariable floorPlanId: Long): FloorPlanResponse =
+        floorPlanService.get(floorPlanId)
 }

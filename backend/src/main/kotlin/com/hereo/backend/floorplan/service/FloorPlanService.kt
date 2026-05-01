@@ -7,12 +7,14 @@ import com.hereo.backend.config.AwsS3Properties
 import com.hereo.backend.entity.FloorPlan
 import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
 import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
+import com.hereo.backend.floorplan.dto.FloorPlanResponse
 import com.hereo.backend.floorplan.dto.PresignedUrlRequest
 import com.hereo.backend.floorplan.dto.PresignedUrlResponse
 import com.hereo.backend.floorplan.exception.FloorPlanErrorCode
 import com.hereo.backend.floorplan.messaging.OcrRequestMessage
 import com.hereo.backend.floorplan.messaging.OcrRequestProducer
 import com.hereo.backend.repository.BuildingRepository
+import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -25,6 +27,7 @@ import java.time.ZoneOffset
 class FloorPlanService(
     private val buildingRepository: BuildingRepository,
     private val floorPlanRepository: FloorPlanRepository,
+    private val floorPlanMongoRepository: FloorPlanMongoRepository,
     private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
     private val ocrRequestProducer: OcrRequestProducer,
@@ -100,6 +103,36 @@ class FloorPlanService(
             floorPlanId = plan.floorPlanId!!,
             planRef = planRefOf(plan),
             ocrStatus = plan.ocrStatus.name,
+        )
+    }
+
+    @Transactional(readOnly = true)
+    fun get(floorPlanId: Long): FloorPlanResponse {
+        val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+        }
+        val s3GetUrl = s3Presigner.presignGetObject { presign ->
+            presign.signatureDuration(Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds))
+                .getObjectRequest { get ->
+                    get.bucket(awsS3Properties.s3.bucket).key(plan.s3ImageKey)
+                }
+        }.url().toString()
+
+        val polygonJson = if (plan.ocrStatus == FloorPlan.OcrStatus.DONE && plan.mongoDocId != null) {
+            floorPlanMongoRepository.findPolygonByDocId(plan.mongoDocId!!)
+        } else null
+
+        return FloorPlanResponse(
+            floorPlanId = plan.floorPlanId!!,
+            buildingId = plan.buildingId,
+            category = plan.category.name,
+            typeCode = plan.typeCode,
+            planRef = planRefOf(plan),
+            ocrStatus = plan.ocrStatus.name,
+            s3ImageUrl = s3GetUrl,
+            polygonJson = polygonJson,
+            createdAt = plan.createdAt!!,
+            updatedAt = plan.updatedAt!!,
         )
     }
 
