@@ -25,6 +25,8 @@ import com.hereo.backend.repository.HomeRepository
 import kotlin.jvm.optionals.getOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -99,13 +101,18 @@ class FloorPlanService(
         }
         plan.ocrStatus = FloorPlan.OcrStatus.PROCESSING
 
-        ocrRequestProducer.publish(
-            OcrRequestMessage(
-                floorPlanId = plan.floorPlanId!!,
-                buildingId = plan.buildingId,
-                s3ImageKey = plan.s3ImageKey,
-                requestedAt = OffsetDateTime.now(ZoneOffset.UTC),
-            )
+        val message = OcrRequestMessage(
+            floorPlanId = plan.floorPlanId!!,
+            buildingId = plan.buildingId,
+            s3ImageKey = plan.s3ImageKey,
+            requestedAt = OffsetDateTime.now(ZoneOffset.UTC),
+        )
+        TransactionSynchronizationManager.registerSynchronization(
+            object : TransactionSynchronization {
+                override fun afterCommit() {
+                    ocrRequestProducer.publish(message)
+                }
+            }
         )
 
         return CommitFloorPlanResponse(

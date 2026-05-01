@@ -522,11 +522,13 @@ Response `204 No Content`
   "espNum": 1,
   "x": 1.4,
   "y": 0.9,
-  "updatedAt": "2026-04-22T11:30:00.000Z"
+  "updatedAt": "2026-04-22T11:30:00.000Z",
+  "layoutPublished": true
 }
 ```
 
-> ⚠️ 좌표 수정 시 RPi에 자동으로 layout 재발신은 **안 함** (MVP 범위).
+> 💡 좌표 수정 시 서버가 `control/layout` retained publish로 RPi에 최신 layout 재발신.
+> `layoutPublished`: 서버가 `control/layout` 토픽 발신 성공 여부.
 
 ---
 
