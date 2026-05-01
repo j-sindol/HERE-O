@@ -10,6 +10,8 @@ import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
 import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
 import com.hereo.backend.floorplan.dto.FloorPlanResponse
 import com.hereo.backend.floorplan.dto.MapFloorPlanResponse
+import com.hereo.backend.floorplan.dto.PatchHomePlanRequest
+import com.hereo.backend.floorplan.dto.PatchHomePlanResponse
 import com.hereo.backend.floorplan.dto.PresignedUrlRequest
 import com.hereo.backend.floorplan.dto.PresignedUrlResponse
 import com.hereo.backend.floorplan.exception.FloorPlanErrorCode
@@ -19,6 +21,8 @@ import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
 import com.hereo.backend.repository.FloorRepository
+import com.hereo.backend.repository.HomeRepository
+import kotlin.jvm.optionals.getOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
@@ -32,6 +36,7 @@ class FloorPlanService(
     private val floorPlanRepository: FloorPlanRepository,
     private val floorPlanMongoRepository: FloorPlanMongoRepository,
     private val floorRepository: FloorRepository,
+    private val homeRepository: HomeRepository,
     private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
     private val ocrRequestProducer: OcrRequestProducer,
@@ -159,6 +164,38 @@ class FloorPlanService(
             buildingId = buildingId,
             floorNumber = floorNumber,
             floorPlanRef = planRefOf(plan),
+        )
+    }
+
+    @Transactional
+    fun patchHomePlan(homeId: String, request: PatchHomePlanRequest): PatchHomePlanResponse {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(FloorPlanErrorCode.HOME_NOT_FOUND)
+
+        if (request.floorPlanId != null) {
+            val plan = floorPlanRepository.findById(request.floorPlanId).orElseThrow {
+                BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+            }
+            if (plan.buildingId != home.buildingId) {
+                throw BusinessException(FloorPlanErrorCode.FLOOR_PLAN_BUILDING_MISMATCH)
+            }
+            if (plan.category != FloorPlan.Category.HOME) {
+                throw BusinessException(FloorPlanErrorCode.INVALID_FLOOR_PLAN_CATEGORY)
+            }
+            home.homePlanId = plan.floorPlanId
+        }
+
+        if (request.zoneId != null) {
+            home.floorPlanZoneId = request.zoneId
+        }
+
+        val homePlanRef = home.homePlanId?.let { id ->
+            floorPlanRepository.findById(id).getOrNull()?.let { planRefOf(it) }
+        }
+        return PatchHomePlanResponse(
+            homeId = home.homeId,
+            homePlanRef = homePlanRef,
+            floorPlanZoneId = home.floorPlanZoneId,
         )
     }
 
