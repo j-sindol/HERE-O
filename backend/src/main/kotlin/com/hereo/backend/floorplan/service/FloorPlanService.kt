@@ -1,0 +1,210 @@
+package com.hereo.backend.floorplan.service
+
+import com.hereo.backend.building.exception.BuildingErrorCode
+import com.hereo.backend.common.exception.BusinessException
+import com.hereo.backend.common.exception.CommonErrorCode
+import com.hereo.backend.config.AwsS3Properties
+import com.hereo.backend.entity.FloorPlan
+import com.hereo.backend.entity.FloorId
+import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
+import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
+import com.hereo.backend.floorplan.dto.FloorPlanResponse
+import com.hereo.backend.floorplan.dto.MapFloorPlanResponse
+import com.hereo.backend.floorplan.dto.PatchHomePlanRequest
+import com.hereo.backend.floorplan.dto.PatchHomePlanResponse
+import com.hereo.backend.floorplan.dto.PresignedUrlRequest
+import com.hereo.backend.floorplan.dto.PresignedUrlResponse
+import com.hereo.backend.floorplan.exception.FloorPlanErrorCode
+import com.hereo.backend.floorplan.messaging.OcrRequestMessage
+import com.hereo.backend.floorplan.messaging.OcrRequestProducer
+import com.hereo.backend.repository.BuildingRepository
+import com.hereo.backend.repository.FloorPlanMongoRepository
+import com.hereo.backend.repository.FloorPlanRepository
+import com.hereo.backend.repository.FloorRepository
+import com.hereo.backend.repository.HomeRepository
+import kotlin.jvm.optionals.getOrNull
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import java.time.Duration
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+
+@Service
+class FloorPlanService(
+    private val buildingRepository: BuildingRepository,
+    private val floorPlanRepository: FloorPlanRepository,
+    private val floorPlanMongoRepository: FloorPlanMongoRepository,
+    private val floorRepository: FloorRepository,
+    private val homeRepository: HomeRepository,
+    private val s3Presigner: S3Presigner,
+    private val awsS3Properties: AwsS3Properties,
+    private val ocrRequestProducer: OcrRequestProducer,
+) {
+
+    @Transactional
+    fun issuePresignedUrl(request: PresignedUrlRequest): PresignedUrlResponse {
+        buildingRepository.findByBuildingIdAndDeletedAtIsNull(request.buildingId)
+            ?: throw BusinessException(BuildingErrorCode.BUILDING_NOT_FOUND)
+
+        val existing = floorPlanRepository.findByBuildingIdAndCategoryAndTypeCode(
+            request.buildingId, request.category, request.typeCode
+        )
+        val plan = existing?.also {
+            it.ocrStatus = FloorPlan.OcrStatus.PENDING_UPLOAD
+            it.mongoDocId = null
+        } ?: FloorPlan(
+            buildingId = request.buildingId,
+            category = request.category,
+            typeCode = request.typeCode,
+            s3ImageKey = "pending",
+            ocrStatus = FloorPlan.OcrStatus.PENDING_UPLOAD,
+        )
+
+        val saved = floorPlanRepository.saveAndFlush(plan)
+        val planId = saved.floorPlanId!!
+        val ext = extractExtension(request.fileName)
+        val s3Key = "floor_plans/$planId/plan.$ext"
+        saved.s3ImageKey = s3Key
+
+        val expirySeconds = awsS3Properties.s3.presignedPutExpirySeconds
+        val presignedUrl = s3Presigner.presignPutObject { presign ->
+            presign.signatureDuration(Duration.ofSeconds(expirySeconds))
+                .putObjectRequest { put ->
+                    put.bucket(awsS3Properties.s3.bucket)
+                        .key(s3Key)
+                        .contentType(request.contentType)
+                }
+        }.url().toString()
+
+        return PresignedUrlResponse(
+            floorPlanId = planId,
+            planRef = planRefOf(saved),
+            presignedUrl = presignedUrl,
+            s3Key = s3Key,
+            expiresIn = expirySeconds,
+        )
+    }
+
+    @Transactional
+    fun commit(floorPlanId: Long, request: CommitFloorPlanRequest): CommitFloorPlanResponse {
+        val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+        }
+        if (!request.imageUrl.contains(plan.s3ImageKey)) {
+            throw BusinessException(
+                CommonErrorCode.INVALID_REQUEST,
+                "imageUrl이 발급된 s3 key와 일치하지 않습니다.",
+            )
+        }
+        plan.ocrStatus = FloorPlan.OcrStatus.PROCESSING
+
+        ocrRequestProducer.publish(
+            OcrRequestMessage(
+                floorPlanId = plan.floorPlanId!!,
+                buildingId = plan.buildingId,
+                s3ImageKey = plan.s3ImageKey,
+                requestedAt = OffsetDateTime.now(ZoneOffset.UTC),
+            )
+        )
+
+        return CommitFloorPlanResponse(
+            floorPlanId = plan.floorPlanId!!,
+            planRef = planRefOf(plan),
+            ocrStatus = plan.ocrStatus.name,
+        )
+    }
+
+    @Transactional(readOnly = true)
+    fun get(floorPlanId: Long): FloorPlanResponse {
+        val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+        }
+        val s3GetUrl = s3Presigner.presignGetObject { presign ->
+            presign.signatureDuration(Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds))
+                .getObjectRequest { get ->
+                    get.bucket(awsS3Properties.s3.bucket).key(plan.s3ImageKey)
+                }
+        }.url().toString()
+
+        val polygonJson = if (plan.ocrStatus == FloorPlan.OcrStatus.DONE && plan.mongoDocId != null) {
+            floorPlanMongoRepository.findPolygonByDocId(plan.mongoDocId!!)
+        } else null
+
+        return FloorPlanResponse(
+            floorPlanId = plan.floorPlanId!!,
+            buildingId = plan.buildingId,
+            category = plan.category.name,
+            typeCode = plan.typeCode,
+            planRef = planRefOf(plan),
+            ocrStatus = plan.ocrStatus.name,
+            s3ImageUrl = s3GetUrl,
+            polygonJson = polygonJson,
+            createdAt = plan.createdAt!!,
+            updatedAt = plan.updatedAt!!,
+        )
+    }
+
+    @Transactional
+    fun mapFloorPlanToFloor(buildingId: Long, floorNumber: Int, floorPlanId: Long): MapFloorPlanResponse {
+        val floor = floorRepository.findById(FloorId(buildingId, floorNumber)).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_NOT_FOUND)
+        }
+        val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
+            BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+        }
+        if (plan.buildingId != buildingId) {
+            throw BusinessException(FloorPlanErrorCode.FLOOR_PLAN_BUILDING_MISMATCH)
+        }
+        if (plan.category != FloorPlan.Category.FLOOR) {
+            throw BusinessException(FloorPlanErrorCode.INVALID_FLOOR_PLAN_CATEGORY)
+        }
+        floor.floorPlanId = plan.floorPlanId
+        return MapFloorPlanResponse(
+            buildingId = buildingId,
+            floorNumber = floorNumber,
+            floorPlanRef = planRefOf(plan),
+        )
+    }
+
+    @Transactional
+    fun patchHomePlan(homeId: String, request: PatchHomePlanRequest): PatchHomePlanResponse {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(FloorPlanErrorCode.HOME_NOT_FOUND)
+
+        if (request.floorPlanId != null) {
+            val plan = floorPlanRepository.findById(request.floorPlanId).orElseThrow {
+                BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
+            }
+            if (plan.buildingId != home.buildingId) {
+                throw BusinessException(FloorPlanErrorCode.FLOOR_PLAN_BUILDING_MISMATCH)
+            }
+            if (plan.category != FloorPlan.Category.HOME) {
+                throw BusinessException(FloorPlanErrorCode.INVALID_FLOOR_PLAN_CATEGORY)
+            }
+            home.homePlanId = plan.floorPlanId
+        }
+
+        if (request.zoneId != null) {
+            home.floorPlanZoneId = request.zoneId
+        }
+
+        val homePlanRef = home.homePlanId?.let { id ->
+            floorPlanRepository.findById(id).getOrNull()?.let { planRefOf(it) }
+        }
+        return PatchHomePlanResponse(
+            homeId = home.homeId,
+            homePlanRef = homePlanRef,
+            floorPlanZoneId = home.floorPlanZoneId,
+        )
+    }
+
+    private fun extractExtension(fileName: String): String =
+        fileName.substringAfterLast('.', missingDelimiterValue = "bin").lowercase()
+
+    private fun planRefOf(plan: FloorPlan): String =
+        when (plan.category) {
+            FloorPlan.Category.FLOOR -> "FP-${plan.buildingId}-${plan.typeCode}"
+            FloorPlan.Category.HOME -> "HP-${plan.buildingId}-${plan.typeCode}"
+        }
+}
