@@ -9,6 +9,7 @@ import org.springframework.amqp.core.Binding
 import org.springframework.amqp.core.BindingBuilder
 import org.springframework.amqp.core.DirectExchange
 import org.springframework.amqp.core.Queue
+import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory
 import org.springframework.amqp.rabbit.connection.ConnectionFactory
 import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter
@@ -58,11 +59,42 @@ class RabbitMqConfiguration {
         hereoDirectExchange: DirectExchange,
     ): Binding = BindingBuilder.bind(ocrRequestQueue).to(hereoDirectExchange).with(RK_OCR_REQUEST)
 
+    @Bean
+    fun baselineResultQueue(): Queue = Queue(QUEUE_BASELINE_RESULT, true)
+
+    @Bean
+    fun baselineResultBinding(
+        baselineResultQueue: Queue,
+        hereoDirectExchange: DirectExchange,
+    ): Binding = BindingBuilder.bind(baselineResultQueue).to(hereoDirectExchange).with(RK_BASELINE_RESULT)
+
+    @Bean
+    fun ocrResultQueue(): Queue = Queue(QUEUE_OCR_RESULT, true)
+
+    @Bean
+    fun ocrResultBinding(
+        ocrResultQueue: Queue,
+        hereoDirectExchange: DirectExchange,
+    ): Binding = BindingBuilder.bind(ocrResultQueue).to(hereoDirectExchange).with(RK_OCR_RESULT)
+
+    @Bean
+    fun rabbitListenerContainerFactory(
+        connectionFactory: ConnectionFactory,
+        converter: Jackson2JsonMessageConverter,
+    ): SimpleRabbitListenerContainerFactory = SimpleRabbitListenerContainerFactory().apply {
+        setConnectionFactory(connectionFactory)
+        setMessageConverter(converter)
+    }
+
     companion object {
         private const val EXCHANGE = "hereo.direct"
         private const val QUEUE_BASELINE_COMPUTE = "baseline.compute"
         private const val RK_BASELINE_COMPUTE = "baseline.compute"
         private const val QUEUE_OCR_REQUEST = "ocr.request"
         private const val RK_OCR_REQUEST = "ocr.request"
+        private const val QUEUE_BASELINE_RESULT = "baseline.result"
+        private const val RK_BASELINE_RESULT = "baseline.result"
+        const val QUEUE_OCR_RESULT = "ocr.result"
+        private const val RK_OCR_RESULT = "ocr.result"
     }
 }
