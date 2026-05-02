@@ -1,5 +1,7 @@
 package com.hereo.backend.entity
 
+import io.hypersistence.utils.hibernate.type.array.IntArrayType
+import io.hypersistence.utils.hibernate.type.json.JsonBinaryType
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -8,11 +10,9 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.Type
 import java.time.OffsetDateTime
 
-// TODO(EPIC 3): person_positions(JSONB), alive_node_esp_nums(INTEGER[]) 매핑 추가
-//   - JSONB: Hibernate 6의 @JdbcTypeCode(SqlTypes.JSON) 또는 hypersistence-utils
-//   - INTEGER[]: PG array 매핑은 추가 작업 필요
 @Entity
 @Table(name = "incident_occupancy_snapshot")
 class IncidentOccupancySnapshot(
@@ -31,6 +31,14 @@ class IncidentOccupancySnapshot(
     @Enumerated(EnumType.STRING)
     @Column(name = "vital_status", nullable = false, length = 20)
     var vitalStatus: VitalStatus,
+
+    @Type(JsonBinaryType::class)
+    @Column(name = "person_positions", nullable = false, columnDefinition = "jsonb")
+    var personPositions: List<PersonPosition>,
+
+    @Type(IntArrayType::class)
+    @Column(name = "alive_node_esp_nums", nullable = false, columnDefinition = "integer[]")
+    var aliveNodeEspNums: IntArray,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -1,5 +1,6 @@
 package com.hereo.backend.incident.dto
 
+import com.hereo.backend.entity.PersonPosition
 import java.time.OffsetDateTime
 
 data class IncidentSnapshotInfo(
@@ -7,6 +8,6 @@ data class IncidentSnapshotInfo(
     val homeId: String,
     val personCount: Int,
     val status: String,
-    val personPositions: List<Any>,
+    val personPositions: List<PersonPosition>,
     val aliveNodeEspNums: List<Int>,
 )
