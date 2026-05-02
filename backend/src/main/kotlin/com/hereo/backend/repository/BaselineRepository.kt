@@ -11,5 +11,11 @@ interface BaselineRepository : JpaRepository<Baseline, Long> {
         status: Baseline.Status,
     ): Baseline?
 
+    fun findFirstByHomeIdOrderByBaselineVersionDesc(homeId: String): Baseline?
+
+    fun findAllByHomeIdAndStatus(homeId: String, status: Baseline.Status): List<Baseline>
+
     fun findAllByHomeIdOrderByTriggeredAtDesc(homeId: String, pageable: Pageable): Page<Baseline>
+
+    fun existsBySessionId(sessionId: java.util.UUID): Boolean
 }
