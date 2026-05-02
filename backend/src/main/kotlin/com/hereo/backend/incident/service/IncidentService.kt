@@ -16,6 +16,7 @@ import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.HomeRepository
 import com.hereo.backend.repository.IncidentOccupancySnapshotRepository
 import com.hereo.backend.repository.IncidentRepository
+import org.slf4j.LoggerFactory
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -30,6 +31,8 @@ class IncidentService(
     private val homeRepository: HomeRepository,
     private val controlSystemPublisher: ControlSystemPublisher,
 ) {
+
+    private val log = LoggerFactory.getLogger(IncidentService::class.java)
 
     @Transactional(readOnly = true)
     fun search(
@@ -67,8 +70,10 @@ class IncidentService(
                 status = i.status.name,
                 startedAt = i.startedAt!!,
                 endedAt = i.endedAt,
+                // TODO(EPIC 5): occupancy snapshot 도입 후 max(snapshot.snapshotAt) 사용
                 lastUpdatedAt = i.endedAt ?: i.startedAt!!,
                 ignitionHomeId = i.originHomeId,
+                // TODO(EPIC 5): occupancy enrichment에서 최근 스냅샷 기준 distinct home 수 계산
                 activeHomeCount = 0,
                 signalLoss = i.signalLoss,
             )
@@ -98,7 +103,10 @@ class IncidentService(
             mode = incident.mode.name,
             status = incident.status.name,
             startedAt = incident.startedAt!!,
-            lastUpdatedAt = incident.endedAt ?: incident.startedAt!!,
+            // TODO(EPIC 5): snapshot 매핑 도입 후 max(snapshotAt) 사용
+            lastUpdatedAt = snapshots.maxByOrNull { it.snapshotAt }?.snapshotAt
+                ?: incident.endedAt
+                ?: incident.startedAt!!,
             endedAt = incident.endedAt,
             endedBy = incident.endedBy,
             ignitionHomeId = incident.originHomeId,
@@ -116,6 +124,8 @@ class IncidentService(
         }
         incident.status = Incident.Status.CLOSED
         incident.endedAt = OffsetDateTime.now(ZoneOffset.UTC)
+        // TODO: 인증 도입 시 SecurityContext의 사용자 식별자로 교체
+        incident.endedBy = "system"
 
         val targetHomeIds = when (incident.mode) {
             Incident.Mode.FIRE -> homeRepository
@@ -124,11 +134,17 @@ class IncidentService(
             Incident.Mode.RESCUE -> listOf(incident.originHomeId)
         }
         targetHomeIds.forEach { homeId ->
-            controlSystemPublisher.publish(
+            val published = controlSystemPublisher.publish(
                 homeId = homeId,
                 command = ControlSystemPublisher.Command.STOP_SCAN,
                 mode = ControlSystemPublisher.Mode.IDLE,
             )
+            if (!published) {
+                log.warn(
+                    "control/system STOP_SCAN publish failed: incidentId={}, homeId={}",
+                    incident.incidentId, homeId,
+                )
+            }
         }
 
         return CloseIncidentResponse(
@@ -158,11 +174,17 @@ class IncidentService(
             )
         )
 
-        controlSystemPublisher.publish(
+        val published = controlSystemPublisher.publish(
             homeId = home.homeId,
             command = ControlSystemPublisher.Command.START_SCAN,
             mode = ControlSystemPublisher.Mode.RESCUE,
         )
+        if (!published) {
+            log.warn(
+                "control/system START_SCAN publish failed: incidentId={}, homeId={}",
+                saved.incidentId, home.homeId,
+            )
+        }
 
         return RescueStartResponse(
             incidentId = saved.incidentId!!,
