@@ -93,8 +93,8 @@ class IncidentService(
                     homeId = it.homeId,
                     personCount = it.personCount,
                     status = it.vitalStatus.name,
-                    personPositions = emptyList(),
-                    aliveNodeEspNums = emptyList(),
+                    personPositions = it.personPositions,
+                    aliveNodeEspNums = it.aliveNodeEspNums.toList(),
                 )
             }
         return IncidentDetailResponse(

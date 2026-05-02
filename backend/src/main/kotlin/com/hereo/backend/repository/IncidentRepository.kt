@@ -24,6 +24,13 @@ interface IncidentRepository : JpaRepository<Incident, Long> {
         status: Incident.Status,
     ): Incident?
 
+    fun findAllByStatus(status: Incident.Status): List<Incident>
+
+    fun findAllByBuildingIdInAndStatus(
+        buildingIds: Collection<Long>,
+        status: Incident.Status,
+    ): List<Incident>
+
     @Query(
         """
         SELECT i FROM Incident i
