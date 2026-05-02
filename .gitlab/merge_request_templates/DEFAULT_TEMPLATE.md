@@ -28,4 +28,4 @@
 
 ## 관련 Issue 번호
 
-- closes #1
+- Closes #1
