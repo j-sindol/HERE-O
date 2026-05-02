@@ -15,7 +15,10 @@ class MqttPublisher(
 ) {
     private val log = LoggerFactory.getLogger(MqttPublisher::class.java)
 
-    fun publishRetained(topic: String, payload: Any?, qos: Int = 1): Boolean = try {
+    fun publishRetained(topic: String, payload: Any?, qos: Int = 1): Boolean =
+        publish(topic, payload, qos, retained = true)
+
+    fun publish(topic: String, payload: Any?, qos: Int = 1, retained: Boolean = false): Boolean = try {
         ensureConnected()
         val bytes = when (payload) {
             null -> ByteArray(0)
@@ -24,7 +27,7 @@ class MqttPublisher(
         }
         val message = MqttMessage(bytes).apply {
             this.qos = qos
-            this.isRetained = true
+            this.isRetained = retained
         }
         mqttClient.publish(topic, message)
         true
