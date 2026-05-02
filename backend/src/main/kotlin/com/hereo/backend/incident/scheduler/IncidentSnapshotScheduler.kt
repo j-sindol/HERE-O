@@ -30,11 +30,9 @@ class IncidentSnapshotScheduler(
 
         val homes = homeRepository.findAllById(states.keys).associateBy { it.homeId }
         val buildingIds = homes.values.map { it.buildingId }.distinct()
-        val activeIncidents = buildingIds.mapNotNull { bid ->
-            incidentRepository
-                .findFirstByBuildingIdAndStatusOrderByStartedAtDesc(bid, Incident.Status.ACTIVE)
-                ?.let { bid to it }
-        }.toMap()
+        val activeIncidents = incidentRepository
+            .findAllByBuildingIdInAndStatus(buildingIds, Incident.Status.ACTIVE)
+            .associateBy { it.buildingId }
         if (activeIncidents.isEmpty()) return
 
         val now = OffsetDateTime.now(ZoneOffset.UTC)

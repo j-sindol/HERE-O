@@ -133,20 +133,41 @@ class BaselineWebSocketHandler(
             put("received_frames", state.frames.size)
             put("frames", state.frames)
         }
-        val saved = mongoTemplate.insert(doc, RAW_CSI_COLLECTION)
-        val mongoDocId = saved.getObjectId("_id").toHexString()
+        // TODO(perf): 12,000 frames 동기 insert가 WS 핸들러 스레드를 블로킹. 부하 시 @Async 또는 chunk 단위 저장 검토
+        val mongoDocId = runCatching { mongoTemplate.insert(doc, RAW_CSI_COLLECTION) }
+            .map { it.getObjectId("_id").toHexString() }
+            .onFailure {
+                log.error(
+                    "baseline raw_csi mongo save failed: homeId={}, sessionId={}",
+                    homeId, state.sessionId, it,
+                )
+                sendError(session, state.sessionId.toString(), "SAVE_FAILED", "raw csi persist failed")
+                runCatching { session.close(CloseStatus.SERVER_ERROR) }
+            }
+            .getOrNull() ?: return
 
-        baselineComputeProducer.publish(
-            BaselineComputeMessage(
-                sessionId = state.sessionId,
-                homeId = state.homeId,
-                rawCsiMongoDocId = mongoDocId,
-                nFrames = state.frames.size,
-                nNodes = state.nNodes,
-                nSubcarriers = state.nSubcarriers,
-                requestedAt = endedAt,
+        runCatching {
+            baselineComputeProducer.publish(
+                BaselineComputeMessage(
+                    sessionId = state.sessionId,
+                    homeId = state.homeId,
+                    rawCsiMongoDocId = mongoDocId,
+                    nFrames = state.frames.size,
+                    nNodes = state.nNodes,
+                    nSubcarriers = state.nSubcarriers,
+                    requestedAt = endedAt,
+                )
             )
-        )
+        }.onFailure {
+            // mongo는 저장됐지만 GPU 계산 요청 미전달 → EPIC 6 컨슈머가 작업 보강 시 재처리
+            log.error(
+                "baseline.compute publish failed: homeId={}, sessionId={}, mongoDocId={}",
+                homeId, state.sessionId, mongoDocId, it,
+            )
+            sendError(session, state.sessionId.toString(), "PUBLISH_FAILED", "baseline compute enqueue failed")
+            runCatching { session.close(CloseStatus.SERVER_ERROR) }
+            return
+        }
         log.info(
             "baseline session ended: homeId={}, sessionId={}, frames={}, mongoDocId={}",
             homeId, state.sessionId, state.frames.size, mongoDocId,

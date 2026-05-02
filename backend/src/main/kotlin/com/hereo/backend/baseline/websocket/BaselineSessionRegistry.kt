@@ -2,6 +2,7 @@ package com.hereo.backend.baseline.websocket
 
 import org.springframework.stereotype.Component
 import java.time.OffsetDateTime
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -15,7 +16,8 @@ class BaselineSessionRegistry {
             homeId = homeId,
             sessionId = sessionId,
             startedAt = startedAt,
-            frames = mutableListOf(),
+            // afterConnectionClosed 등 다른 스레드와 race 가능. 순차 add 보장 위해 synchronizedList 사용
+            frames = Collections.synchronizedList(mutableListOf()),
         )
         return sessions.putIfAbsent(homeId, session) == null
     }

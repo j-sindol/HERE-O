@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.PropertyNamingStrategies
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.springframework.amqp.core.Binding
+import org.springframework.amqp.core.BindingBuilder
+import org.springframework.amqp.core.DirectExchange
+import org.springframework.amqp.core.Queue
 import org.springframework.amqp.rabbit.connection.ConnectionFactory
 import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter
@@ -31,5 +35,34 @@ class RabbitMqConfiguration {
         converter: Jackson2JsonMessageConverter,
     ): RabbitTemplate = RabbitTemplate(connectionFactory).apply {
         messageConverter = converter
+    }
+
+    @Bean
+    fun hereoDirectExchange(): DirectExchange = DirectExchange(EXCHANGE, true, false)
+
+    @Bean
+    fun baselineComputeQueue(): Queue = Queue(QUEUE_BASELINE_COMPUTE, true)
+
+    @Bean
+    fun baselineComputeBinding(
+        baselineComputeQueue: Queue,
+        hereoDirectExchange: DirectExchange,
+    ): Binding = BindingBuilder.bind(baselineComputeQueue).to(hereoDirectExchange).with(RK_BASELINE_COMPUTE)
+
+    @Bean
+    fun ocrRequestQueue(): Queue = Queue(QUEUE_OCR_REQUEST, true)
+
+    @Bean
+    fun ocrRequestBinding(
+        ocrRequestQueue: Queue,
+        hereoDirectExchange: DirectExchange,
+    ): Binding = BindingBuilder.bind(ocrRequestQueue).to(hereoDirectExchange).with(RK_OCR_REQUEST)
+
+    companion object {
+        private const val EXCHANGE = "hereo.direct"
+        private const val QUEUE_BASELINE_COMPUTE = "baseline.compute"
+        private const val RK_BASELINE_COMPUTE = "baseline.compute"
+        private const val QUEUE_OCR_REQUEST = "ocr.request"
+        private const val RK_OCR_REQUEST = "ocr.request"
     }
 }
