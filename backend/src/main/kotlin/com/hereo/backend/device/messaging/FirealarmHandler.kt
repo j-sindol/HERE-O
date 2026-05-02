@@ -7,6 +7,7 @@ import com.hereo.backend.repository.HomeRepository
 import com.hereo.backend.repository.IncidentRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
@@ -29,12 +30,20 @@ class FirealarmHandler(
     @Transactional
     override fun handle(topic: String, payload: ByteArray) {
         val parsed = objectMapper.readValue(payload, FirealarmPayload::class.java)
+
+        val topicHomeId = topic.split("/").getOrNull(1)
+        if (topicHomeId != parsed.homeId) {
+            log.warn("homeId mismatch (topic vs payload): topic={}, payload={}", topicHomeId, parsed.homeId)
+            return
+        }
+
         val home = homeRepository.findByHomeIdAndDeletedAtIsNull(parsed.homeId)
         if (home == null) {
             log.warn("firealarm for unknown home: homeId={}, serial={}", parsed.homeId, parsed.serialNumber)
             return
         }
 
+        // 메시지 수신 자체가 디바이스 alive 신호이므로, 후속 처리 분기와 무관하게 갱신.
         fireSensorRepository.findById(parsed.serialNumber).getOrNull()?.let {
             it.lastSeenAt = parsed.timestamp
         }
@@ -50,14 +59,25 @@ class FirealarmHandler(
             return
         }
 
-        val incident = incidentRepository.save(
-            Incident(
-                buildingId = home.buildingId,
-                originHomeId = parsed.homeId,
-                mode = Incident.Mode.FIRE,
-                status = Incident.Status.ACTIVE,
+        // 동시 도착 firealarm 둘이 active==null 을 함께 읽고 둘 다 INSERT 시도하는 race 가능.
+        // V3 partial unique index (uq_incident_active_per_building) 가 두 번째 INSERT 를 거부 →
+        // 여기서 catch 하여 조용히 무시 (이미 다른 트랜잭션이 incident 를 만든 상태).
+        val incident = try {
+            incidentRepository.save(
+                Incident(
+                    buildingId = home.buildingId,
+                    originHomeId = parsed.homeId,
+                    mode = Incident.Mode.FIRE,
+                    status = Incident.Status.ACTIVE,
+                )
             )
-        )
+        } catch (e: DataIntegrityViolationException) {
+            log.info(
+                "firealarm race detected, another transaction won: buildingId={}, homeId={}",
+                home.buildingId, parsed.homeId,
+            )
+            return
+        }
         log.info(
             "firealarm → incident created: incidentId={}, buildingId={}, originHomeId={}",
             incident.incidentId, home.buildingId, parsed.homeId,

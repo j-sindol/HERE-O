@@ -22,6 +22,13 @@ class HealthcheckHandler(
     @Transactional
     override fun handle(topic: String, payload: ByteArray) {
         val parsed = objectMapper.readValue(payload, HealthcheckPayload::class.java)
+
+        val topicHomeId = topic.split("/").getOrNull(1)
+        if (topicHomeId != parsed.homeId) {
+            log.warn("homeId mismatch (topic vs payload): topic={}, payload={}", topicHomeId, parsed.homeId)
+            return
+        }
+
         val rpi = rpiDeviceRepository.findByHomeId(parsed.homeId)
         if (rpi == null) {
             log.debug("healthcheck for unknown home: homeId={}", parsed.homeId)
