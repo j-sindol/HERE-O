@@ -11,7 +11,7 @@ import java.util.UUID
  */
 data class ControlBaselinePayload(
     val homeId: String,
-    var baselineVersion: Int,
+    val baselineVersion: Int,
     val sessionId: UUID,
     val calibratedAt: OffsetDateTime,
     val nLinks: Int,

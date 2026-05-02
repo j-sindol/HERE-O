@@ -26,6 +26,16 @@ class RabbitMqConfiguration {
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
         .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
 
+    /**
+     * MongoDB 문서 변환용 ObjectMapper. RabbitMQ 와 분리된 이유: mongo 인덱스가 camelCase 로 정의되어
+     * 있어 snake_case naming strategy 를 적용하면 안 됨.
+     */
+    @Bean
+    fun mongoObjectMapper(): ObjectMapper = ObjectMapper()
+        .registerKotlinModule()
+        .registerModule(JavaTimeModule())
+        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+
     @Bean
     fun jackson2JsonMessageConverter(rabbitObjectMapper: ObjectMapper): Jackson2JsonMessageConverter =
         Jackson2JsonMessageConverter(rabbitObjectMapper)
@@ -94,7 +104,7 @@ class RabbitMqConfiguration {
         private const val RK_OCR_REQUEST = "ocr.request"
         private const val QUEUE_BASELINE_RESULT = "baseline.result"
         private const val RK_BASELINE_RESULT = "baseline.result"
-        const val QUEUE_OCR_RESULT = "ocr.result"
+        private const val QUEUE_OCR_RESULT = "ocr.result"
         private const val RK_OCR_RESULT = "ocr.result"
     }
 }

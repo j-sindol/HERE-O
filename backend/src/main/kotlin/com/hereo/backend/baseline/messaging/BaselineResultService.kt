@@ -1,15 +1,15 @@
 package com.hereo.backend.baseline.messaging
 
+import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.hereo.backend.device.messaging.ControlBaselinePublisher
 import com.hereo.backend.entity.Baseline
 import com.hereo.backend.repository.BaselineRepository
 import com.hereo.backend.repository.HomeRepository
 import org.bson.Document
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -20,14 +20,9 @@ class BaselineResultService(
     private val homeRepository: HomeRepository,
     private val mongoTemplate: MongoTemplate,
     private val controlBaselinePublisher: ControlBaselinePublisher,
+    @Qualifier("mongoObjectMapper") private val mongoMapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(BaselineResultService::class.java)
-
-    // mongo는 camelCase 인덱스를 사용 (MongoIndexConfiguration). RabbitMQ용 snake_case mapper 와 분리.
-    private val mongoMapper: ObjectMapper = ObjectMapper()
-        .registerKotlinModule()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     @Transactional
     fun handle(message: BaselineResultMessage) {
@@ -57,17 +52,18 @@ class BaselineResultService(
         nextVersion: Int,
         triggerReason: Baseline.TriggerReason,
     ) {
-        val payload = message.baseline ?: run {
+        val rawPayload = message.baseline ?: run {
             log.error(
                 "baseline.result SUCCESS without baseline payload: sessionId={}, homeId={}",
                 message.sessionId, message.homeId,
             )
             return
         }
-        // 서버가 단조증가 version 부여 (GPU 측 version 무시)
-        payload.baselineVersion = nextVersion
+        // 서버가 단조증가 version 부여 (GPU 측 version 무시). data class 불변성 유지를 위해 copy 사용.
+        val adjustedPayload = rawPayload.copy(baselineVersion = nextVersion)
 
-        val doc = Document(@Suppress("UNCHECKED_CAST") (mongoMapper.convertValue(payload, Map::class.java) as Map<String, Any?>))
+        val map = mongoMapper.convertValue(adjustedPayload, object : TypeReference<Map<String, Any?>>() {})
+        val doc = Document(map)
         val mongoDocId = runCatching { mongoTemplate.insert(doc, COLLECTION_BASELINE_VALUES) }
             .map { it.getObjectId("_id").toHexString() }
             .getOrElse {
@@ -82,24 +78,34 @@ class BaselineResultService(
             .findAllByHomeIdAndStatus(message.homeId, Baseline.Status.ACTIVE)
             .forEach { it.status = Baseline.Status.SUPERSEDED }
 
-        baselineRepository.save(
-            Baseline(
-                homeId = message.homeId,
-                baselineVersion = nextVersion,
-                sessionId = message.sessionId,
-                triggerReason = triggerReason,
-                status = Baseline.Status.ACTIVE,
-                nLinks = payload.nLinks,
-                nSubcarriers = payload.nSubcarriers,
-                nModes = payload.nModes,
-                varianceExplained = payload.varianceExplained,
-                baselineEigenvalueCount = payload.baselineEigenvalueCount,
-                mongoDocId = mongoDocId,
-                calibratedAt = payload.calibratedAt,
+        try {
+            baselineRepository.saveAndFlush(
+                Baseline(
+                    homeId = message.homeId,
+                    baselineVersion = nextVersion,
+                    sessionId = message.sessionId,
+                    triggerReason = triggerReason,
+                    status = Baseline.Status.ACTIVE,
+                    nLinks = adjustedPayload.nLinks,
+                    nSubcarriers = adjustedPayload.nSubcarriers,
+                    nModes = adjustedPayload.nModes,
+                    varianceExplained = adjustedPayload.varianceExplained,
+                    baselineEigenvalueCount = adjustedPayload.baselineEigenvalueCount,
+                    mongoDocId = mongoDocId,
+                    calibratedAt = adjustedPayload.calibratedAt,
+                )
             )
-        )
+        } catch (e: DataIntegrityViolationException) {
+            // V4 partial unique index (home_id) WHERE status='ACTIVE' 위반.
+            // 동시 두 baseline.result 가 도착했을 때 경합에서 진 쪽이 여기로 옴 → 조용히 무시.
+            log.info(
+                "baseline ACTIVE concurrent insert lost race, dropping: homeId={}, sessionId={}",
+                message.homeId, message.sessionId, e,
+            )
+            return
+        }
 
-        val published = controlBaselinePublisher.publish(message.homeId, payload)
+        val published = controlBaselinePublisher.publish(message.homeId, adjustedPayload)
         if (!published) {
             // RPi 는 retained 미수신 시 다음 재발행 또는 관리자 재트리거 필요. 자동 재시도 X (spec §1.6)
             log.warn(

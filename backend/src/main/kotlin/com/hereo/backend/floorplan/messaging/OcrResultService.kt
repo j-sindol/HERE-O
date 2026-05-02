@@ -8,6 +8,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
@@ -62,16 +64,30 @@ class OcrResultService(
                 errorMessage = message.errorMessage,
             ),
         )
-        runCatching {
-            messagingTemplate.convertAndSend(
-                "/topic/buildings/${floorPlan.buildingId}/floor-plans",
-                pushed,
-            )
-        }.onFailure {
-            log.warn(
-                "floor_plan ocr STOMP push failed: floorPlanId={}, buildingId={}",
-                floorPlan.floorPlanId, floorPlan.buildingId, it,
-            )
+        // 트랜잭션 커밋 후 push — 롤백 시 FE 가 잘못된 DONE 을 받지 않도록.
+        registerAfterCommit {
+            runCatching {
+                messagingTemplate.convertAndSend(
+                    "/topic/buildings/${floorPlan.buildingId}/floor-plans",
+                    pushed,
+                )
+            }.onFailure {
+                log.warn(
+                    "floor_plan ocr STOMP push failed: floorPlanId={}, buildingId={}",
+                    floorPlan.floorPlanId, floorPlan.buildingId, it,
+                )
+            }
+        }
+    }
+
+    private fun registerAfterCommit(action: () -> Unit) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                override fun afterCommit() = action()
+            })
+        } else {
+            // 트랜잭션 컨텍스트가 없는 경우(테스트 등) 즉시 실행
+            action()
         }
     }
 }
