@@ -29,6 +29,9 @@ class BaselineService(
 
     private val log = LoggerFactory.getLogger(BaselineService::class.java)
 
+    // DB write 없음 — INSERT는 EPIC 6.2 baseline.result Consumer에서 처리.
+    // TODO(EPIC 6.2): 동시 호출 방어를 위해 PENDING 레코드 패턴(또는 별도 baseline_session 테이블) 도입 검토.
+    //   현재는 trigger 두 번 빠르게 호출 시 두 session이 publish됨. consumer 측 중복 처리 정책 확정 후 결정.
     @Transactional(readOnly = true)
     fun trigger(homeId: String, request: TriggerBaselineRequest): TriggerBaselineResponse {
         val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
@@ -37,7 +40,6 @@ class BaselineService(
         val sessionId = UUID.randomUUID()
         val triggeredAt = OffsetDateTime.now(ZoneOffset.UTC)
 
-        // PG INSERT는 EPIC 6.2 baseline.result Consumer에서 (필수 통계 필드는 GPU 계산 결과 후에 채워짐)
         val published = controlSystemPublisher.publish(
             homeId = home.homeId,
             command = ControlSystemPublisher.Command.START_SCAN,
@@ -57,6 +59,8 @@ class BaselineService(
         )
     }
 
+    // TODO(EPIC 6.2): consumer가 새 baseline INSERT 시 기존 ACTIVE → SUPERSEDED 전환 책임을 가짐.
+    //   비즈니스 규칙상 homeId 당 ACTIVE 1개만 존재해야 함. 필요 시 DB partial unique index 추가 검토.
     @Transactional(readOnly = true)
     fun getCurrent(homeId: String): BaselineMetaResponse {
         homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
