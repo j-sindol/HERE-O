@@ -14,6 +14,8 @@ import com.hereo.backend.entity.FloorPlan
 import com.hereo.backend.entity.Home
 import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.EspNodeRepository
+import com.hereo.backend.repository.FireSensorRepository
+import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
 import com.hereo.backend.repository.FloorRepository
 import com.hereo.backend.repository.HomeRepository
@@ -32,7 +34,9 @@ class BuildingService(
     private val incidentRepository: IncidentRepository,
     private val espNodeRepository: EspNodeRepository,
     private val rpiDeviceRepository: RpiDeviceRepository,
+    private val fireSensorRepository: FireSensorRepository,
     private val floorPlanRepository: FloorPlanRepository,
+    private val floorPlanMongoRepository: FloorPlanMongoRepository,
 ) {
 
     @Transactional
@@ -125,6 +129,8 @@ class BuildingService(
                        else espNodeRepository.findAllByHomeIdIn(homeIds)
         val rpis = if (homeIds.isEmpty()) emptyList()
                    else rpiDeviceRepository.findAllByHomeIdIn(homeIds)
+        val fireSensors = if (homeIds.isEmpty()) emptyList()
+                          else fireSensorRepository.findAllByHomeIdIn(homeIds)
         val plans = floorPlanRepository.findAllByBuildingId(buildingId)
 
         val plansById: Map<Long, FloorPlan> = plans.mapNotNull { p ->
@@ -132,6 +138,10 @@ class BuildingService(
         }.toMap()
         val espByHomeId = espNodes.groupBy { it.homeId }
         val rpiByHomeId = rpis.associateBy { it.homeId }
+        val fireSensorByHomeId = fireSensors.associateBy { it.homeId }
+        val polygonByDocId = floorPlanMongoRepository.findPolygonsByDocIds(
+            plans.mapNotNull { it.takeIf { p -> p.ocrStatus == FloorPlan.OcrStatus.DONE }?.mongoDocId }
+        )
         val homesByFloor = homes.groupBy { it.floorNumber }
 
         val floorPlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
@@ -140,12 +150,12 @@ class BuildingService(
         val floorDetails = floors.map { floor ->
             val floorPlan = floor.floorPlanId?.let { plansById[it] }
             val floorPlanRef = floorPlan?.let { fp ->
-                planRefOf(fp).also { ref -> floorPlansUsed[ref] = planInfoOf(fp) }
+                planRefOf(fp).also { ref -> floorPlansUsed[ref] = planInfoOf(fp, polygonByDocId) }
             }
             val homeDetails = (homesByFloor[floor.floorNumber] ?: emptyList()).map { home ->
                 val homePlan = home.homePlanId?.let { plansById[it] }
                 val homePlanRef = homePlan?.let { hp ->
-                    planRefOf(hp).also { ref -> homePlansUsed[ref] = planInfoOf(hp) }
+                    planRefOf(hp).also { ref -> homePlansUsed[ref] = planInfoOf(hp, polygonByDocId) }
                 }
                 BuildingDetailResponse.HomeDetail(
                     homeId = home.homeId,
@@ -154,6 +164,9 @@ class BuildingService(
                     floorPlanZoneId = home.floorPlanZoneId,
                     rpi = rpiByHomeId[home.homeId]?.let {
                         BuildingDetailResponse.RpiInfo(it.rpiDeviceId)
+                    },
+                    fireSensor = fireSensorByHomeId[home.homeId]?.let {
+                        BuildingDetailResponse.FireSensorInfo(it.serialNumber)
                     },
                     espNodes = (espByHomeId[home.homeId] ?: emptyList()).map { e ->
                         BuildingDetailResponse.EspNodeInfo(e.espNum, e.x, e.y)
@@ -186,12 +199,15 @@ class BuildingService(
             FloorPlan.Category.HOME -> "HP-${plan.buildingId}-${plan.typeCode}"
         }
 
-    private fun planInfoOf(plan: FloorPlan): BuildingDetailResponse.FloorPlanInfo =
+    private fun planInfoOf(
+        plan: FloorPlan,
+        polygonByDocId: Map<String, Any?>,
+    ): BuildingDetailResponse.FloorPlanInfo =
         BuildingDetailResponse.FloorPlanInfo(
             floorPlanId = plan.floorPlanId!!,
             category = plan.category.name,
             typeCode = plan.typeCode,
-            polygonJson = null,
+            polygonJson = plan.mongoDocId?.let { polygonByDocId[it] },
         )
 
     companion object {

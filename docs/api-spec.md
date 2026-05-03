@@ -213,6 +213,7 @@ Response `204 No Content`
           "homePlanRef": "HP-101-A",
           "floorPlanZoneId": "zone-3",
           "rpi": { "rpiDeviceId": "RPI-MAC-AA:BB:CC:DD:EE:FF" },
+          "fireSensor": { "serialNumber": "FS-AA:BB:CC:DD:EE:FF" },
           "espNodes": [
             { "espNum": 1, "x": 1.2, "y": 0.8 },
             { "espNum": 2, "x": 4.5, "y": 1.4 }
@@ -235,6 +236,7 @@ Response `204 No Content`
           "homePlanRef": null,
           "floorPlanZoneId": null,
           "rpi": null,
+          "fireSensor": null,
           "espNodes": [],
           "liveState": null
         }
@@ -268,6 +270,7 @@ Response `204 No Content`
 | `homes[].homePlanRef` | `null` |
 | `homes[].floorPlanZoneId` | `null` |
 | `homes[].rpi` | `null` |
+| `homes[].fireSensor` | `null` |
 | `homes[].espNodes` | `[]` (빈 배열) |
 | `homes[].liveState` | `null` (이벤트 없거나 아직 데이터 없을 때) |
 | `activeIncident` | `null` |
