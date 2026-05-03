@@ -9,7 +9,6 @@ import com.hereo.backend.entity.FloorId
 import com.hereo.backend.floorplan.dto.CommitFloorPlanRequest
 import com.hereo.backend.floorplan.dto.CommitFloorPlanResponse
 import com.hereo.backend.floorplan.dto.FloorPlanResponse
-import com.hereo.backend.floorplan.dto.MapFloorPlanResponse
 import com.hereo.backend.floorplan.dto.PatchHomePlanRequest
 import com.hereo.backend.floorplan.dto.PatchHomePlanResponse
 import com.hereo.backend.floorplan.dto.PresignedUrlRequest
@@ -93,7 +92,15 @@ class FloorPlanService(
         val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
             BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
         }
-        if (!request.imageUrl.contains(plan.s3ImageKey)) {
+        // FE 가 PUT 한 URL 의 path 부분이 발급된 s3Key 와 정확히 일치하는지 검증.
+        // substring 매칭은 실수/위조 검출이 약하므로 host + key 모두 일치 요구.
+        val expectedKey = plan.s3ImageKey
+        val expectedHost = "${awsS3Properties.s3.bucket}.s3.${awsS3Properties.region}.amazonaws.com"
+        val urlWithoutQuery = request.imageUrl.substringBefore('?')
+        val parsed = runCatching { java.net.URI(urlWithoutQuery) }.getOrNull()
+        val urlHost = parsed?.host
+        val urlPath = parsed?.path?.trimStart('/')
+        if (urlHost != expectedHost || urlPath != expectedKey) {
             throw BusinessException(
                 CommonErrorCode.INVALID_REQUEST,
                 "imageUrl이 발급된 s3 key와 일치하지 않습니다.",
@@ -153,7 +160,7 @@ class FloorPlanService(
     }
 
     @Transactional
-    fun mapFloorPlanToFloor(buildingId: Long, floorNumber: Int, floorPlanId: Long): MapFloorPlanResponse {
+    fun mapFloorPlanToFloor(buildingId: Long, floorNumber: Int, floorPlanId: Long) {
         val floor = floorRepository.findById(FloorId(buildingId, floorNumber)).orElseThrow {
             BusinessException(FloorPlanErrorCode.FLOOR_NOT_FOUND)
         }
@@ -167,11 +174,6 @@ class FloorPlanService(
             throw BusinessException(FloorPlanErrorCode.INVALID_FLOOR_PLAN_CATEGORY)
         }
         floor.floorPlanId = plan.floorPlanId
-        return MapFloorPlanResponse(
-            buildingId = buildingId,
-            floorNumber = floorNumber,
-            floorPlanRef = planRefOf(plan),
-        )
     }
 
     @Transactional
@@ -204,6 +206,14 @@ class FloorPlanService(
             homePlanRef = homePlanRef,
             floorPlanZoneId = home.floorPlanZoneId,
         )
+    }
+
+    @Transactional
+    fun clearHomePlan(homeId: String) {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(FloorPlanErrorCode.HOME_NOT_FOUND)
+        home.homePlanId = null
+        home.floorPlanZoneId = null
     }
 
     private fun extractExtension(fileName: String): String =

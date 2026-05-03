@@ -388,7 +388,7 @@ Response `204 No Content`
 { "floorPlanId": 401 }
 ```
 
-**Response `200 OK`**
+**Response `204 No Content`** — body 없음. FE는 매핑 후 `GET /buildings/{id}` refetch 로 화면 갱신.
 
 ---
 
@@ -428,6 +428,16 @@ Response `204 No Content`
 
 > ⚠️ `zoneId` 형식은 OCR 결과 polygon의 인덱스/ID 체계에 의존. GPU팀 OCR 응답 스펙 확정 후 구체화 필요.
 > 💡 `floorPlanId`는 반드시 `category = HOME`인 도면이어야 함. 서버가 검증.
+
+---
+
+### 3.6 `DELETE /homes/{homeId}/plan` — 집의 도면 매핑 해제
+
+해당 집의 **HOME 도면 타입**과 **floorPlanZoneId** 모두를 null 로 리셋. 잘못 매핑한 후 처음부터 다시 지정하고 싶을 때 사용.
+
+> 📌 PATCH 의 부분 업데이트 의미를 보존하기 위해 분리된 endpoint. PATCH 에 null 명시는 "미지정" 으로 해석되어 해제가 불가능하므로.
+
+**Response `204 No Content`** — body 없음.
 
 ---
 
@@ -1014,8 +1024,9 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 | 도면 | POST | `/floor-plans/presigned-url` | 업로드 URL 발급 (category + typeCode) |
 | 도면 | POST | `/floor-plans/{id}/commit` | OCR 트리거 (imageUrl 포함) |
 | 도면 | GET | `/floor-plans/{id}` | 도면 조회 |
-| 도면 | POST | `/buildings/{id}/floors/{floor}/plan` | 층에 FLOOR 도면 매핑 |
+| 도면 | POST | `/buildings/{id}/floors/{floor}/plan` | 층에 FLOOR 도면 매핑 (204) |
 | 도면 | PATCH | `/homes/{homeId}/plan` | 집 도면 설정 (HOME 도면 타입 + 층 내 zone 위치) |
+| 도면 | DELETE | `/homes/{homeId}/plan` | 집 도면 매핑 해제 (204) |
 | 기기 | POST | `/homes/{homeId}/rpi` | RPi 매핑 (+ home-assignment 발신) |
 | 기기 | POST | `/homes/{homeId}/esp-nodes` | ESP **일괄** 등록 (+ control/layout 발신) |
 | 기기 | PATCH | `/homes/{homeId}/esp-nodes/{espNum}` | ESP 좌표 수정 (단건) |
