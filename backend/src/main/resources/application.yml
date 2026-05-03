@@ -8,6 +8,9 @@ spring:
       add-mappings: false
   mvc:
     throw-exception-if-no-handler-found: true
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
 
 management:
   endpoints:

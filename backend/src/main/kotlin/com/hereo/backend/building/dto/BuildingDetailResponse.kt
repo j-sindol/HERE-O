@@ -24,12 +24,17 @@ data class BuildingDetailResponse(
         val homePlanRef: String?,
         val floorPlanZoneId: String?,
         val rpi: RpiInfo?,
+        val fireSensor: FireSensorInfo?,
         val espNodes: List<EspNodeInfo>,
         val liveState: Any?,
     )
 
     data class RpiInfo(
         val rpiDeviceId: String,
+    )
+
+    data class FireSensorInfo(
+        val serialNumber: String,
     )
 
     data class EspNodeInfo(

@@ -58,9 +58,15 @@ class IncidentService(
                         else buildingRepository.findAllById(buildingIds)
                             .mapNotNull { b -> b.buildingId?.let { it to b } }
                             .toMap()
+        val incidentIds = page.content.mapNotNull { it.incidentId }
+        val latestSnapshotsByIncident = if (incidentIds.isEmpty()) emptyMap()
+                                        else incidentSnapshotRepository
+                                            .findLatestPerIncidentHome(incidentIds)
+                                            .groupBy { it.incidentId }
 
         return PageResponse.from(page) { i ->
             val building = buildings[i.buildingId]
+            val snaps = latestSnapshotsByIncident[i.incidentId] ?: emptyList()
             IncidentItem(
                 incidentId = i.incidentId!!,
                 buildingId = i.buildingId,
@@ -70,11 +76,11 @@ class IncidentService(
                 status = i.status.name,
                 startedAt = i.startedAt!!,
                 endedAt = i.endedAt,
-                // TODO(EPIC 5): occupancy snapshot 도입 후 max(snapshot.snapshotAt) 사용
-                lastUpdatedAt = i.endedAt ?: i.startedAt!!,
+                lastUpdatedAt = snaps.maxOfOrNull { it.snapshotAt }
+                    ?: i.endedAt
+                    ?: i.startedAt!!,
                 ignitionHomeId = i.originHomeId,
-                // TODO(EPIC 5): occupancy enrichment에서 최근 스냅샷 기준 distinct home 수 계산
-                activeHomeCount = 0,
+                activeHomeCount = snaps.count { it.personCount > 0 },
                 signalLoss = i.signalLoss,
             )
         }
