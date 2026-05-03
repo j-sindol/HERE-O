@@ -21,12 +21,15 @@ import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
 import com.hereo.backend.repository.FloorRepository
 import com.hereo.backend.repository.HomeRepository
+import com.hereo.backend.repository.IncidentRepository
 import kotlin.jvm.optionals.getOrNull
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import java.net.URI
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -38,10 +41,12 @@ class FloorPlanService(
     private val floorPlanMongoRepository: FloorPlanMongoRepository,
     private val floorRepository: FloorRepository,
     private val homeRepository: HomeRepository,
+    private val incidentRepository: IncidentRepository,
     private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
     private val ocrRequestProducer: OcrRequestProducer,
 ) {
+    private val log = LoggerFactory.getLogger(FloorPlanService::class.java)
 
     @Transactional
     fun issuePresignedUrl(request: PresignedUrlRequest): PresignedUrlResponse {
@@ -97,7 +102,7 @@ class FloorPlanService(
         val expectedKey = plan.s3ImageKey
         val expectedHost = "${awsS3Properties.s3.bucket}.s3.${awsS3Properties.region}.amazonaws.com"
         val urlWithoutQuery = request.imageUrl.substringBefore('?')
-        val parsed = runCatching { java.net.URI(urlWithoutQuery) }.getOrNull()
+        val parsed = runCatching { URI(urlWithoutQuery) }.getOrNull()
         val urlHost = parsed?.host
         val urlPath = parsed?.path?.trimStart('/')
         if (urlHost != expectedHost || urlPath != expectedKey) {
@@ -212,8 +217,18 @@ class FloorPlanService(
     fun clearHomePlan(homeId: String) {
         val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
             ?: throw BusinessException(FloorPlanErrorCode.HOME_NOT_FOUND)
+        // 활성 이벤트 진행 중에 도면 해제하면 occupancy snapshot 에 zone 정보 없이 저장됨 → 차단
+        val hasActiveIncident = incidentRepository
+            .findActiveBuildingIdsIn(listOf(home.buildingId)).isNotEmpty()
+        if (hasActiveIncident) {
+            throw BusinessException(
+                CommonErrorCode.INVALID_REQUEST,
+                "활성 이벤트가 진행 중인 세대의 도면 매핑을 해제할 수 없습니다.",
+            )
+        }
         home.homePlanId = null
         home.floorPlanZoneId = null
+        log.info("home plan cleared: homeId={}, buildingId={}", homeId, home.buildingId)
     }
 
     private fun extractExtension(fileName: String): String =
