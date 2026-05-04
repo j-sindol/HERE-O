@@ -85,13 +85,10 @@ services:
     restart: unless-stopped
 
   # ─── MongoDB ──────────────────────────────────────────────────
-  # GPU 서버가 OCR 결과 polygon JSON 을 직접 저장하기 위해 27017 외부 노출.
-  # UFW 및 VPC 보안 그룹 수준에서 GPU 서버 IP 만 허용 권장.
+  # 외부 노출 없음. AI 5-12 합의로 GPU → polygon JSON → MQ → BE 저장 방식 전환.
   mongo:
     image: mongo:7
     container_name: mongo
-    ports:
-      - "27017:27017"
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
