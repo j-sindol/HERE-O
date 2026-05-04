@@ -12,7 +12,12 @@ import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
 import { toast } from '@/lib/toast'
-import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan, clearHomePlan } from '@/features/floor-plan'
+import {
+  FloorPlanUploadCard,
+  mapFloorPlan,
+  mapHomePlan,
+  clearHomePlan,
+} from '@/features/floor-plan'
 import { registerRpi } from '@/features/building-install/api/registerRpi'
 import { registerFireSensor } from '@/features/building-install/api/registerFireSensor'
 import { deleteFireSensor } from '@/features/building-install/api/deleteFireSensor'
@@ -95,7 +100,6 @@ export function BuildingDetail({ buildingId }: Props) {
         <div className="flex flex-1 flex-col gap-0.5">
           <h2 className="text-xl font-semibold text-text-primary">{detail.name}</h2>
           <span className="text-sm text-text-secondary">{detail.address}</span>
-
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
           {activeIncident ? (
@@ -664,7 +668,9 @@ function ZoneMappingPanel({
               type="button"
               onClick={() => setConfirmClear(true)}
               disabled={hasActiveIncident || saving}
-              title={hasActiveIncident ? '진행 중인 이벤트가 있을 때는 해제할 수 없습니다.' : undefined}
+              title={
+                hasActiveIncident ? '진행 중인 이벤트가 있을 때는 해제할 수 없습니다.' : undefined
+              }
               className="w-full rounded border border-status-fire/50 px-3 py-1 text-[11px] text-status-fire transition hover:bg-status-fire/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
               도면 매핑 해제
@@ -997,9 +1003,7 @@ function EspNodeRow({ esp, homeId, onSaved }: EspNodeRowProps) {
   return (
     <div className="flex items-center justify-between gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
       <div className="flex flex-col gap-0.5">
-        <span className="font-mono text-text-secondary">
-          ESP #{esp.espNum}
-        </span>
+        <span className="font-mono text-text-secondary">ESP #{esp.espNum}</span>
         <span className="text-text-muted">
           x {esp.x} / y {esp.y}
         </span>
@@ -1336,9 +1340,7 @@ function BaselineSection({ homeId }: { homeId: string }) {
                 </span>
               </div>
               <span className="text-text-muted">
-                {item.calibratedAt
-                  ? new Date(item.calibratedAt).toLocaleDateString('ko-KR')
-                  : '-'}
+                {item.calibratedAt ? new Date(item.calibratedAt).toLocaleDateString('ko-KR') : '-'}
               </span>
             </div>
           ))}
@@ -1578,7 +1580,11 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
       {/* HOME plan canvas */}
       {homePlan ? (
         <div className="aspect-square w-full overflow-hidden rounded border border-border-subtle">
-          <FloorPlan3D polygonJson={homePlan} liveState={home.liveState} className="h-full w-full" />
+          <FloorPlan3D
+            polygonJson={homePlan}
+            liveState={home.liveState}
+            className="h-full w-full"
+          />
         </div>
       ) : (
         <div className="flex aspect-square w-full items-center justify-center rounded border border-border-subtle text-[12px] text-text-muted">

@@ -152,9 +152,6 @@ export const incidentHandlers = [
     const building = db.buildings.get(home.buildingId)
     if (building) building.activeIncidentId = incidentId
 
-    return HttpResponse.json(
-      { incidentId, homeId, mode: 'RESCUE', startedAt },
-      { status: 202 },
-    )
+    return HttpResponse.json({ incidentId, homeId, mode: 'RESCUE', startedAt }, { status: 202 })
   }),
 ]

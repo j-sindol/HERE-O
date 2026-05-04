@@ -9,10 +9,46 @@ export const DUMMY_POLYGON_HOME = {
   width: 10,
   height: 8,
   zones: [
-    { id: 'living-room', label: '거실', points: [[0, 0], [6, 0], [6, 5], [0, 5]] },
-    { id: 'bedroom-1', label: '침실1', points: [[6, 0], [10, 0], [10, 4], [6, 4]] },
-    { id: 'bathroom', label: '욕실', points: [[6, 4], [10, 4], [10, 8], [6, 8]] },
-    { id: 'kitchen', label: '주방', points: [[0, 5], [6, 5], [6, 8], [0, 8]] },
+    {
+      id: 'living-room',
+      label: '거실',
+      points: [
+        [0, 0],
+        [6, 0],
+        [6, 5],
+        [0, 5],
+      ],
+    },
+    {
+      id: 'bedroom-1',
+      label: '침실1',
+      points: [
+        [6, 0],
+        [10, 0],
+        [10, 4],
+        [6, 4],
+      ],
+    },
+    {
+      id: 'bathroom',
+      label: '욕실',
+      points: [
+        [6, 4],
+        [10, 4],
+        [10, 8],
+        [6, 8],
+      ],
+    },
+    {
+      id: 'kitchen',
+      label: '주방',
+      points: [
+        [0, 5],
+        [6, 5],
+        [6, 8],
+        [0, 8],
+      ],
+    },
   ],
 }
 
@@ -20,10 +56,46 @@ export const DUMMY_POLYGON_FLOOR = {
   width: 24,
   height: 12,
   zones: [
-    { id: 'zone-1', label: '1호', points: [[0, 0], [6, 0], [6, 12], [0, 12]] },
-    { id: 'zone-2', label: '2호', points: [[6, 0], [12, 0], [12, 12], [6, 12]] },
-    { id: 'zone-3', label: '3호', points: [[12, 0], [18, 0], [18, 12], [12, 12]] },
-    { id: 'zone-4', label: '4호', points: [[18, 0], [24, 0], [24, 12], [18, 12]] },
+    {
+      id: 'zone-1',
+      label: '1호',
+      points: [
+        [0, 0],
+        [6, 0],
+        [6, 12],
+        [0, 12],
+      ],
+    },
+    {
+      id: 'zone-2',
+      label: '2호',
+      points: [
+        [6, 0],
+        [12, 0],
+        [12, 12],
+        [6, 12],
+      ],
+    },
+    {
+      id: 'zone-3',
+      label: '3호',
+      points: [
+        [12, 0],
+        [18, 0],
+        [18, 12],
+        [12, 12],
+      ],
+    },
+    {
+      id: 'zone-4',
+      label: '4호',
+      points: [
+        [18, 0],
+        [24, 0],
+        [24, 12],
+        [18, 12],
+      ],
+    },
   ],
 }
 
@@ -162,7 +234,7 @@ export function buildBuildingDetailResponse(buildingId: number) {
   if (!building) return null
 
   const activeIncident = building.activeIncidentId
-    ? db.incidents.get(building.activeIncidentId) ?? null
+    ? (db.incidents.get(building.activeIncidentId) ?? null)
     : null
 
   const floorPlansMap: Record<string, object> = {}

@@ -80,22 +80,13 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
       {/* Floor slab — extruded slightly (0.12m) to give depth */}
       <group rotation={[-Math.PI / 2, 0, 0]}>
         <mesh onClick={onClick} position={[0, 0, 0]}>
-          <extrudeGeometry
-            args={[shape, { depth: 0.12, bevelEnabled: false }]}
-          />
+          <extrudeGeometry args={[shape, { depth: 0.12, bevelEnabled: false }]} />
           <meshStandardMaterial color={color} transparent opacity={opacity} />
         </mesh>
         {/* Thin walls (decorative, full room height) */}
         <mesh>
-          <extrudeGeometry
-            args={[shape, { depth: 2.4, bevelEnabled: false }]}
-          />
-          <meshStandardMaterial
-            color={borderColor}
-            transparent
-            opacity={0.18}
-            wireframe={false}
-          />
+          <extrudeGeometry args={[shape, { depth: 2.4, bevelEnabled: false }]} />
+          <meshStandardMaterial color={borderColor} transparent opacity={0.18} wireframe={false} />
         </mesh>
         {/* Border lines */}
         <Line points={linePoints} color={borderColor} lineWidth={borderWidth} />
