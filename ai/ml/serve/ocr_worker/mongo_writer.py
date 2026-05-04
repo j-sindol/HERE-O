@@ -1,6 +1,12 @@
 """MongoDB INSERT wrapper (5-10 / S14P31A206-440).
 
-polygon JSON 을 BE 정합 camelCase 키로 floor_plans collection 에 INSERT.
+⚠ DEPRECATED in 5-12 (S14P31A206-445):
+    polygon JSON 을 RMQ 메시지에 직접 담기로 BE 와 합의
+    (`producer.make_success_result(..., polygon_json=...)`).
+    runner.py 는 본 모듈을 더 이상 import 하지 않음.
+    파일 자체는 backward 호환 + 향후 BE polygon 저장 API 결정 시 재사용 가능성을 위해 유지.
+
+(5-10 원본 docstring) polygon JSON 을 BE 정합 camelCase 키로 floor_plans collection 에 INSERT.
 pymongo lazy import — 단위 테스트에서 monkeypatch 가능.
 
 camelCase 정합 근거:

@@ -1,16 +1,18 @@
-"""OCR worker daemon entry point (5-10 / S14P31A206-440).
+"""OCR worker daemon entry point (5-10 / 5-12, S14P31A206-440 / S14P31A206-445).
 
 실행:
     cd ai && uv run python -m ml.serve.ocr_worker.runner
+
+5-12 변경: pika → STOMP over WSS, MongoDB INSERT 단계 제거 (polygon JSON 을
+RMQ 메시지에 직접 담아 BE 가 자체 저장).
 
 흐름 1건 (consumer callback 내부):
     1. OcrRequestMessage 검증 (consumer)
     2. ocr_request_to_floorplan adapter (5-11) → FloorplanRequest
     3. S3Client.download_temp(s3_image_key) → local PNG/JPG
     4. M4Pipeline.process(local_path) → polygon dict
-    5. MongoWriter.insert_polygon(polygon) → mongo_doc_id
-    6. OcrResultProducer.publish(SUCCESS, mongo_doc_id)
-    7. 예외 시 OcrResultProducer.publish(FAILED, error_code, error_message)
+    5. OcrResultProducer.publish(SUCCESS, polygon_json=polygon_dict)
+    6. 예외 시 OcrResultProducer.publish(FAILED, error_code, error_message)
 """
 from __future__ import annotations
 
@@ -26,7 +28,6 @@ from ml.datasets import (
 
 from .config import WorkerConfig, load_config
 from .consumer import OcrRequestConsumer
-from .mongo_writer import MongoInsertError, MongoWriter
 from .pipeline import M4Pipeline, PipelineInitError, PipelineProcessError
 from .producer import OcrResultProducer, make_failed_result, make_success_result
 from .s3_client import S3Client, S3DownloadError
@@ -43,24 +44,25 @@ def _setup_logging() -> None:
 
 
 class OcrWorker:
-    """consumer + producer + s3 + mongo + pipeline 를 묶는 facade."""
+    """consumer + producer + s3 + pipeline 를 묶는 facade.
+
+    5-12: MongoWriter 제거 (polygon JSON 을 RMQ 메시지에 직접 담음).
+    """
 
     def __init__(
         self,
         config: WorkerConfig,
         *,
         s3_client: S3Client | None = None,
-        mongo_writer: MongoWriter | None = None,
         pipeline: M4Pipeline | None = None,
         producer: OcrResultProducer | None = None,
     ) -> None:
         self.config = config
         self.s3 = s3_client or S3Client(config.s3)
-        self.mongo = mongo_writer or MongoWriter(config.mongo)
         self.pipeline = pipeline or M4Pipeline()
-        self.producer = producer or OcrResultProducer(config.rabbitmq)
+        self.producer = producer or OcrResultProducer(config.wss)
         self.consumer = OcrRequestConsumer(
-            settings=config.rabbitmq,
+            settings=config.wss,
             handler=self.handle,
             prefetch_count=config.worker.prefetch_count,
         )
@@ -72,7 +74,6 @@ class OcrWorker:
           - S3DownloadError → S3_DOWNLOAD_FAILED
           - PipelineInitError → PIPELINE_INIT_FAILED
           - PipelineProcessError → MODEL_INFERENCE_FAILED
-          - MongoInsertError → MONGO_INSERT_FAILED
           - 그 외 → INTERNAL_ERROR
         """
         floor_plan_id = msg.floor_plan_id
@@ -97,12 +98,13 @@ class OcrWorker:
                 )
                 polygon_doc = self.pipeline.process(local_path)
 
-            mongo_doc_id = self.mongo.insert_polygon(polygon_doc)
-            self.producer.publish(make_success_result(floor_plan_id, mongo_doc_id))
+            # 5-12: polygon JSON 직접 publish (Mongo INSERT 없음)
+            self.producer.publish(
+                make_success_result(floor_plan_id, polygon_json=polygon_doc)
+            )
             log.info(
-                "ocr handle SUCCESS: floor_plan_id=%d mongo_doc_id=%s",
+                "ocr handle SUCCESS: floor_plan_id=%d (polygon_json embedded)",
                 floor_plan_id,
-                mongo_doc_id,
             )
         except S3DownloadError as exc:
             self._publish_failed(floor_plan_id, "S3_DOWNLOAD_FAILED", str(exc))
@@ -110,8 +112,6 @@ class OcrWorker:
             self._publish_failed(floor_plan_id, "PIPELINE_INIT_FAILED", str(exc))
         except PipelineProcessError as exc:
             self._publish_failed(floor_plan_id, "MODEL_INFERENCE_FAILED", str(exc))
-        except MongoInsertError as exc:
-            self._publish_failed(floor_plan_id, "MONGO_INSERT_FAILED", str(exc))
         except Exception as exc:  # noqa: BLE001
             log.exception("unexpected error: floor_plan_id=%d", floor_plan_id)
             self._publish_failed(
@@ -153,7 +153,6 @@ class OcrWorker:
         log.info("signal received: %d. graceful shutdown.", signum)
         self.consumer.stop()
         self.producer.close()
-        self.mongo.close()
         sys.exit(0)
 
 
@@ -166,12 +165,11 @@ def main() -> int:
         log.error("config error: %s", exc)
         return 2
     log.info(
-        "config loaded: rabbitmq=%s:%d s3=%s mongo=%s:%d",
-        config.rabbitmq.host,
-        config.rabbitmq.port,
+        "config loaded: wss=wss://%s:%d%s s3=%s",
+        config.wss.host,
+        config.wss.port,
+        config.wss.path,
         config.s3.bucket,
-        config.mongo.host,
-        config.mongo.port,
     )
     worker = OcrWorker(config)
     try:
