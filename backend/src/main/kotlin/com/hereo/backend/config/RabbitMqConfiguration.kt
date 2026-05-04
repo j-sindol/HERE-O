@@ -15,6 +15,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Primary
 
 @Configuration
 class RabbitMqConfiguration {
@@ -29,8 +30,9 @@ class RabbitMqConfiguration {
     /**
      * MongoDB 문서 변환용 ObjectMapper. RabbitMQ 와 분리된 이유: mongo 인덱스가 camelCase 로 정의되어
      * 있어 snake_case naming strategy 를 적용하면 안 됨.
+     * @Primary: REST/WebSocket auto-configuration 이 기본 ObjectMapper 를 필요로 할 때 camelCase 가 적합.
      */
-    @Bean
+    @Bean @Primary
     fun mongoObjectMapper(): ObjectMapper = ObjectMapper()
         .registerKotlinModule()
         .registerModule(JavaTimeModule())
