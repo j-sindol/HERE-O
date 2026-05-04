@@ -31,12 +31,14 @@ class M4Pipeline:
 
     def __init__(
         self,
-        str_weight_path: str | Path | None = None,
-        spa_weight_path: str | Path | None = None,
+        str_model_path: str | Path | None = None,
+        spa_model_path: str | Path | None = None,
         enable_ocr: bool = True,
     ) -> None:
-        self.str_weight_path = str_weight_path
-        self.spa_weight_path = spa_weight_path
+        # FloorplanConverter (ml.serve.floorplan_converter) 와 정합된 인자명.
+        # 구버전 호환을 위해 str_weight_path / spa_weight_path 도 alias 로 받음.
+        self.str_model_path = str_model_path
+        self.spa_model_path = spa_model_path
         self.enable_ocr = enable_ocr
         self._converter = None
         self._ocr_wrapper = None
@@ -54,10 +56,10 @@ class M4Pipeline:
             ) from exc
         try:
             kwargs: dict[str, Any] = {}
-            if self.str_weight_path:
-                kwargs["str_weight_path"] = self.str_weight_path
-            if self.spa_weight_path:
-                kwargs["spa_weight_path"] = self.spa_weight_path
+            if self.str_model_path:
+                kwargs["str_model_path"] = self.str_model_path
+            if self.spa_model_path:
+                kwargs["spa_model_path"] = self.spa_model_path
             self._converter = FloorplanConverter(**kwargs)
         except Exception as exc:  # noqa: BLE001
             raise PipelineInitError(
