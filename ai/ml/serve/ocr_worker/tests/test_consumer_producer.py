@@ -1,6 +1,6 @@
-"""RabbitMQ consumer/producer 테스트 (5-10 / S14P31A206-440).
+"""STOMP consumer/producer 테스트 (5-12 / S14P31A206-445).
 
-실 pika 연결 X — channel monkeypatch 로 흐름 검증.
+stomp.py 실 연결 X — fake connection monkeypatch 로 흐름 검증.
 """
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from ml.datasets import OcrRequestMessage
-from ml.serve.ocr_worker.config import RabbitMqSettings
-from ml.serve.ocr_worker.consumer import OcrRequestConsumer
+from ml.serve.ocr_worker.config import WssSettings
+from ml.serve.ocr_worker.consumer import OcrRequestConsumer, _OcrRequestListener
 from ml.serve.ocr_worker.producer import (
     OcrResultProducer,
     make_failed_result,
@@ -20,89 +20,95 @@ from ml.serve.ocr_worker.producer import (
 )
 
 
-# ---------- helpers ----------
-
-
 @pytest.fixture
-def rabbit_settings() -> RabbitMqSettings:
-    return RabbitMqSettings(
-        host="localhost",
-        port=5672,
+def wss_settings() -> WssSettings:
+    return WssSettings(
+        host="k14a206.p.ssafy.io",
+        port=443,
+        path="/rabbitmq-ws/",
+        use_ssl=True,
         user="hereo",
         password="hereo",
         vhost="/",
-        ocr_request_queue="ocr.request",
-        ocr_result_exchange="hereo.direct",
-        ocr_result_routing_key="ocr.result",
+        ocr_request_destination="/queue/ocr.request",
+        ocr_result_destination="/exchange/hereo.direct/ocr.result",
     )
+
+
+# ---------- Fake stomp.WSStompConnection ----------
+
+
+class FakeConnection:
+    """stomp.WSStompConnection 대체 — connect/subscribe/send/ack 만 추적."""
+
+    def __init__(self) -> None:
+        self.connect_args: tuple | None = None
+        self.subscriptions: list[dict] = []
+        self.sent: list[dict] = []
+        self.acked: list[tuple[str, str]] = []
+        self.disconnected = False
+        self._connected = False
+        self.listeners: dict[str, object] = {}
+
+    def set_listener(self, name: str, listener) -> None:
+        self.listeners[name] = listener
+
+    def connect(self, user: str, password: str, wait: bool = True, host: str = "/") -> None:
+        self.connect_args = (user, password, wait, host)
+        self._connected = True
+
+    def subscribe(self, *, destination: str, id: str, ack: str, headers: dict | None = None) -> None:
+        self.subscriptions.append({
+            "destination": destination, "id": id, "ack": ack,
+            "headers": headers or {},
+        })
+
+    def send(self, *, destination: str, body: str, content_type: str | None = None, headers: dict | None = None) -> None:
+        self.sent.append({
+            "destination": destination, "body": body,
+            "content_type": content_type, "headers": headers or {},
+        })
+
+    def ack(self, message_id: str, subscription_id: str) -> None:
+        self.acked.append((message_id, subscription_id))
+
+    def disconnect(self) -> None:
+        self.disconnected = True
+        self._connected = False
+
+    def is_connected(self) -> bool:
+        return self._connected
 
 
 # ---------- producer ----------
 
 
-class FakeChannel:
-    def __init__(self) -> None:
-        self.published: list[dict] = []
-        self.consume_callback = None
+def test_producer_publishes_success_with_polygon(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True  # 이미 연결된 상태로 가정
+    producer = OcrResultProducer(wss_settings, _connection=conn)
+    polygon = {"regions": [{"region_id": 0}], "is_multi_unit": False}
+    producer.publish(make_success_result(42, polygon_json=polygon))
 
-    def basic_publish(self, exchange, routing_key, body, properties=None):
-        self.published.append(
-            {
-                "exchange": exchange,
-                "routing_key": routing_key,
-                "body": body,
-                "content_type": getattr(properties, "content_type", None),
-                "delivery_mode": getattr(properties, "delivery_mode", None),
-            }
-        )
-
-    def basic_qos(self, prefetch_count: int) -> None:
-        self.prefetch_count = prefetch_count
-
-    def basic_consume(self, *, queue, on_message_callback, auto_ack):
-        self.queue = queue
-        self.consume_callback = on_message_callback
-        self.auto_ack = auto_ack
-
-    def basic_ack(self, delivery_tag):
-        self.acked = delivery_tag
-
-    def start_consuming(self):
-        pass
-
-    def stop_consuming(self):
-        pass
-
-
-def test_producer_publishes_success(rabbit_settings: RabbitMqSettings) -> None:
-    ch = FakeChannel()
-    producer = OcrResultProducer(rabbit_settings, _channel=ch)
-    msg = make_success_result(floor_plan_id=42, mongo_doc_id="65f1abc")
-    producer.publish(msg)
-
-    assert len(ch.published) == 1
-    pub = ch.published[0]
-    assert pub["exchange"] == "hereo.direct"
-    assert pub["routing_key"] == "ocr.result"
-    assert pub["content_type"] == "application/json"
-    assert pub["delivery_mode"] == 2
-    payload = json.loads(pub["body"])
+    assert len(conn.sent) == 1
+    s = conn.sent[0]
+    assert s["destination"] == "/exchange/hereo.direct/ocr.result"
+    assert s["content_type"] == "application/json"
+    payload = json.loads(s["body"])
     assert payload["floor_plan_id"] == 42
     assert payload["status"] == "SUCCESS"
-    assert payload["mongo_doc_id"] == "65f1abc"
-    assert "schema_version" not in payload  # stripped
+    assert payload["polygon_json"] == polygon
+    assert "schema_version" not in payload
 
 
-def test_producer_publishes_failed(rabbit_settings: RabbitMqSettings) -> None:
-    ch = FakeChannel()
-    producer = OcrResultProducer(rabbit_settings, _channel=ch)
-    msg = make_failed_result(
-        floor_plan_id=42,
-        error_code="MODEL_INFERENCE_FAILED",
-        error_message="GPU OOM",
+def test_producer_publishes_failed(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
+    producer = OcrResultProducer(wss_settings, _connection=conn)
+    producer.publish(
+        make_failed_result(42, "MODEL_INFERENCE_FAILED", "GPU OOM")
     )
-    producer.publish(msg)
-    payload = json.loads(ch.published[0]["body"])
+    payload = json.loads(conn.sent[0]["body"])
     assert payload["status"] == "FAILED"
     assert payload["error_code"] == "MODEL_INFERENCE_FAILED"
     assert payload["error_message"] == "GPU OOM"
@@ -114,7 +120,28 @@ def test_make_failed_result_truncates_long_message() -> None:
     assert len(msg.error_message) == 500
 
 
-# ---------- consumer ----------
+def test_make_success_result_uses_utc_now() -> None:
+    msg = make_success_result(1, polygon_json={"k": "v"})
+    assert msg.computed_at.tzinfo is not None
+    assert (datetime.now(timezone.utc) - msg.computed_at).total_seconds() < 5
+
+
+def test_make_success_with_mongo_doc_id_compat() -> None:
+    """5-10 backward 호환 — mongo_doc_id 도 그대로 받음."""
+    msg = make_success_result(1, mongo_doc_id="65f1abc")
+    assert msg.mongo_doc_id == "65f1abc"
+    assert msg.polygon_json is None
+
+
+def test_producer_close_disconnects(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
+    producer = OcrResultProducer(wss_settings, _connection=conn)
+    producer.close()
+    assert conn.disconnected
+
+
+# ---------- consumer (listener) ----------
 
 
 def _be_payload() -> dict:
@@ -127,84 +154,111 @@ def _be_payload() -> dict:
     }
 
 
-def test_consumer_parses_be_payload_and_dispatches(
-    rabbit_settings: RabbitMqSettings,
-) -> None:
-    ch = FakeChannel()
+def _make_frame(body, message_id: str = "msg-1") -> SimpleNamespace:
+    """STOMP MESSAGE frame — headers + body."""
+    if isinstance(body, dict):
+        body = json.dumps(body)
+    return SimpleNamespace(
+        headers={"message-id": message_id, "subscription": "ocr-worker-1"},
+        body=body,
+    )
+
+
+def test_listener_parses_be_payload_and_dispatches(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
     received: list[OcrRequestMessage] = []
 
     def handler(msg: OcrRequestMessage) -> None:
         received.append(msg)
 
-    consumer = OcrRequestConsumer(rabbit_settings, handler, _channel=ch)
-    consumer.start()  # registers callback (FakeChannel start_consuming is no-op)
-
-    body = json.dumps(_be_payload()).encode("utf-8")
-    method = SimpleNamespace(delivery_tag="tag-1")
-    ch.consume_callback(ch, method, None, body)
+    listener = _OcrRequestListener(handler, conn, "ocr-worker-1")
+    listener.on_message(_make_frame(_be_payload(), "m1"))
 
     assert len(received) == 1
     assert received[0].floor_plan_id == 42
     assert received[0].s3_image_key == "floor_plans/42/plan.png"
-    assert ch.acked == "tag-1"
+    assert ("m1", "ocr-worker-1") in conn.acked
 
 
-def test_consumer_invalid_json_acks_to_drop(
-    rabbit_settings: RabbitMqSettings,
-) -> None:
-    ch = FakeChannel()
+def test_listener_invalid_json_acks_to_drop(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
     handler_called = []
-    consumer = OcrRequestConsumer(
-        rabbit_settings, lambda m: handler_called.append(m), _channel=ch
+    listener = _OcrRequestListener(
+        lambda m: handler_called.append(m), conn, "ocr-worker-1"
     )
-    consumer.start()
-
-    bad_body = b"not-json{{{"
-    method = SimpleNamespace(delivery_tag="tag-2")
-    ch.consume_callback(ch, method, None, bad_body)
-    # Handler 미호출, 메시지 ack drop
+    listener.on_message(_make_frame("not-json{{{", "m2"))
     assert handler_called == []
-    assert ch.acked == "tag-2"
+    assert ("m2", "ocr-worker-1") in conn.acked
 
 
-def test_consumer_handler_exception_still_acks(
-    rabbit_settings: RabbitMqSettings,
-) -> None:
-    ch = FakeChannel()
+def test_listener_handler_exception_still_acks(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
 
     def bad_handler(msg: OcrRequestMessage) -> None:
         raise RuntimeError("simulated handler crash")
 
-    consumer = OcrRequestConsumer(rabbit_settings, bad_handler, _channel=ch)
-    consumer.start()
-
-    body = json.dumps(_be_payload()).encode("utf-8")
-    method = SimpleNamespace(delivery_tag="tag-3")
-    ch.consume_callback(ch, method, None, body)
-    # 예외 발생해도 ack 진행 (requeue 무한 loop 방지)
-    assert ch.acked == "tag-3"
+    listener = _OcrRequestListener(bad_handler, conn, "ocr-worker-1")
+    listener.on_message(_make_frame(_be_payload(), "m3"))
+    # 예외 발생해도 ack (requeue 무한 loop 방지)
+    assert ("m3", "ocr-worker-1") in conn.acked
 
 
-def test_consumer_invalid_pydantic_acks_to_drop(
-    rabbit_settings: RabbitMqSettings,
-) -> None:
+def test_listener_invalid_pydantic_acks_to_drop(wss_settings: WssSettings) -> None:
     """Pydantic 검증 실패도 parse fail 로 분류 → ack drop."""
-    ch = FakeChannel()
+    conn = FakeConnection()
+    conn._connected = True
     handler_called = []
-    consumer = OcrRequestConsumer(
-        rabbit_settings, lambda m: handler_called.append(m), _channel=ch
+    listener = _OcrRequestListener(
+        lambda m: handler_called.append(m), conn, "ocr-worker-1"
     )
-    consumer.start()
-
     bad = {**_be_payload(), "floor_plan_id": -1}  # ge=1 violation
-    body = json.dumps(bad).encode("utf-8")
-    method = SimpleNamespace(delivery_tag="tag-4")
-    ch.consume_callback(ch, method, None, body)
+    listener.on_message(_make_frame(bad, "m4"))
     assert handler_called == []
-    assert ch.acked == "tag-4"
+    assert ("m4", "ocr-worker-1") in conn.acked
 
 
-def test_make_success_result_uses_utc_now() -> None:
-    msg = make_success_result(1, "doc")
-    assert msg.computed_at.tzinfo is not None
-    assert (datetime.now(timezone.utc) - msg.computed_at).total_seconds() < 5
+# ---------- OcrRequestConsumer (CONNECT + SUBSCRIBE) ----------
+
+
+def test_consumer_connect_and_subscribe(wss_settings: WssSettings) -> None:
+    """consumer.start 첫 진입 시 CONNECT + SUBSCRIBE 호출."""
+    conn = FakeConnection()
+    captured = {"running": False}
+
+    def handler(msg) -> None:
+        pass
+
+    consumer = OcrRequestConsumer(
+        wss_settings, handler, prefetch_count=2, _connection=conn
+    )
+
+    # start() 는 blocking — 별도 thread 또는 stop() 호출로 종료
+    import threading
+    def run():
+        try:
+            consumer.start()
+        finally:
+            captured["running"] = False
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+
+    # subscribe 가 등록될 때까지 대기 (max 1s)
+    import time
+    for _ in range(20):
+        if conn.subscriptions:
+            break
+        time.sleep(0.05)
+    consumer.stop()
+
+    # CONNECT 호출 확인
+    assert conn.connect_args == ("hereo", "hereo", True, "/")
+    # SUBSCRIBE 호출 확인
+    assert len(conn.subscriptions) == 1
+    sub = conn.subscriptions[0]
+    assert sub["destination"] == "/queue/ocr.request"
+    assert sub["ack"] == "client"
+    assert sub["headers"]["prefetch-count"] == "2"

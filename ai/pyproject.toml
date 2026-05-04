@@ -52,14 +52,18 @@ ocr = [
 floorplan-prep = [
     "python-pptx>=0.6,<2.0",
 ]
-# M4 OCR worker (5-10, S14P31A206-440) — RabbitMQ + S3 + MongoDB
+# M4 OCR worker (5-10, 5-12 / S14P31A206-440 / S14P31A206-445)
 # 설치: uv sync --extra floorplan-worker
-# BE OcrRequestMessage consume → S3 GET → M4 pipeline → MongoDB INSERT → ocr.result publish
+# 5-12 변경: pika (AMQP 5672 직접) → stomp.py (Web-STOMP over WSS via Nginx 443)
+# 근거: nginx.conf line 85 — GPU outbound 80/443 제한 → AMQP 직접 연결 불가
+# BE 외부 노출 endpoint: wss://k14a206.p.ssafy.io/rabbitmq-ws/ → rabbitmq:15674
 floorplan-worker = [
-    "pika>=1.3,<2.0",       # RabbitMQ AMQP client (BE Spring AMQP 정합)
-    "boto3>=1.34",           # S3 GetObject (presigned 또는 IAM)
-    "pymongo>=4.6",          # MongoDB INSERT (camelCase keys, BE 정합)
-    "python-dotenv>=1.0",    # .env 로드
+    "stomp.py>=8.1",          # STOMP over WebSocket (BE Nginx 정합)
+    "websocket-client>=1.6",  # stomp.py WSS adapter dependency
+    "boto3>=1.34",            # S3 GetObject
+    "python-dotenv>=1.0",     # .env 로드
+    # pymongo 는 5-12 에서 unused (polygon JSON 을 RMQ 메시지에 직접 담음).
+    # 향후 BE polygon 저장 API (HTTPS POST) 결정 시 별도 extra 로 분리 검토.
 ]
 
 [dependency-groups]

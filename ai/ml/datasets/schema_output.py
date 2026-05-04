@@ -418,7 +418,10 @@ class OcrResultMessage(_DTOBase):
     floor_plan_id: int = Field(ge=1)
     status: Literal["SUCCESS", "FAILED"]
 
-    mongo_doc_id: str | None = None
+    # 5-12 합의: polygon JSON 을 RMQ 메시지에 직접 담아 BE 가 자체 저장 (Mongo INSERT 우회).
+    # 향후 BE polygon 저장 API (HTTPS POST) 결정 시 mongo_doc_id 로 전환 검토.
+    polygon_json: dict | None = None
+    mongo_doc_id: str | None = None  # 5-10 호환 유지, 5-12 부터 unused
     error_code: str | None = None
     error_message: str | None = None
 
@@ -426,9 +429,11 @@ class OcrResultMessage(_DTOBase):
 
     @model_validator(mode="after")
     def _check_status_payload(self) -> "OcrResultMessage":
-        """SUCCESS 면 mongo_doc_id 필수, FAILED 면 error_code 필수."""
-        if self.status == "SUCCESS" and not self.mongo_doc_id:
-            raise ValueError("status=SUCCESS 인데 mongo_doc_id 미지정")
+        """SUCCESS 면 polygon_json 또는 mongo_doc_id 필수, FAILED 면 error_code 필수."""
+        if self.status == "SUCCESS" and not (self.polygon_json or self.mongo_doc_id):
+            raise ValueError(
+                "status=SUCCESS 인데 polygon_json/mongo_doc_id 둘 다 미지정"
+            )
         if self.status == "FAILED" and not self.error_code:
             raise ValueError("status=FAILED 인데 error_code 미지정")
         return self

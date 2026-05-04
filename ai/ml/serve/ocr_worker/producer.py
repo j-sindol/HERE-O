@@ -1,6 +1,9 @@
-"""RabbitMQ ocr.result publisher (5-10 / S14P31A206-440).
+"""STOMP over WebSocket producer (5-12 / S14P31A206-445).
 
-AI worker → BE 결과 메시지 publish. BE Spring AMQP Jackson SNAKE_CASE 정합.
+5-10 의 pika (AMQP 5672 직접) 를 stomp.py + Web-STOMP (WSS via Nginx) 로 교체.
+
+5-12 합의: polygon JSON 을 RMQ 메시지에 직접 담아 BE 가 자체 저장 (Mongo INSERT 우회).
+make_success_result() 헬퍼는 polygon_json 인자를 받아 OcrResultMessage 에 포함.
 """
 from __future__ import annotations
 
@@ -11,25 +14,30 @@ from typing import Any
 
 from ml.datasets import OcrResultMessage
 
-from .config import RabbitMqSettings
+from .config import WssSettings
 
 log = logging.getLogger(__name__)
 
 
-def _make_pika_connection(settings: RabbitMqSettings):
-    """pika BlockingConnection lazy import + 생성."""
-    import pika
+def _import_stomp():
+    """stomp.py lazy import."""
+    try:
+        from stomp import WSStompConnection
+    except ImportError as exc:
+        raise SystemExit(
+            "stomp.py 미설치. 다음 명령으로 의존성 설치:\n"
+            "  cd ai && uv sync --extra floorplan-worker"
+        ) from exc
+    return WSStompConnection
 
-    creds = pika.PlainCredentials(settings.user, settings.password)
-    params = pika.ConnectionParameters(
-        host=settings.host,
-        port=settings.port,
-        virtual_host=settings.vhost,
-        credentials=creds,
-        heartbeat=600,
-        blocked_connection_timeout=300,
+
+def _make_wss_connection(settings: WssSettings):
+    WSStompConnection = _import_stomp()
+    return WSStompConnection(
+        host_and_ports=[(settings.host, settings.port)],
+        ws_path=settings.path,
+        use_ssl=settings.use_ssl,
     )
-    return pika.BlockingConnection(params)
 
 
 class OcrResultPublishError(Exception):
@@ -37,70 +45,70 @@ class OcrResultPublishError(Exception):
 
 
 class OcrResultProducer:
-    """ocr.result exchange + routing key 로 publish."""
+    """ocr.result STOMP destination publisher."""
 
-    def __init__(self, settings: RabbitMqSettings, *, _channel=None) -> None:
+    def __init__(self, settings: WssSettings, *, _connection=None) -> None:
         self.settings = settings
-        self._connection = None
-        self._channel = _channel  # 테스트용 주입
+        self._connection = _connection
 
-    def _channel_lazy(self):
-        if self._channel is not None:
-            return self._channel
-        self._connection = _make_pika_connection(self.settings)
-        self._channel = self._connection.channel()
-        return self._channel
+    def _connection_lazy(self):
+        if self._connection is not None:
+            return self._connection
+        conn = _make_wss_connection(self.settings)
+        conn.connect(
+            self.settings.user,
+            self.settings.password,
+            wait=True,
+            host=self.settings.vhost,
+        )
+        self._connection = conn
+        return self._connection
 
     def publish(self, message: OcrResultMessage) -> None:
-        """OcrResultMessage → JSON → publish.
+        """OcrResultMessage → JSON → STOMP SEND.
 
-        BE Jackson SNAKE_CASE + JavaTimeModule 정합:
+        BE Spring AMQP Jackson SNAKE_CASE 정합:
         - field 이름 snake_case (Pydantic 기본)
-        - datetime ISO 8601 with timezone
+        - datetime ISO 8601
         """
-        import pika
-
         body = self._serialize(message)
         try:
-            ch = self._channel_lazy()
-            ch.basic_publish(
-                exchange=self.settings.ocr_result_exchange,
-                routing_key=self.settings.ocr_result_routing_key,
+            conn = self._connection_lazy()
+            conn.send(
+                destination=self.settings.ocr_result_destination,
                 body=body,
-                properties=pika.BasicProperties(
-                    content_type="application/json",
-                    delivery_mode=2,  # persistent
-                ),
+                content_type="application/json",
+                headers={"persistent": "true"},
             )
-        except Exception as exc:  # noqa: BLE001 — pika 다양 예외
+        except Exception as exc:  # noqa: BLE001
             raise OcrResultPublishError(
-                f"publish fail: exchange={self.settings.ocr_result_exchange!r} "
-                f"rk={self.settings.ocr_result_routing_key!r} "
+                f"STOMP publish fail: destination={self.settings.ocr_result_destination!r} "
                 f"cause={type(exc).__name__}: {exc}"
             ) from exc
         log.info(
-            "ocr.result publish ok: floor_plan_id=%d status=%s",
+            "ocr.result publish ok: floor_plan_id=%d status=%s "
+            "(polygon_json=%s, mongo_doc_id=%s)",
             message.floor_plan_id,
             message.status,
+            "set" if message.polygon_json else "none",
+            message.mongo_doc_id or "none",
         )
 
     @staticmethod
-    def _serialize(message: OcrResultMessage) -> bytes:
-        """Pydantic model_dump → JSON bytes. datetime ISO 변환."""
+    def _serialize(message: OcrResultMessage) -> str:
+        """Pydantic model_dump → JSON. datetime ISO 변환. schema_version 제거."""
         data: dict[str, Any] = message.model_dump(mode="json")
-        # schema_version 은 BE 가 모르는 필드 — 제거 (BE Jackson FAIL_ON_UNKNOWN
-        # 가 default true 일 수 있음. 안전 위해 stripping).
         data.pop("schema_version", None)
-        return json.dumps(data, ensure_ascii=False).encode("utf-8")
+        return json.dumps(data, ensure_ascii=False)
 
     def close(self) -> None:
         if self._connection is not None:
             try:
-                self._connection.close()
+                if self._connection.is_connected():
+                    self._connection.disconnect()
             except Exception:  # noqa: BLE001
                 pass
             self._connection = None
-            self._channel = None
 
 
 def make_failed_result(
@@ -108,7 +116,7 @@ def make_failed_result(
     error_code: str,
     error_message: str,
 ) -> OcrResultMessage:
-    """편의 헬퍼 — FAILED 결과 생성 (computed_at = now UTC)."""
+    """편의 헬퍼 — FAILED 결과 생성."""
     return OcrResultMessage(
         floor_plan_id=floor_plan_id,
         status="FAILED",
@@ -120,12 +128,23 @@ def make_failed_result(
 
 def make_success_result(
     floor_plan_id: int,
-    mongo_doc_id: str,
+    polygon_json: dict | None = None,
+    mongo_doc_id: str | None = None,
 ) -> OcrResultMessage:
-    """편의 헬퍼 — SUCCESS 결과 생성."""
+    """편의 헬퍼 — SUCCESS 결과 생성.
+
+    5-12 부터 polygon_json 을 메시지에 직접 담음. 향후 BE 측 polygon 저장 API
+    결정 시 mongo_doc_id 로 전환 가능 (호환성 유지).
+
+    Args:
+        floor_plan_id: BE 식별자
+        polygon_json: M4 pipeline 결과 dict (5-12 기본 path)
+        mongo_doc_id: 5-10 호환 — BE polygon 저장 API 결정 시 사용 (현재 unused)
+    """
     return OcrResultMessage(
         floor_plan_id=floor_plan_id,
         status="SUCCESS",
+        polygon_json=polygon_json,
         mongo_doc_id=mongo_doc_id,
         computed_at=datetime.now(timezone.utc),
     )

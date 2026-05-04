@@ -1,16 +1,15 @@
-# M4 OCR Worker (5-10, S14P31A206-440)
+# M4 OCR Worker (5-10 / 5-12, S14P31A206-440 / S14P31A206-445)
 
-> BE의 RabbitMQ `ocr.request` 메시지를 GPU 서버에서 consume → S3 GET → M4 pipeline → MongoDB INSERT → `ocr.result` publish.
-> Epic-5 1차 MVP closure — 사용자 도면 업로드 → polygon 표시 E2E 흐름의 마지막 누락 컴포넌트.
+> BE의 RabbitMQ `ocr.request` 메시지를 GPU 서버에서 consume → S3 GET → M4 pipeline → polygon JSON 메시지로 `ocr.result` publish.
+> Epic-5 1차 MVP — 사용자 도면 업로드 → polygon 표시 E2E 흐름.
 
-## 1. 흐름
+## 1. 흐름 (5-12 변경 반영)
 
 ```
-[BE Spring AMQP]
+[BE Spring AMQP / Web-STOMP]
    ↓ JSON (snake_case)
-ocr.request queue
-   ↓
-[OcrRequestConsumer] (consumer.py)
+   ↓ via Nginx 443 /rabbitmq-ws/ → rabbitmq:15674 (Web-STOMP plugin)
+[OcrRequestConsumer] (consumer.py — stomp.py over WSS)
    ↓ OcrRequestMessage (5-11)
 [ocr_request_to_floorplan adapter] (5-11)
    ↓ FloorplanRequest
@@ -18,14 +17,27 @@ ocr.request queue
    ↓ local PNG/JPG
 [M4Pipeline.process] (pipeline.py)
    ↓ run_preview_pipeline (5-1/5-2/5-4.1/5-4.2)
-   ↓ FloorplanPreviewResult.dict()
-[MongoWriter.insert_polygon] (mongo_writer.py)
-   ↓ camelCase 변환 + INSERT (BE 정합)
-   ↓ mongo_doc_id
-[OcrResultProducer.publish] (producer.py)
-   ↓ OcrResultMessage (5-11)
-ocr.result queue → [BE OcrResultConsumer]
+   ↓ polygon dict (FloorplanPreviewResult.model_dump)
+[OcrResultProducer.publish] (producer.py — stomp.py over WSS)
+   ↓ OcrResultMessage(polygon_json=...)  ← 5-12: polygon JSON 직접 담음
+   ↓ via Nginx 443 /rabbitmq-ws/
+ocr.result destination → [BE OcrResultConsumer]
 ```
+
+## 1-A. 5-10 → 5-12 변경 핵심
+
+| 항목 | 5-10 (이전) | 5-12 (현재) |
+|---|---|---|
+| Library | `pika` | `stomp.py` + `websocket-client` |
+| Protocol | AMQP 0-9-1 (port 5672) | STOMP over WSS (port 443) |
+| Endpoint | `host:5672` 직접 | `wss://k14a206.p.ssafy.io/rabbitmq-ws/` |
+| 인증 | AMQP credentials | STOMP CONNECT login/passcode |
+| polygon 저장 | MongoDB INSERT (mongoDocId 회신) | RMQ 메시지에 `polygon_json` 직접 담음 |
+| MongoWriter | 사용 | DEPRECATED (파일 유지, runner 미사용) |
+
+근거:
+- `nginx.conf` line 85: GPU outbound 80/443 제한 → AMQP 5672 직접 연결 불가 → WSS 통합
+- BE 와 합의: polygon JSON RMQ 메시지 직접 담기 (Mongo 외부 노출 정책 미정 시 임시)
 
 ## 2. 설치
 

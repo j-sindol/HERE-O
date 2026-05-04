@@ -99,10 +99,22 @@ class TestOcrResultMessage:
         assert msg.status == "FAILED"
         assert msg.error_code == "MODEL_INFERENCE_FAILED"
 
-    def test_success_requires_mongo_doc_id(self) -> None:
-        bad = self._success() | {"mongo_doc_id": None}
-        with pytest.raises(ValueError, match="mongo_doc_id"):
+    def test_success_requires_polygon_json_or_mongo_doc_id(self) -> None:
+        """5-12: SUCCESS 시 polygon_json 또는 mongo_doc_id 둘 중 하나 필수."""
+        bad = self._success() | {"mongo_doc_id": None, "polygon_json": None}
+        with pytest.raises(ValueError, match="polygon_json/mongo_doc_id"):
             OcrResultMessage.model_validate(bad)
+
+    def test_success_with_polygon_json_ok(self) -> None:
+        """5-12: polygon_json 만 있고 mongo_doc_id 없어도 OK."""
+        payload = self._success() | {
+            "mongo_doc_id": None,
+            "polygon_json": {"regions": [{"region_id": 0}]},
+        }
+        msg = OcrResultMessage.model_validate(payload)
+        assert msg.status == "SUCCESS"
+        assert msg.polygon_json == {"regions": [{"region_id": 0}]}
+        assert msg.mongo_doc_id is None
 
     def test_failed_requires_error_code(self) -> None:
         bad = self._failed() | {"error_code": None}
