@@ -1,0 +1,450 @@
+source_file: 멀티캠퍼스 역삼 도면_전달용.pptx
+demo_target: 8F
+extraction_policy: largest PICTURE per slide = main floorplan
+slides:
+- slide_index: 1
+  floor_label: B1F
+  main_floorplan:
+    file: extracted/B1F.png
+    size_bytes: 150229
+    width_in: 13.29
+    height_in: 6.37
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 2
+  floor_label: B2F
+  main_floorplan:
+    file: extracted/B2F.png
+    size_bytes: 112552
+    width_in: 13.36
+    height_in: 6.33
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 3
+  floor_label: B3~5F
+  main_floorplan:
+    file: extracted/B3-5F.png
+    size_bytes: 216144
+    width_in: 13.33
+    height_in: 6.43
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 4
+  floor_label: 1F
+  main_floorplan:
+    file: extracted/1F.png
+    size_bytes: 217731
+    width_in: 13.24
+    height_in: 5.83
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 5
+  floor_label: 2F
+  main_floorplan:
+    file: extracted/2F.png
+    size_bytes: 89406
+    width_in: 13.23
+    height_in: 7.0
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 6
+  floor_label: 3F
+  main_floorplan:
+    file: extracted/3F.png
+    size_bytes: 86744
+    width_in: 12.4
+    height_in: 7.5
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 7
+  floor_label: 5F
+  main_floorplan:
+    file: extracted/5F.png
+    size_bytes: 76523
+    width_in: 12.25
+    height_in: 7.49
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 8
+  floor_label: 6F
+  main_floorplan:
+    file: extracted/6F.png
+    size_bytes: 91584
+    width_in: 13.23
+    height_in: 7.03
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 9
+  floor_label: 7F
+  main_floorplan:
+    file: extracted/7F.png
+    size_bytes: 120225
+    width_in: 12.29
+    height_in: 7.5
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 10
+  floor_label: 8F
+  main_floorplan:
+    file: extracted/8F.png
+    size_bytes: 145832
+    width_in: 13.33
+    height_in: 7.33
+    format: png
+  overlay_count: 10
+  has_overlays: true
+  overlays:
+  - file: overlays/8F/overlay_00.png
+    left_in: 4.98
+    top_in: 4.67
+    width_in: 0.78
+    height_in: 0.34
+    name: 그림 3
+  - file: overlays/8F/overlay_01.png
+    left_in: 9.38
+    top_in: 4.67
+    width_in: 0.78
+    height_in: 0.34
+    name: 그림 11
+  - file: overlays/8F/overlay_02.png
+    left_in: 5.0
+    top_in: 1.82
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 9
+  - file: overlays/8F/overlay_03.png
+    left_in: 9.89
+    top_in: 1.75
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 10
+  - file: overlays/8F/overlay_04.png
+    left_in: 7.3
+    top_in: 3.16
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 2
+  - file: overlays/8F/overlay_05.png
+    left_in: 5.86
+    top_in: 1.92
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 6
+  - file: overlays/8F/overlay_06.png
+    left_in: 9.27
+    top_in: 1.75
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 7
+  - file: overlays/8F/overlay_07.png
+    left_in: 7.85
+    top_in: 3.16
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 8
+  - file: overlays/8F/overlay_08.png
+    left_in: 3.33
+    top_in: 4.49
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 27
+  - file: overlays/8F/overlay_09.png
+    left_in: 7.79
+    top_in: 4.49
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 28
+  demo_target: true
+- slide_index: 11
+  floor_label: 10F
+  main_floorplan:
+    file: extracted/10F.png
+    size_bytes: 93239
+    width_in: 12.95
+    height_in: 7.5
+    format: png
+  overlay_count: 1
+  has_overlays: true
+- slide_index: 12
+  floor_label: 11F
+  main_floorplan:
+    file: extracted/11F.png
+    size_bytes: 115226
+    width_in: 13.33
+    height_in: 6.42
+    format: png
+  overlay_count: 7
+  has_overlays: true
+  overlays:
+  - file: overlays/11F/overlay_00.png
+    left_in: 3.04
+    top_in: 1.38
+    width_in: 2.86
+    height_in: 2.99
+    name: 그림 6
+  - file: overlays/11F/overlay_01.png
+    left_in: 4.03
+    top_in: 5.63
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 24
+  - file: overlays/11F/overlay_02.png
+    left_in: 4.52
+    top_in: 5.67
+    width_in: 0.52
+    height_in: 0.21
+    name: 그림 25
+  - file: overlays/11F/overlay_03.png
+    left_in: 1.99
+    top_in: 2.81
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 22
+  - file: overlays/11F/overlay_04.png
+    left_in: 1.59
+    top_in: 2.81
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 23
+  - file: overlays/11F/overlay_05.png
+    left_in: 1.41
+    top_in: 4.69
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 27
+  - file: overlays/11F/overlay_06.png
+    left_in: 2.71
+    top_in: 5.21
+    width_in: 0.26
+    height_in: 0.22
+    name: 그림 26
+- slide_index: 13
+  floor_label: 12F
+  main_floorplan:
+    file: extracted/12F.png
+    size_bytes: 110399
+    width_in: 13.33
+    height_in: 6.19
+    format: png
+  overlay_count: 12
+  has_overlays: true
+  overlays:
+  - file: overlays/12F/overlay_00.png
+    left_in: 7.82
+    top_in: 5.09
+    width_in: 0.78
+    height_in: 0.34
+    name: 그림 12
+  - file: overlays/12F/overlay_01.png
+    left_in: 4.8
+    top_in: 0.2
+    width_in: 0.56
+    height_in: 0.47
+    name: 그림 21
+  - file: overlays/12F/overlay_02.png
+    left_in: 3.19
+    top_in: 5.42
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 10
+  - file: overlays/12F/overlay_03.png
+    left_in: 9.26
+    top_in: 5.03
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 11
+  - file: overlays/12F/overlay_04.png
+    left_in: 2.14
+    top_in: 5.26
+    width_in: 0.52
+    height_in: 0.21
+    name: 그림 13
+  - file: overlays/12F/overlay_05.png
+    left_in: 1.99
+    top_in: 2.81
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 6
+  - file: overlays/12F/overlay_06.png
+    left_in: 1.59
+    top_in: 2.81
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 7
+  - file: overlays/12F/overlay_07.png
+    left_in: 10.7
+    top_in: 2.63
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 8
+  - file: overlays/12F/overlay_08.png
+    left_in: 9.76
+    top_in: 5.13
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 9
+  - file: overlays/12F/overlay_09.png
+    left_in: 1.26
+    top_in: 2.92
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 15
+  - file: overlays/12F/overlay_10.png
+    left_in: 11.91
+    top_in: 2.81
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 16
+  - file: overlays/12F/overlay_11.png
+    left_in: 5.46
+    top_in: 5.68
+    width_in: 0.26
+    height_in: 0.22
+    name: 그림 14
+- slide_index: 14
+  floor_label: 14F
+  main_floorplan:
+    file: extracted/14F.png
+    size_bytes: 118477
+    width_in: 13.33
+    height_in: 6.26
+    format: png
+  overlay_count: 10
+  has_overlays: true
+  overlays:
+  - file: overlays/14F/overlay_00.png
+    left_in: 4.97
+    top_in: 5.39
+    width_in: 0.78
+    height_in: 0.34
+    name: 그림 11
+  - file: overlays/14F/overlay_01.png
+    left_in: 7.85
+    top_in: 5.19
+    width_in: 0.78
+    height_in: 0.34
+    name: 그림 12
+  - file: overlays/14F/overlay_02.png
+    left_in: 9.11
+    top_in: 5.02
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 8
+  - file: overlays/14F/overlay_03.png
+    left_in: 3.21
+    top_in: 5.2
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 9
+  - file: overlays/14F/overlay_04.png
+    left_in: 10.19
+    top_in: 5.13
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 3
+  - file: overlays/14F/overlay_05.png
+    left_in: 9.79
+    top_in: 5.13
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 5
+  - file: overlays/14F/overlay_06.png
+    left_in: 1.99
+    top_in: 2.81
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 6
+  - file: overlays/14F/overlay_07.png
+    left_in: 1.59
+    top_in: 2.81
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 7
+  - file: overlays/14F/overlay_08.png
+    left_in: 11.94
+    top_in: 2.86
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 13
+  - file: overlays/14F/overlay_09.png
+    left_in: 5.56
+    top_in: 2.69
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 14
+- slide_index: 15
+  floor_label: 17F
+  main_floorplan:
+    file: extracted/17F.png
+    size_bytes: 147422
+    width_in: 13.26
+    height_in: 6.09
+    format: png
+  overlay_count: 6
+  has_overlays: true
+  overlays:
+  - file: overlays/17F/overlay_00.png
+    left_in: 7.47
+    top_in: 2.48
+    width_in: 4.42
+    height_in: 3.59
+    name: 그림 2
+  - file: overlays/17F/overlay_01.png
+    left_in: 7.3
+    top_in: 4.65
+    width_in: 0.78
+    height_in: 0.34
+    name: 그림 8
+  - file: overlays/17F/overlay_02.png
+    left_in: 11.28
+    top_in: 3.78
+    width_in: 0.34
+    height_in: 0.48
+    name: 그림 7
+  - file: overlays/17F/overlay_03.png
+    left_in: 10.86
+    top_in: 3.49
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 4
+  - file: overlays/17F/overlay_04.png
+    left_in: 10.46
+    top_in: 3.49
+    width_in: 0.36
+    height_in: 0.29
+    name: 그림 5
+  - file: overlays/17F/overlay_05.png
+    left_in: 11.43
+    top_in: 4.68
+    width_in: 0.19
+    height_in: 0.53
+    name: 그림 9
+- slide_index: 16
+  floor_label: 18F
+  main_floorplan:
+    file: extracted/18F.png
+    size_bytes: 62532
+    width_in: 13.33
+    height_in: 7.3
+    format: png
+  overlay_count: 0
+  has_overlays: false
+- slide_index: 17
+  floor_label: 20F
+  main_floorplan:
+    file: extracted/20F.png
+    size_bytes: 138722
+    width_in: 12.65
+    height_in: 7.48
+    format: png
+  overlay_count: 0
+  has_overlays: false

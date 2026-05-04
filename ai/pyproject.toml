@@ -47,6 +47,14 @@ ocr = [
     "paddleocr>=2.7,<3.0",
     "paddlepaddle>=2.6,<3.0",
 ]
+# Seed/demo floorplan 추출 (5-9, S14P31A206-432) — SSAFY PPT → PNG
+# 설치: uv sync --extra floorplan-prep
+# S3 직접 업로드 extra 는 의도적으로 미정의 — 사용자 도면 등록은 BE presigned URL flow
+# (POST /floor-plans/presigned-url → Client PUT → POST /floor-plans/{id}/commit) 로 위임.
+# AI 측 boto3 의존은 OCR worker (RabbitMQ consumer + S3 GET) 별도 task 신설 시 도입.
+floorplan-prep = [
+    "python-pptx>=0.6,<2.0",
+]
 
 [dependency-groups]
 dev = [
