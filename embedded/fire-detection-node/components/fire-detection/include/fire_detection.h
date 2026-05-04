@@ -6,8 +6,9 @@
 
 typedef struct {
     float temperature;
-    bool fire_detected;
+    bool  gas_detected;
+    bool  fire_detected;
 } fire_detection_result_t;
 
 void fire_detection_init(float threshold);
-bool fire_detection_check(float temperature, fire_detection_result_t *result);
+bool fire_detection_check(float temperature, bool gas_detected, fire_detection_result_t *result);
