@@ -1,6 +1,5 @@
 package com.hereo.backend.repository
 
-import org.bson.Document
 import org.bson.types.ObjectId
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.query.Criteria
@@ -9,17 +8,6 @@ import org.springframework.stereotype.Repository
 
 @Repository
 class FloorPlanMongoRepository(private val mongoTemplate: MongoTemplate) {
-
-    /** polygon JSON 을 floor_plans 컬렉션에 저장하고 생성된 _id 를 반환. */
-    fun insertPolygon(floorPlanId: Long, buildingId: Long, polygonJson: Any): String {
-        val doc = Document().apply {
-            put("floorPlanId", floorPlanId)
-            put("buildingId", buildingId)
-            put("polygonJson", polygonJson)
-        }
-        mongoTemplate.insert(doc, COLLECTION)
-        return doc.getObjectId("_id").toHexString()
-    }
 
     fun findPolygonByDocId(docId: String): Any? {
         val doc = mongoTemplate.findById(docId, Map::class.java, COLLECTION) ?: return null
