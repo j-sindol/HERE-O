@@ -1560,7 +1560,9 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       </div>
 
       {/* HOME plan detail panel */}
-      {selectedHome && <HomePlanPanel home={selectedHome} homePlan={homePlan?.polygonJson ?? null} />}
+      {selectedHome && (
+        <HomePlanPanel home={selectedHome} homePlan={homePlan?.polygonJson ?? null} />
+      )}
     </div>
   )
 }

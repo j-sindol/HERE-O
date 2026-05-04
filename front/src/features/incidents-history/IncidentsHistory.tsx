@@ -182,9 +182,7 @@ export function IncidentsHistory() {
                     <strong className="text-text-primary">{incident.activeHomeCount}</strong>
                   </span>
                 )}
-                <span className="text-text-muted">
-                  갱신 {formatDate(incident.lastUpdatedAt)}
-                </span>
+                <span className="text-text-muted">갱신 {formatDate(incident.lastUpdatedAt)}</span>
                 {incident.signalLoss && (
                   <span className="font-semibold text-status-fire">● 신호 끊김</span>
                 )}

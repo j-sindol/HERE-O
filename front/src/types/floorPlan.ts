@@ -29,10 +29,7 @@ export function isFloorPlanPolygon(v: FloorPlanPolygonJson): v is FloorPlanPolyg
     typeof v.height === 'number' &&
     v.zones.every(
       (z) =>
-        typeof z === 'object' &&
-        z !== null &&
-        typeof z.id === 'string' &&
-        Array.isArray(z.points),
+        typeof z === 'object' && z !== null && typeof z.id === 'string' && Array.isArray(z.points),
     )
   )
 }
