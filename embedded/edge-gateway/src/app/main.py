@@ -156,7 +156,7 @@ async def main():
         state,
         ws_queue,
         record_queue,
-        on_resolved_frame=lambda tx_esp, rx_esp, frame: frame_rotation.observe_frame(tx_esp),
+        on_resolved_frame=lambda tx_esp, rx_esp, frame: frame_rotation.observe_frame(tx_esp, rx_esp),
     )
     log.info("gateway running - mode: IDLE")
 
