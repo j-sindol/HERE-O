@@ -6,5 +6,6 @@ data class OcrRequestMessage(
     val floorPlanId: Long,
     val buildingId: Long,
     val s3ImageKey: String,
+    val s3ImageUrl: String,
     val requestedAt: OffsetDateTime,
 )

@@ -815,7 +815,10 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 | `floor_plan_id` | integer/UUID | DB의 도면 레코드 ID |
 | `building_id` | integer/UUID | 건물 ID |
 | `s3_image_key` | string | S3 원본 이미지 오브젝트 키 |
+| `s3_image_url` | string | S3 pre-signed GET URL (유효 10분) — GPU 가 이 URL 로 이미지 다운로드 |
 | `requested_at` | string | UTC 타임스탬프 |
+
+> **GPU → S3 접근**: `s3_image_url` 은 서명된 임시 URL 이므로 GPU 서버에 AWS 자격증명이 없어도 HTTP GET 으로 이미지를 내려받을 수 있다. CORS 는 브라우저 전용 제한이라 서버-to-서버 요청에는 무관.
 
 #### 예시
 
@@ -823,7 +826,8 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 {
   "floor_plan_id": 142,
   "building_id": 7,
-  "s3_image_key": "floor-plans/buildings/7/raw/142_original.jpg",
+  "s3_image_key": "floor_plans/142/plan.jpg",
+  "s3_image_url": "https://hereo-bucket.s3.ap-northeast-2.amazonaws.com/floor_plans/142/plan.jpg?X-Amz-Algorithm=...",
   "requested_at": "2026-04-22T11:00:00.000Z"
 }
 ```
