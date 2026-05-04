@@ -6,7 +6,12 @@ const MESSAGE_BY_CODE: Record<string, string> = {
   HOME_NOT_FOUND: '해당 세대를 찾을 수 없습니다.',
   FLOOR_PLAN_NOT_FOUND: '도면을 찾을 수 없습니다.',
   HOME_PLAN_NOT_MAPPED: '집 도면을 먼저 매핑해 주세요.',
-  INCIDENT_ALREADY_ACTIVE: '이미 진행 중인 이벤트가 있습니다.',
+  ACTIVE_INCIDENT_EXISTS: '이미 진행 중인 이벤트가 있습니다.',
+  INCIDENT_ALREADY_CLOSED: '이미 종료된 이벤트입니다.',
+  DUPLICATE_FLOOR_NUMBER: '이미 등록된 층 번호입니다.',
+  INVALID_FLOORS: '층 입력값이 올바르지 않습니다.',
+  FLOOR_PLAN_BUILDING_MISMATCH: '해당 건물의 도면이 아닙니다.',
+  BASELINE_NOT_FOUND: '활성 baseline이 없습니다.',
   NETWORK_ERROR: '네트워크 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.',
 }
 

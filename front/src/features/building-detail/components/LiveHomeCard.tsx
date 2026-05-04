@@ -51,7 +51,6 @@ export function LiveHomeCard({ home, mode }: Props) {
             <span className="text-text-secondary">
               인원 <strong className="text-text-primary">{liveState.personCount}</strong>명
             </span>
-            <span className="text-text-secondary">{liveState.tmp.toFixed(1)}°C</span>
           </div>
           {liveState.aliveEspNodes.length > 0 && (
             <span className="text-[11px] text-text-muted">

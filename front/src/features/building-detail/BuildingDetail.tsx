@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
+import { useIncidentsStore } from '@/stores/incidentsStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
@@ -11,7 +12,12 @@ import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
 import { toast } from '@/lib/toast'
-import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan } from '@/features/floor-plan'
+import {
+  FloorPlanUploadCard,
+  mapFloorPlan,
+  mapHomePlan,
+  clearHomePlan,
+} from '@/features/floor-plan'
 import { registerRpi } from '@/features/building-install/api/registerRpi'
 import { registerFireSensor } from '@/features/building-install/api/registerFireSensor'
 import { deleteFireSensor } from '@/features/building-install/api/deleteFireSensor'
@@ -54,6 +60,7 @@ export function BuildingDetail({ buildingId }: Props) {
 
   const detail = useBuildingDetailStore((s) => s.detail)
   const reset = useBuildingDetailStore((s) => s.reset)
+  const removeIncident = useIncidentsStore((s) => s.removeById)
   const isMonitoring = detail?.activeIncident != null
 
   useBuildingLiveTopic(buildingId, isMonitoring)
@@ -65,7 +72,8 @@ export function BuildingDetail({ buildingId }: Props) {
     if (!detail?.activeIncident) return
     setClosing(true)
     try {
-      await closeIncident(detail.activeIncident.incidentId)
+      const res = await closeIncident(detail.activeIncident.incidentId)
+      removeIncident(res.incidentId)
       reset()
       navigate('/')
     } catch (err) {
@@ -92,7 +100,6 @@ export function BuildingDetail({ buildingId }: Props) {
         <div className="flex flex-1 flex-col gap-0.5">
           <h2 className="text-xl font-semibold text-text-primary">{detail.name}</h2>
           <span className="text-sm text-text-secondary">{detail.address}</span>
-
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
           {activeIncident ? (
@@ -267,6 +274,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
             onSelectHome={setSelectedHomeId}
             espEditHomeId={espEditHomeId}
             onSetEspEditHome={setEspEditHomeId}
+            hasActiveIncident={detail.activeIncident != null}
             onRefresh={() => {
               onRefresh()
               setSelectedZoneId(null)
@@ -295,6 +303,7 @@ type FloorMappingPanelProps = {
   espEditHomeId: string | null
   onSetEspEditHome: (homeId: string | null) => void
   onRefresh: () => void
+  hasActiveIncident: boolean
 }
 
 function FloorMappingPanel({
@@ -309,6 +318,7 @@ function FloorMappingPanel({
   espEditHomeId,
   onSetEspEditHome,
   onRefresh,
+  hasActiveIncident,
 }: FloorMappingPanelProps) {
   const floorPlanEntry = floor.floorPlanRef
     ? floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
@@ -363,6 +373,7 @@ function FloorMappingPanel({
               homePlans={homePlans}
               onSaved={onRefresh}
               onClose={() => onSelectZone(null)}
+              hasActiveIncident={hasActiveIncident}
             />
           )}
         </div>
@@ -502,6 +513,7 @@ type ZoneMappingPanelProps = {
   homePlans: FloorPlanRefMapEntry[]
   onSaved: () => void
   onClose: () => void
+  hasActiveIncident: boolean
 }
 
 function ZoneMappingPanel({
@@ -511,6 +523,7 @@ function ZoneMappingPanel({
   homePlans,
   onSaved,
   onClose,
+  hasActiveIncident,
 }: ZoneMappingPanelProps) {
   const currentHome = floor.homes.find((h) => h.floorPlanZoneId === zoneId) ?? null
   const selectableHomes = floor.homes.filter(
@@ -524,6 +537,8 @@ function ZoneMappingPanel({
   const [selectedHomeId, setSelectedHomeId] = useState<string>(currentHome?.homeId ?? '')
   const [selectedHomePlanId, setSelectedHomePlanId] = useState<number | null>(currentHomePlanId)
   const [saving, setSaving] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
 
   async function handleSave() {
     if (!selectedHomeId) return
@@ -540,6 +555,21 @@ function ZoneMappingPanel({
     } catch (err) {
       handleApiError(err)
       setSaving(false)
+    }
+  }
+
+  async function handleClearPlan() {
+    if (!currentHome) return
+    setClearing(true)
+    try {
+      await clearHomePlan(currentHome.homeId)
+      toast.success(`${currentHome.homeNumber} 도면 매핑이 해제되었습니다.`)
+      onSaved()
+      onClose()
+    } catch (err) {
+      handleApiError(err)
+      setClearing(false)
+      setConfirmClear(false)
     }
   }
 
@@ -603,11 +633,51 @@ function ZoneMappingPanel({
       <button
         type="button"
         onClick={handleSave}
-        disabled={!selectedHomeId || saving}
+        disabled={!selectedHomeId || saving || clearing}
         className="rounded bg-action-primary px-3 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
       >
         {saving ? '저장 중…' : '저장'}
       </button>
+
+      {currentHome && (
+        <div className="border-t border-border-subtle pt-2">
+          {confirmClear ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[11px] text-status-fire">도면 매핑을 해제하시겠습니까?</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleClearPlan()}
+                  disabled={clearing || hasActiveIncident}
+                  className="flex-1 rounded bg-status-fire px-2 py-1 text-[11px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+                >
+                  {clearing ? '해제 중…' : '확인'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  disabled={clearing}
+                  className="flex-1 rounded border border-border-default px-2 py-1 text-[11px] text-text-secondary transition hover:border-action-primary disabled:opacity-40"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              disabled={hasActiveIncident || saving}
+              title={
+                hasActiveIncident ? '진행 중인 이벤트가 있을 때는 해제할 수 없습니다.' : undefined
+              }
+              className="w-full rounded border border-status-fire/50 px-3 py-1 text-[11px] text-status-fire transition hover:bg-status-fire/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              도면 매핑 해제
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -933,9 +1003,7 @@ function EspNodeRow({ esp, homeId, onSaved }: EspNodeRowProps) {
   return (
     <div className="flex items-center justify-between gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
       <div className="flex flex-col gap-0.5">
-        <span className="font-mono text-text-secondary">
-          ESP #{esp.espNum}
-        </span>
+        <span className="font-mono text-text-secondary">ESP #{esp.espNum}</span>
         <span className="text-text-muted">
           x {esp.x} / y {esp.y}
         </span>
@@ -1055,8 +1123,14 @@ function EspPlacementPanel({
           onSelectDraft={setSelectedDraftId}
           onUpdateExistingNode={async (espNum, x, y) => {
             try {
-              await updateEspNode(home.homeId, espNum, x, y)
-              toast.success(`ESP #${espNum} 좌표가 수정되었습니다.`)
+              const res = await updateEspNode(home.homeId, espNum, x, y)
+              if (res.layoutPublished) {
+                toast.success(`ESP #${espNum} 좌표가 수정되었습니다.`)
+              } else {
+                toast.warning(
+                  `좌표는 저장되었지만 기기에 전달되지 못했습니다. 잠시 후 자동 재전송됩니다.`,
+                )
+              }
               onDone()
             } catch (err) {
               handleApiError(err)
@@ -1192,20 +1266,32 @@ function BaselineSection({ homeId }: { homeId: string }) {
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">상태</span>
-            <span className={baseline.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+            <span
+              className={
+                baseline.status === 'ACTIVE'
+                  ? 'text-status-safe'
+                  : baseline.status === 'FAILED'
+                    ? 'text-status-fire'
+                    : 'text-status-warning'
+              }
+            >
               {baseline.status}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">분산 설명력</span>
             <span className="text-text-secondary">
-              {(baseline.varianceExplained * 100).toFixed(1)}%
+              {baseline.varianceExplained != null
+                ? `${(baseline.varianceExplained * 100).toFixed(1)}%`
+                : '-'}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">보정일</span>
             <span className="text-text-secondary">
-              {new Date(baseline.calibratedAt).toLocaleDateString('ko-KR')}
+              {baseline.calibratedAt
+                ? new Date(baseline.calibratedAt).toLocaleDateString('ko-KR')
+                : '-'}
             </span>
           </div>
         </div>
@@ -1233,18 +1319,28 @@ function BaselineSection({ homeId }: { homeId: string }) {
             >
               <div className="flex justify-between">
                 <span className="text-text-muted">v{item.baselineVersion}</span>
-                <span className={item.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+                <span
+                  className={
+                    item.status === 'ACTIVE'
+                      ? 'text-status-safe'
+                      : item.status === 'FAILED'
+                        ? 'text-status-fire'
+                        : 'text-status-warning'
+                  }
+                >
                   {item.status}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-text-muted">{item.triggerReason}</span>
                 <span className="text-text-muted">
-                  {(item.varianceExplained * 100).toFixed(1)}%
+                  {item.varianceExplained != null
+                    ? `${(item.varianceExplained * 100).toFixed(1)}%`
+                    : '-'}
                 </span>
               </div>
               <span className="text-text-muted">
-                {new Date(item.calibratedAt).toLocaleDateString('ko-KR')}
+                {item.calibratedAt ? new Date(item.calibratedAt).toLocaleDateString('ko-KR') : '-'}
               </span>
             </div>
           ))}
@@ -1475,14 +1571,20 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
       <div className="flex items-center justify-between">
         <span className="text-[14px] font-semibold text-text-primary">{home.homeNumber}</span>
         {home.liveState && (
-          <span className="text-[12px] text-text-secondary">{home.liveState.tmp.toFixed(1)}°C</span>
+          <span className="text-[12px] text-text-secondary">
+            인원 {home.liveState.personCount}명
+          </span>
         )}
       </div>
 
       {/* HOME plan canvas */}
       {homePlan ? (
         <div className="aspect-square w-full overflow-hidden rounded border border-border-subtle">
-          <FloorPlan3D polygonJson={homePlan} liveState={home.liveState} className="h-full w-full" />
+          <FloorPlan3D
+            polygonJson={homePlan}
+            liveState={home.liveState}
+            className="h-full w-full"
+          />
         </div>
       ) : (
         <div className="flex aspect-square w-full items-center justify-center rounded border border-border-subtle text-[12px] text-text-muted">

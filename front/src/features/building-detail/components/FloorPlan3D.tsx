@@ -4,7 +4,6 @@ import { SceneRoot } from '@/components/three/SceneRoot'
 import { CameraRig } from './CameraRig'
 import { PersonMarker3D } from './3d/PersonMarker3D'
 import { EspNodeDot3D } from './3d/EspNodeDot3D'
-import { TempBadge3D } from './3d/TempBadge3D'
 import { polygonToShape, centroid } from '@/lib/three/polygonToShape'
 import type { LiveState, LiveStatus } from '@/types/incident'
 
@@ -81,22 +80,13 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
       {/* Floor slab — extruded slightly (0.12m) to give depth */}
       <group rotation={[-Math.PI / 2, 0, 0]}>
         <mesh onClick={onClick} position={[0, 0, 0]}>
-          <extrudeGeometry
-            args={[shape, { depth: 0.12, bevelEnabled: false }]}
-          />
+          <extrudeGeometry args={[shape, { depth: 0.12, bevelEnabled: false }]} />
           <meshStandardMaterial color={color} transparent opacity={opacity} />
         </mesh>
         {/* Thin walls (decorative, full room height) */}
         <mesh>
-          <extrudeGeometry
-            args={[shape, { depth: 2.4, bevelEnabled: false }]}
-          />
-          <meshStandardMaterial
-            color={borderColor}
-            transparent
-            opacity={0.18}
-            wireframe={false}
-          />
+          <extrudeGeometry args={[shape, { depth: 2.4, bevelEnabled: false }]} />
+          <meshStandardMaterial color={borderColor} transparent opacity={0.18} wireframe={false} />
         </mesh>
         {/* Border lines */}
         <Line points={linePoints} color={borderColor} lineWidth={borderWidth} />
@@ -193,7 +183,6 @@ export function FloorPlan3D({
           {liveState.aliveEspNodes.map((esp) => (
             <EspNodeDot3D key={esp.espNum} x={esp.x} y={esp.y} espNum={esp.espNum} />
           ))}
-          <TempBadge3D tmp={liveState.tmp} canvasWidth={width} canvasHeight={height} />
         </>
       )}
     </SceneRoot>

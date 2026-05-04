@@ -4,9 +4,9 @@ import { useThree } from '@react-three/fiber'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 
 type Props = {
-  center: [number, number]  // [x, z] polygon center
-  mode?: 'top' | 'orbit'   // default: 'orbit'
-  enabled?: boolean         // false while dragging an ESP marker
+  center: [number, number] // [x, z] polygon center
+  mode?: 'top' | 'orbit' // default: 'orbit'
+  enabled?: boolean // false while dragging an ESP marker
 }
 
 export function CameraRig({ center, mode = 'orbit', enabled = true }: Props) {
@@ -24,8 +24,8 @@ export function CameraRig({ center, mode = 'orbit', enabled = true }: Props) {
     camera.lookAt(cx, 0, cz)
     controlsRef.current?.target.set(cx, 0, cz)
     controlsRef.current?.update()
-  // Only re-position when mode or center changes
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only re-position when mode or center changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, cx, cz])
 
   return (

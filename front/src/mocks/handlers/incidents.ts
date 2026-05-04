@@ -122,7 +122,7 @@ export const incidentHandlers = [
       return HttpResponse.json(
         {
           error: {
-            code: 'INCIDENT_ALREADY_ACTIVE',
+            code: 'ACTIVE_INCIDENT_EXISTS',
             message: '해당 건물에 이미 진행 중인 이벤트가 있습니다.',
             details: { incidentId: existing.incidentId },
           },
@@ -152,9 +152,6 @@ export const incidentHandlers = [
     const building = db.buildings.get(home.buildingId)
     if (building) building.activeIncidentId = incidentId
 
-    return HttpResponse.json(
-      { incidentId, homeId, mode: 'RESCUE', startedAt },
-      { status: 202 },
-    )
+    return HttpResponse.json({ incidentId, homeId, mode: 'RESCUE', startedAt }, { status: 202 })
   }),
 ]

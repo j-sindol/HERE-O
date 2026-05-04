@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import type { LiveState, LiveStatus } from '@/types/incident'
 import { PersonMarker } from './PersonMarker'
 import { EspNodeDot } from './EspNodeDot'
-import { TempBadge } from './TempBadge'
 
 // ---------------------------------------------------------------------------
 // Provisional polygonJson schema — subject to change per GPU-team OCR output
@@ -218,7 +217,6 @@ export function FloorPlanCanvas({
               confidence={pos.confidence}
             />
           ))}
-          <TempBadge canvasWidth={width} tmp={liveState.tmp} />
         </>
       )}
 

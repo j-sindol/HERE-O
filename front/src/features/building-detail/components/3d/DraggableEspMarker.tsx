@@ -28,7 +28,13 @@ export function DraggableEspMarker({ x, y, espNum, onDragStart, onUpdateEnd }: P
           <sphereGeometry args={[0.25, 10, 10]} />
           <meshStandardMaterial color="#F6AD55" emissive="#A04010" emissiveIntensity={0.3} />
         </mesh>
-        <Text position={[0, 0.46, 0]} fontSize={0.26} color="#F6AD55" anchorX="center" anchorY="bottom">
+        <Text
+          position={[0, 0.46, 0]}
+          fontSize={0.26}
+          color="#F6AD55"
+          anchorX="center"
+          anchorY="bottom"
+        >
           {espNum}
         </Text>
       </group>
