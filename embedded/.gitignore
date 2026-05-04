@@ -48,7 +48,8 @@ edge-gateway/src/edge-inference/models/*
 *.csv
 *.pcap
 data/
-
+*.json
+*.jsonl
 # ─── 환경 설정 (민감 정보) ────────────────────────────────────────
 .env
 *.env.*
