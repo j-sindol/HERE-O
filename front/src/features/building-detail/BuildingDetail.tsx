@@ -1192,20 +1192,32 @@ function BaselineSection({ homeId }: { homeId: string }) {
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">상태</span>
-            <span className={baseline.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+            <span
+              className={
+                baseline.status === 'ACTIVE'
+                  ? 'text-status-safe'
+                  : baseline.status === 'FAILED'
+                    ? 'text-status-fire'
+                    : 'text-status-warning'
+              }
+            >
               {baseline.status}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">분산 설명력</span>
             <span className="text-text-secondary">
-              {(baseline.varianceExplained * 100).toFixed(1)}%
+              {baseline.varianceExplained != null
+                ? `${(baseline.varianceExplained * 100).toFixed(1)}%`
+                : '-'}
             </span>
           </div>
           <div className="flex justify-between">
             <span className="text-text-muted">보정일</span>
             <span className="text-text-secondary">
-              {new Date(baseline.calibratedAt).toLocaleDateString('ko-KR')}
+              {baseline.calibratedAt
+                ? new Date(baseline.calibratedAt).toLocaleDateString('ko-KR')
+                : '-'}
             </span>
           </div>
         </div>
@@ -1233,18 +1245,30 @@ function BaselineSection({ homeId }: { homeId: string }) {
             >
               <div className="flex justify-between">
                 <span className="text-text-muted">v{item.baselineVersion}</span>
-                <span className={item.status === 'ACTIVE' ? 'text-status-safe' : 'text-text-muted'}>
+                <span
+                  className={
+                    item.status === 'ACTIVE'
+                      ? 'text-status-safe'
+                      : item.status === 'FAILED'
+                        ? 'text-status-fire'
+                        : 'text-status-warning'
+                  }
+                >
                   {item.status}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-text-muted">{item.triggerReason}</span>
                 <span className="text-text-muted">
-                  {(item.varianceExplained * 100).toFixed(1)}%
+                  {item.varianceExplained != null
+                    ? `${(item.varianceExplained * 100).toFixed(1)}%`
+                    : '-'}
                 </span>
               </div>
               <span className="text-text-muted">
-                {new Date(item.calibratedAt).toLocaleDateString('ko-KR')}
+                {item.calibratedAt
+                  ? new Date(item.calibratedAt).toLocaleDateString('ko-KR')
+                  : '-'}
               </span>
             </div>
           ))}
