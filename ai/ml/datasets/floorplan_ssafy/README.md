@@ -85,18 +85,55 @@ slides:
     # overlays: [...]                    # 8F·11F·12F·14F·17F 만 추가
 ```
 
-## 6. 후속 task (5-9 scope 외)
+## 6. S3 / BE 통합 정책
 
-| 후속 task | 진입 시점 |
-|---|---|
-| 5-5a M6 Layout Recommender PoC — 8F 강의장 polygon → 8 노드 추천 위치 skeleton | Sprint 2 |
-| 8F 강의장 CSI 수집 — 시나리오 4 종 (통과 / 체류 / 다중 / 빈) | EMB 안정화 후 별도 task |
-| 8F 강의장 사람 통과·체류 ground truth 라벨링 | CSI 수집 완료 후 별도 task |
-| 5-5b M6 Layout 본 검증 (Phase 0-Layout MC + Phase 1 local MC) | Sprint 3 (5-5a + 5-6 + 5-9 의존) |
-| (선택) 5-5b adversarial 다양성 보강용 추가 도면 — 거주 평형 1-2 건 | 5-5b 진입 시점 평가 후 결정 |
+본 모듈은 **로컬 추출 + manifest 보존**까지만 책임진다. S3 업로드 / 사용자 도면 등록 / OCR 결과 저장은 **모두 BE 영역**이며 AI 측에서 직접 다루지 않는다.
 
-## 7. 참고
+### 책임 분리
+
+| 영역 | 책임 위치 | 본 모듈 처리 |
+|---|---|---|
+| Seed/demo 도면 추출 (PPT → PNG) + manifest | AI (`ml.datasets.floorplan_ssafy`) | ✅ |
+| S3 직접 업로드 (boto3 PUT) | ❌ 금지 — BE 영역 침범 | ❌ |
+| 사용자 등록 (presigned PUT) | BE `POST /floor-plans/presigned-url` → Client PUT → `POST /floor-plans/{id}/commit` | ❌ |
+| OCR async 트리거 | BE → RabbitMQ `OcrRequestMessage` | ❌ |
+| OCR worker (S3 GET → polygon → publish) | AI (별도 task — 본 모듈 X) | ❌ |
+| 결과 polygon 저장 | BE (MongoDB) | ❌ |
+
+### BE 측 contract (확인 완료, 2026-05-04)
+
+- `POST /floor-plans/presigned-url` — Issue presigned PUT URL
+- `POST /floor-plans/{id}/commit` — Verify upload + RabbitMQ OCR publish
+- `GET /floor-plans/{id}` — Get plan + presigned GET URL + polygon JSON
+- S3 key 패턴 (BE 자동): `floor_plans/{floorPlanId}/plan.{ext}`
+- OCR 메시지 contract: `OcrRequestMessage{floorPlanId, buildingId, s3ImageKey, requestedAt}`
+- Bucket: `hereo-floor-plans-local` (env `AWS_S3_BUCKET`)
+
+### Seed 도면 후속 처리 (시연 환경 구축 시점)
+
+본 task 추출 SSAFY 17 도면은 다음 중 하나로 활용:
+- (a) **로컬 학습/검증 데이터** — AI 모듈 내부에서만 사용 (현재 default)
+- (b) **BE API 통한 등록** — 시연 환경 구축 task 에서 BE presigned URL flow 로 정식 등록 (별도 task)
+
+→ 어느 경우든 **AI 가 boto3 로 직접 S3 업로드하는 path 는 만들지 않는다**.
+
+## 7. 후속 task (5-9 scope 외)
+
+| 우선 | 후속 task | 내용 | 진입 시점 |
+|---|---|---|---|
+| **P0** | OCR worker contract adapter | RabbitMQ `OcrRequestMessage` consume + `s3ImageKey` 로 S3 GET + 기존 M4 OCR/preview/metadata pipeline 호출 + 결과 publish/API callback. **현재 BE 발신만 구현 — AI consumer 부재 = Epic5 병목** | Sprint 5 (별도 신규 task) |
+| **P0** | DTO 정합 fix | `ml.datasets.schema_input.FloorplanRequest(image_s3_url, floor_number, image_format)` 구형 DTO → BE 실제 `OcrRequestMessage{floorPlanId, buildingId, s3ImageKey, requestedAt}` 정합. 별도 OcrRequestMessage 추가 또는 adapter | Sprint 5 (OCR worker 직전 또는 함께) |
+| P1 | 5-4 E2E 재검증 | 기존 E2E 가 실제 BE contract 와 맞는지 확인. 불일치 시 OCR worker task 에 흡수 | OCR worker task 진행 시 |
+| P1 | AI-접점-DTO 갱신 | presigned POST/GET 중심 문서 → BE 실 구현 (presigned PUT + s3ImageKey MQ) 정합 | OCR worker task 와 함께 |
+| P2 | 5-5a M6 Layout Recommender PoC — 8F 강의장 polygon → 8 노드 추천 위치 skeleton | | Sprint 2 |
+| P2 | 8F 강의장 CSI 수집 — 시나리오 4 종 (통과 / 체류 / 다중 / 빈) | | EMB 안정화 후 별도 task |
+| P2 | 8F 강의장 사람 통과·체류 ground truth 라벨링 | | CSI 수집 완료 후 |
+| P2 | 5-5b M6 Layout 본 검증 (Phase 0-Layout MC + Phase 1 local MC) | | Sprint 3 (5-5a + 5-6 + 5-9 의존) |
+
+## 8. 참고
 
 - `decisions/04 M4-H` 자체 수집 도면 확보 정책
 - `decisions/14` R14 baseline (방 1 개 8 node sub-mesh + 28 링크 + 9 block)
 - `decisions/02` M6 Layout Recommender 검증 게이트
+- `backend/src/main/kotlin/com/hereo/backend/floorplan/` BE 도면 모듈 — presigned URL + OCR async 발신
+- `backend/src/main/kotlin/com/hereo/backend/floorplan/messaging/OcrRequestMessage.kt` OCR contract
