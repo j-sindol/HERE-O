@@ -122,7 +122,7 @@ export const incidentHandlers = [
       return HttpResponse.json(
         {
           error: {
-            code: 'INCIDENT_ALREADY_ACTIVE',
+            code: 'ACTIVE_INCIDENT_EXISTS',
             message: '해당 건물에 이미 진행 중인 이벤트가 있습니다.',
             details: { incidentId: existing.incidentId },
           },
