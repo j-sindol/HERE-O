@@ -1,5 +1,8 @@
+import json
 import logging
+import socket
 
+from core.config import AP_BSSID, AP_PASSWORD, AP_SSID, DEVICE_SERIAL, DISCOVERY_PORT
 from core.store import load_initial_tx, load_pairing, save_initial_tx, save_pairing
 from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.role_controller import RoleController
@@ -168,6 +171,51 @@ class PairingManager:
             self._home_id,
             len(self._assigned),
         )
+
+    def handle_provision_request(self, mac: str, src_ip: str) -> None:
+        """Respond to an unprovisioned ESP's PROVISION_AND_PAIR_REQUEST."""
+        if not self._home_id:
+            log.warning("provision request from mac=%s ignored: no home_id configured", mac)
+            return
+
+        mac = mac.strip().upper()
+        if not mac:
+            return
+
+        existing = self._find_esp_num(mac)
+        if existing > 0:
+            esp_num = existing
+            log.info("provision request from already-known mac=%s (esp_num=%d)", mac, esp_num)
+        else:
+            esp_num = len(self._assigned) + 1
+            self._assigned[esp_num] = mac
+            self._registry.assign_esp_num(mac, esp_num)
+            save_pairing(self._home_id, self._assigned)
+            log.info("provision: new esp_num=%d assigned to mac=%s", esp_num, mac)
+
+        payload = json.dumps({
+            "type": "PROVISION_AND_PAIR_RESPONSE",
+            "mac": mac,
+            "ssid": AP_SSID,
+            "password": AP_PASSWORD,
+            "bssid": AP_BSSID,
+            "device_serial": DEVICE_SERIAL,
+            "esp_num": esp_num,
+        }).encode()
+
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            # Unicast to the requesting ESP; also reachable via broadcast if src_ip is unknown.
+            dest_ip = src_ip if src_ip else "255.255.255.255"
+            sock.sendto(payload, (dest_ip, DISCOVERY_PORT))
+            sock.close()
+            log.info(
+                "PROVISION_AND_PAIR_RESPONSE sent: mac=%s esp_num=%d dest=%s",
+                mac, esp_num, dest_ip,
+            )
+        except OSError as exc:
+            log.error("provision response failed: %s", exc)
 
     def _find_esp_num(self, mac: str) -> int:
         for esp_num, saved_mac in self._assigned.items():

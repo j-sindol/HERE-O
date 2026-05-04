@@ -22,6 +22,7 @@ from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.node_tracker import NodeTracker
 from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
+from pipeline.frame_grouper import FrameGrouper
 from pipeline.inference import InferenceEngine
 from uplink.baseline_recorder import BaselineRecorder
 from uplink.mqtt_client import MQTTClient
@@ -58,10 +59,12 @@ async def main():
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
+    frame_grouper = FrameGrouper(registry)
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
         on_hello=pairing.handle_hello,
+        on_provision_request=pairing.handle_provision_request,
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
@@ -138,7 +141,7 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue)
+    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper)
     log.info("gateway running - mode: IDLE")
 
     try:

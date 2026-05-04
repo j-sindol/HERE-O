@@ -8,6 +8,7 @@ import time
 from core.config import (
     CONTROL_PORT,
     CTRL_BROADCAST,
+    DEVICE_SERIAL,
     TDM_GUARD_TIME_MS,
     TDM_INTERVAL_MS,
     TDM_PACKET_COUNT,
@@ -67,6 +68,7 @@ class RoleController:
                 "interval_ms": interval_ms,
                 "guard_time_ms": guard_time_ms,
                 "server_time_ms": int(time.time() * 1000),
+                "device_serial": DEVICE_SERIAL,
             }
         ).encode()
         try:
@@ -86,7 +88,7 @@ class RoleController:
             logger.error("SWITCH_ROLE broadcast failed: %s", exc)
 
     def stop_all(self) -> None:
-        payload = json.dumps({"cmd": "STOP"}).encode()
+        payload = json.dumps({"cmd": "STOP", "device_serial": DEVICE_SERIAL}).encode()
         try:
             self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
             logger.info("STOP broadcast sent")
@@ -101,6 +103,7 @@ class RoleController:
                 "target_mac": target_mac,
                 "role": role.value,
                 "persist": persistent,
+                "device_serial": DEVICE_SERIAL,
             }
         ).encode()
         try:
@@ -126,6 +129,9 @@ class RoleController:
                 self._pending_tx_mac = None
                 self._pending_deadline = 0.0
                 self._state.observe_baseline_tx(mac)
+
+    def is_switch_in_progress(self) -> bool:
+        return self._switch_in_progress()
 
     def _switch_in_progress(self) -> bool:
         with self._lock:
