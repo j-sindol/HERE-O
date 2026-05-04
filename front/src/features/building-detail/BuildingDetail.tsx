@@ -17,6 +17,7 @@ import {
   mapFloorPlan,
   mapHomePlan,
   clearHomePlan,
+  useFloorPlanOcrSubscription,
 } from '@/features/floor-plan'
 import { registerRpi } from '@/features/building-install/api/registerRpi'
 import { registerFireSensor } from '@/features/building-install/api/registerFireSensor'
@@ -169,6 +170,13 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null)
   const [espEditHomeId, setEspEditHomeId] = useState<string | null>(null)
+
+  // OCR 완료 push 수신 시 빌딩 상세 갱신 (도면 목록 최신화)
+  useFloorPlanOcrSubscription(detail.buildingId, (payload) => {
+    if (payload.data.ocrStatus === 'DONE' || payload.data.ocrStatus === 'FAILED') {
+      onRefresh()
+    }
+  })
 
   const floor = detail.floors.find((f) => f.floorNumber === selectedFloor) ?? detail.floors[0]
   const floorPlanEntries = Object.values(detail.floorPlans)
