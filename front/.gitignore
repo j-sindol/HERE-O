@@ -28,3 +28,6 @@ dist-ssr
 *.sw?
 
 *.md
+# docs/ 폴더의 QA/데모 문서는 커밋 대상
+!docs/
+!docs/**/*.md
