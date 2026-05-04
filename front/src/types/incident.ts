@@ -7,7 +7,7 @@ export type IncidentStatus = 'ACTIVE' | 'CLOSED'
 export type LiveStatus = 'STABLE' | 'WEAK' | 'NONE' | 'UNKNOWN'
 
 export type PersonPosition = {
-  zoneId: string
+  zoneId: string | null
   label: string
   x: number
   y: number
