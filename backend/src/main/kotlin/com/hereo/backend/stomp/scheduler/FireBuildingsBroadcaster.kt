@@ -1,8 +1,10 @@
 package com.hereo.backend.stomp.scheduler
 
+import com.hereo.backend.device.messaging.LiveStateCache
 import com.hereo.backend.entity.Incident
 import com.hereo.backend.incident.dto.IncidentItem
 import com.hereo.backend.repository.BuildingRepository
+import com.hereo.backend.repository.HomeRepository
 import com.hereo.backend.repository.IncidentRepository
 import com.hereo.backend.stomp.dto.FireBuildingsSnapshot
 import com.hereo.backend.stomp.dto.StompEnvelope
@@ -18,6 +20,8 @@ import java.time.ZoneOffset
 class FireBuildingsBroadcaster(
     private val incidentRepository: IncidentRepository,
     private val buildingRepository: BuildingRepository,
+    private val homeRepository: HomeRepository,
+    private val liveStateCache: LiveStateCache,
     private val messagingTemplate: SimpMessagingTemplate,
 ) {
     private val log = LoggerFactory.getLogger(FireBuildingsBroadcaster::class.java)
@@ -40,6 +44,9 @@ class FireBuildingsBroadcaster(
 
         val items = incidents.map { i ->
             val b = buildings[i.buildingId]
+            val homes = homeRepository
+                .findAllByBuildingIdAndDeletedAtIsNullOrderByFloorNumberAscHomeSeqAsc(i.buildingId)
+            val liveStates = homes.mapNotNull { liveStateCache.get(it.homeId) }
             IncidentItem(
                 incidentId = i.incidentId!!,
                 buildingId = i.buildingId,
@@ -49,11 +56,10 @@ class FireBuildingsBroadcaster(
                 status = i.status.name,
                 startedAt = i.startedAt!!,
                 endedAt = i.endedAt,
-                // TODO(EPIC 5): occupancy snapshot 도입 후 max(snapshot.snapshotAt) 사용
-                lastUpdatedAt = i.endedAt ?: i.startedAt!!,
+                lastUpdatedAt = liveStates.mapNotNull { it.lastSignalAt }.maxOrNull()
+                    ?: i.endedAt ?: i.startedAt!!,
                 ignitionHomeId = i.originHomeId,
-                // TODO(EPIC 5): occupancy enrichment에서 최근 스냅샷 기준 distinct home 수 계산
-                activeHomeCount = 0,
+                activeHomeCount = liveStates.count { it.personCount > 0 },
                 signalLoss = i.signalLoss,
             )
         }
