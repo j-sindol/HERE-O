@@ -30,6 +30,8 @@ class InferenceEngine:
     def push(self, tx: int, rx: int, raw_csi: list[int]):
         iq = np.array(raw_csi, dtype=np.float32)
         amplitude = np.sqrt(iq[0::2] ** 2 + iq[1::2] ** 2)
+        if len(amplitude) > 64:
+            amplitude = amplitude[:64]  # HT40(256B): use LLTF portion only
         if len(amplitude) == 64:
             amplitude = amplitude[_HT20_ACTIVE]  # 64 → 56 active subcarriers
         self._bufs[(tx, rx)].append(amplitude)
