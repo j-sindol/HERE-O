@@ -12,7 +12,7 @@ import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
 import { toast } from '@/lib/toast'
-import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan } from '@/features/floor-plan'
+import { FloorPlanUploadCard, mapFloorPlan, mapHomePlan, clearHomePlan } from '@/features/floor-plan'
 import { registerRpi } from '@/features/building-install/api/registerRpi'
 import { registerFireSensor } from '@/features/building-install/api/registerFireSensor'
 import { deleteFireSensor } from '@/features/building-install/api/deleteFireSensor'
@@ -270,6 +270,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
             onSelectHome={setSelectedHomeId}
             espEditHomeId={espEditHomeId}
             onSetEspEditHome={setEspEditHomeId}
+            hasActiveIncident={detail.activeIncident != null}
             onRefresh={() => {
               onRefresh()
               setSelectedZoneId(null)
@@ -298,6 +299,7 @@ type FloorMappingPanelProps = {
   espEditHomeId: string | null
   onSetEspEditHome: (homeId: string | null) => void
   onRefresh: () => void
+  hasActiveIncident: boolean
 }
 
 function FloorMappingPanel({
@@ -312,6 +314,7 @@ function FloorMappingPanel({
   espEditHomeId,
   onSetEspEditHome,
   onRefresh,
+  hasActiveIncident,
 }: FloorMappingPanelProps) {
   const floorPlanEntry = floor.floorPlanRef
     ? floorPlans.find((p) => `FP-${buildingId}-${p.typeCode}` === floor.floorPlanRef)
@@ -366,6 +369,7 @@ function FloorMappingPanel({
               homePlans={homePlans}
               onSaved={onRefresh}
               onClose={() => onSelectZone(null)}
+              hasActiveIncident={hasActiveIncident}
             />
           )}
         </div>
@@ -505,6 +509,7 @@ type ZoneMappingPanelProps = {
   homePlans: FloorPlanRefMapEntry[]
   onSaved: () => void
   onClose: () => void
+  hasActiveIncident: boolean
 }
 
 function ZoneMappingPanel({
@@ -514,6 +519,7 @@ function ZoneMappingPanel({
   homePlans,
   onSaved,
   onClose,
+  hasActiveIncident,
 }: ZoneMappingPanelProps) {
   const currentHome = floor.homes.find((h) => h.floorPlanZoneId === zoneId) ?? null
   const selectableHomes = floor.homes.filter(
@@ -527,6 +533,8 @@ function ZoneMappingPanel({
   const [selectedHomeId, setSelectedHomeId] = useState<string>(currentHome?.homeId ?? '')
   const [selectedHomePlanId, setSelectedHomePlanId] = useState<number | null>(currentHomePlanId)
   const [saving, setSaving] = useState(false)
+  const [clearing, setClearing] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
 
   async function handleSave() {
     if (!selectedHomeId) return
@@ -543,6 +551,21 @@ function ZoneMappingPanel({
     } catch (err) {
       handleApiError(err)
       setSaving(false)
+    }
+  }
+
+  async function handleClearPlan() {
+    if (!currentHome) return
+    setClearing(true)
+    try {
+      await clearHomePlan(currentHome.homeId)
+      toast.success(`${currentHome.homeNumber} 도면 매핑이 해제되었습니다.`)
+      onSaved()
+      onClose()
+    } catch (err) {
+      handleApiError(err)
+      setClearing(false)
+      setConfirmClear(false)
     }
   }
 
@@ -606,11 +629,49 @@ function ZoneMappingPanel({
       <button
         type="button"
         onClick={handleSave}
-        disabled={!selectedHomeId || saving}
+        disabled={!selectedHomeId || saving || clearing}
         className="rounded bg-action-primary px-3 py-1.5 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
       >
         {saving ? '저장 중…' : '저장'}
       </button>
+
+      {currentHome && (
+        <div className="border-t border-border-subtle pt-2">
+          {confirmClear ? (
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[11px] text-status-fire">도면 매핑을 해제하시겠습니까?</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleClearPlan()}
+                  disabled={clearing || hasActiveIncident}
+                  className="flex-1 rounded bg-status-fire px-2 py-1 text-[11px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+                >
+                  {clearing ? '해제 중…' : '확인'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(false)}
+                  disabled={clearing}
+                  className="flex-1 rounded border border-border-default px-2 py-1 text-[11px] text-text-secondary transition hover:border-action-primary disabled:opacity-40"
+                >
+                  취소
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmClear(true)}
+              disabled={hasActiveIncident || saving}
+              title={hasActiveIncident ? '진행 중인 이벤트가 있을 때는 해제할 수 없습니다.' : undefined}
+              className="w-full rounded border border-status-fire/50 px-3 py-1 text-[11px] text-status-fire transition hover:bg-status-fire/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              도면 매핑 해제
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
