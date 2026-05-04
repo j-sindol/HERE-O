@@ -4,7 +4,6 @@ import { SceneRoot } from '@/components/three/SceneRoot'
 import { CameraRig } from './CameraRig'
 import { PersonMarker3D } from './3d/PersonMarker3D'
 import { EspNodeDot3D } from './3d/EspNodeDot3D'
-import { TempBadge3D } from './3d/TempBadge3D'
 import { polygonToShape, centroid } from '@/lib/three/polygonToShape'
 import type { LiveState, LiveStatus } from '@/types/incident'
 
@@ -193,7 +192,6 @@ export function FloorPlan3D({
           {liveState.aliveEspNodes.map((esp) => (
             <EspNodeDot3D key={esp.espNum} x={esp.x} y={esp.y} espNum={esp.espNum} />
           ))}
-          <TempBadge3D tmp={liveState.tmp} canvasWidth={width} canvasHeight={height} />
         </>
       )}
     </SceneRoot>

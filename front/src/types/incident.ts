@@ -26,7 +26,6 @@ export type LiveState = {
   status: LiveStatus
   personPositions: PersonPosition[]
   aliveEspNodes: AliveEspNode[]
-  tmp: number
   lastSignalAt: IsoDateTime
 }
 
@@ -57,7 +56,6 @@ export type IncidentSnapshot = {
   homeId: string
   personCount: number
   status: LiveStatus
-  tmp: number
   personPositions: PersonPosition[]
   aliveNodeEspNums: number[]
 }

@@ -1499,7 +1499,9 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
       <div className="flex items-center justify-between">
         <span className="text-[14px] font-semibold text-text-primary">{home.homeNumber}</span>
         {home.liveState && (
-          <span className="text-[12px] text-text-secondary">{home.liveState.tmp.toFixed(1)}°C</span>
+          <span className="text-[12px] text-text-secondary">
+            인원 {home.liveState.personCount}명
+          </span>
         )}
       </div>
 
