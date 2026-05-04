@@ -19,12 +19,23 @@
 
 ## 3. 사용
 
+의존성 설치 (cwd = ai/):
+
 ```bash
-python -m ai.ml.datasets.floorplan_ssafy.extract_pptx \
+cd ai && uv sync --extra floorplan-prep
+```
+
+추출 실행 (cwd = ai/, `ml.` 패키지 root):
+
+```bash
+cd ai && uv run python -m ml.datasets.floorplan_ssafy.extract_pptx \
     --source "/path/to/멀티캠퍼스 역삼 도면_전달용.pptx" \
     --dest /path/outside/repo/floorplan_data/ssafy_yeoksam \
     --demo-target 8F
 ```
+
+> **주의**: `ai/__init__.py` 가 없어 `ai.` prefix module path 는 동작하지 않는다.
+> 반드시 `cd ai/` 후 `ml.` 패키지 root 로 실행한다 (기존 `ml.datasets.label_cli` 등 정합).
 
 출력 구조 (모두 `--dest` 하위, 레포 외부):
 

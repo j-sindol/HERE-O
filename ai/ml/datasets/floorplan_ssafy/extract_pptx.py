@@ -4,11 +4,15 @@
 각 슬라이드의 가장 큰 PICTURE = 본 도면으로 정의하고, overlay 아이콘 (덧씌운
 가구·시설·HVAC 마킹 등) 은 별도 디렉토리에 분리 보존한다.
 
-사용 예:
+사용 예 (cwd = ai/, `ml.` 패키지 root 정합):
 
-    python -m ai.ml.datasets.floorplan_ssafy.extract_pptx \\
+    cd ai && uv run python -m ml.datasets.floorplan_ssafy.extract_pptx \\
         --source /path/to/ppt.pptx \\
         --dest /path/outside/repo/floorplan_data/ssafy_yeoksam
+
+의존성:
+
+    cd ai && uv sync --extra floorplan-prep
 
 DoD:
 - 17 층 본 도면 PNG (extracted/{floor}.png) — B1F / B2F / B3-5F / 1F~20F
@@ -27,25 +31,38 @@ from collections import Counter
 from pathlib import Path
 
 import yaml
-from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE_TYPE
 
 DEFAULT_DEMO_TARGET = "8F"
 DEMO_TARGET_OVERLAY_THRESHOLD = 3  # overlay 가 이 이상이면 별도 보존 (시연 타겟 외에도)
 
 
-def iter_pictures(shapes):
-    """PICTURE 도형을 group 재귀로 yield."""
+def _import_pptx():
+    """python-pptx lazy import. floorplan-prep extra 미설치 시 명확한 에러."""
+    try:
+        from pptx import Presentation
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+    except ImportError as exc:
+        raise SystemExit(
+            "python-pptx 미설치. 다음 명령으로 의존성 설치:\n"
+            "  cd ai && uv sync --extra floorplan-prep"
+        ) from exc
+    return Presentation, MSO_SHAPE_TYPE
+
+
+def iter_pictures(shapes, mso_shape_type=None):
+    """PICTURE 도형을 group 재귀로 yield. mso_shape_type 미지정 시 lazy import."""
+    if mso_shape_type is None:
+        _, mso_shape_type = _import_pptx()
     for s in shapes:
         try:
             st = s.shape_type
         except Exception:
             continue
-        if st == MSO_SHAPE_TYPE.PICTURE:
+        if st == mso_shape_type.PICTURE:
             yield s
-        elif st == MSO_SHAPE_TYPE.GROUP:
+        elif st == mso_shape_type.GROUP:
             try:
-                yield from iter_pictures(s.shapes)
+                yield from iter_pictures(s.shapes, mso_shape_type)
             except Exception:
                 continue
 
@@ -80,6 +97,8 @@ def extract(
     demo_target: str = DEFAULT_DEMO_TARGET,
 ) -> dict:
     """PPT 추출 본 함수. 호출자가 실제 디렉토리 / 시연 타겟 결정."""
+    Presentation, mso_shape_type = _import_pptx()
+
     dest_dir.mkdir(parents=True, exist_ok=True)
     extract_dir = dest_dir / "extracted"
     overlay_dir = dest_dir / "overlays"
@@ -104,7 +123,7 @@ def extract(
         label = get_floor_label(slide) or f"slide{slide_num}"
         safe = safe_filename(label)
 
-        pictures = list(iter_pictures(slide.shapes))
+        pictures = list(iter_pictures(slide.shapes, mso_shape_type))
         if not pictures:
             continue
         pictures.sort(key=picture_area, reverse=True)

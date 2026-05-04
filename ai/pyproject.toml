@@ -47,6 +47,16 @@ ocr = [
     "paddleocr>=2.7,<3.0",
     "paddlepaddle>=2.6,<3.0",
 ]
+# Seed/demo floorplan 추출 (5-9, S14P31A206-432) — SSAFY PPT → PNG
+# 설치: uv sync --extra floorplan-prep
+floorplan-prep = [
+    "python-pptx>=0.6,<2.0",
+]
+# Seed/demo floorplan S3 업로드 (5-9 후속) — boto3 lazy import 패턴
+# 설치: uv sync --extra floorplan-s3
+floorplan-s3 = [
+    "boto3>=1.34",
+]
 
 [dependency-groups]
 dev = [
