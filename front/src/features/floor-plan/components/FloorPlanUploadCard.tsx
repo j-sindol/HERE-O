@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFloorPlanUpload } from '../hooks/useFloorPlanUpload'
-import { useOcrPolling } from '../hooks/useOcrPolling'
+import { useFloorPlanOcrSubscription } from '../hooks/useFloorPlanOcrSubscription'
 import { OcrStatusBadge } from './OcrStatusBadge'
 import { toast } from '@/lib/toast'
-import type { FloorPlanCategory } from '@/types/floorPlan'
+import type { FloorPlanCategory, OcrStatus } from '@/types/floorPlan'
+
+const OCR_TIMEOUT_MS = 60_000
 
 type Props = {
   buildingId: number
@@ -21,10 +23,26 @@ const STEP_TEXT: Record<string, string> = {
 export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [typeCode, setTypeCode] = useState('A')
-  const [pollingId, setPollingId] = useState<number | null>(null)
+
+  // pendingFloorPlanId: 업로드 완료 후 push를 기다리는 도면 ID
+  const [pendingFloorPlanId, setPendingFloorPlanId] = useState<number | null>(null)
+  const [ocrStatus, setOcrStatus] = useState<OcrStatus | null>(null)
+  const [timedOut, setTimedOut] = useState(false)
 
   const { step, progress, upload, reset } = useFloorPlanUpload({ buildingId, category, typeCode })
-  const { ocrStatus, isPolling, timedOut } = useOcrPolling(pollingId)
+
+  // STOMP push 구독 — pendingFloorPlanId와 일치하는 push만 처리
+  useFloorPlanOcrSubscription(buildingId, (payload) => {
+    if (payload.data.floorPlanId !== pendingFloorPlanId) return
+    setOcrStatus(payload.data.ocrStatus)
+  })
+
+  // 60초 fallback: push 미수신 시 재로드 안내
+  useEffect(() => {
+    if (!pendingFloorPlanId || timedOut) return
+    const timer = setTimeout(() => setTimedOut(true), OCR_TIMEOUT_MS)
+    return () => clearTimeout(timer)
+  }, [pendingFloorPlanId, timedOut])
 
   useEffect(() => {
     if (timedOut) toast.error('OCR 처리가 60초를 초과했습니다. 나중에 다시 확인해 주세요.')
@@ -50,16 +68,19 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
       return
     }
     toast.success('도면이 업로드되었습니다. OCR 처리 중…')
-    setPollingId(result.floorPlanId)
+    setOcrStatus('PROCESSING')
+    setTimedOut(false)
+    setPendingFloorPlanId(result.floorPlanId)
   }
 
   const busy = step === 'presigning' || step === 'uploading' || step === 'committing'
+  const isWaiting = pendingFloorPlanId !== null && ocrStatus === 'PROCESSING' && !timedOut
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4">
       <div className="flex items-center justify-between">
         <span className="text-[13px] font-semibold text-text-primary">{label}</span>
-        <OcrStatusBadge status={ocrStatus} isPolling={isPolling} timedOut={timedOut} />
+        <OcrStatusBadge status={ocrStatus} isPolling={isWaiting} timedOut={timedOut} />
       </div>
 
       {/* TypeCode input */}
@@ -103,7 +124,9 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
           type="button"
           onClick={() => {
             reset()
-            setPollingId(null)
+            setPendingFloorPlanId(null)
+            setOcrStatus(null)
+            setTimedOut(false)
             fileInputRef.current?.click()
           }}
           disabled={busy || !typeCode.trim()}
@@ -116,7 +139,9 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
             type="button"
             onClick={() => {
               reset()
-              setPollingId(null)
+              setPendingFloorPlanId(null)
+              setOcrStatus(null)
+              setTimedOut(false)
             }}
             className="text-[11px] text-status-fire hover:underline"
           >

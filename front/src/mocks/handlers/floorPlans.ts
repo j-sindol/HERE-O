@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { db, now, DUMMY_POLYGON_HOME, DUMMY_POLYGON_FLOOR } from '@/mocks/db'
+import { mockPublish } from '@/mocks/mockTransport'
 import type { FloorPlanCategory } from '@/types/floorPlan'
 
 const MOCK_S3_BASE = 'https://mock-s3.example.com'
@@ -63,13 +64,28 @@ export const floorPlanHandlers = [
     plan.ocrStatus = 'PROCESSING'
     plan.updatedAt = now()
 
-    // Simulate OCR completing after 1.5 seconds
+    // Simulate OCR completing after 1.5 seconds + STOMP push
     setTimeout(() => {
       const p = db.floorPlans.get(id)
       if (!p) return
       p.ocrStatus = 'DONE'
       p.polygonJson = p.category === 'HOME' ? DUMMY_POLYGON_HOME : DUMMY_POLYGON_FLOOR
       p.updatedAt = new Date().toISOString()
+      mockPublish(
+        `/topic/buildings/${p.buildingId}/floor-plans`,
+        JSON.stringify({
+          type: 'FLOOR_PLAN_OCR_UPDATED',
+          timestamp: p.updatedAt,
+          data: {
+            floorPlanId: p.floorPlanId,
+            buildingId: p.buildingId,
+            ocrStatus: 'DONE',
+            mongoDocId: `mock-mongo-${p.floorPlanId}`,
+            errorCode: null,
+            errorMessage: null,
+          },
+        }),
+      )
     }, 1500)
 
     return HttpResponse.json(

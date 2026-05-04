@@ -1,7 +1,6 @@
 export { FloorPlanUploadCard } from './components/FloorPlanUploadCard'
 export { OcrStatusBadge } from './components/OcrStatusBadge'
 export { useFloorPlanUpload } from './hooks/useFloorPlanUpload'
-export { useOcrPolling } from './hooks/useOcrPolling'
 export { useFloorPlanOcrSubscription } from './hooks/useFloorPlanOcrSubscription'
 export { mapFloorPlan } from './api/mapFloorPlan'
 export { mapHomePlan } from './api/mapHomePlan'
