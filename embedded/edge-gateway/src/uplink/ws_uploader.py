@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import websockets
 
-from core.config import FREQ_MHZ, WS_SERVER
+from core.config import BASELINE_DURATION_PER_TX_S, FREQ_MHZ, WS_SERVER
 from core.state import State
 
 log = logging.getLogger(__name__)
@@ -39,6 +39,8 @@ class BaselineUploader:
                 return
 
     async def _session(self, url: str, hid: str, queue: asyncio.Queue):
+        tx_count = max(len(self._state._baseline_tx_order), 1)
+        expected_frames = int(tx_count * BASELINE_DURATION_PER_TX_S * 20)
         async with websockets.connect(url, subprotocols=["hereo.baseline.v1"]) as ws:
             log.info("WS connected: %s", url)
 
@@ -51,7 +53,7 @@ class BaselineUploader:
                         "n_nodes": 0,
                         "n_antennas": 1,
                         "n_subcarriers": 56,
-                        "expected_frames": 12000,
+                        "expected_frames": expected_frames,
                         "sampling_rate_hz": 20.0,
                         "started_at": _ts(),
                     }
@@ -115,10 +117,15 @@ class BaselineUploader:
 
     def _make_frame(self, raw: dict, hid: str) -> dict:
         self._seq += 1
+        tx_node_id = raw.get("tx_node_id", raw.get("tx_esp_num"))
+        rx_node_id = raw.get("rx_node_id", raw.get("rx_esp_num"))
         return {
             "type": "csi_frame",
             "home_id": hid,
-            "esp_num": raw.get("tx_esp_num"),
+            "esp_num": raw.get("tx_esp_num", tx_node_id),
+            "tx_node_id": tx_node_id,
+            "rx_node_id": rx_node_id,
+            "link_id": raw.get("link_id") or f"node_{tx_node_id}_to_node_{rx_node_id}",
             "sequence": self._seq,
             "freq_mhz": FREQ_MHZ,
             "rssi": raw.get("rssi", 0),
