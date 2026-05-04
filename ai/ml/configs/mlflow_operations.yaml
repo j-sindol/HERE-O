@@ -1,0 +1,55 @@
+# MLflow 운영 정책 자동화 설정
+# 정합 SoT: docs/decisions/07-mlflow-operations.md (M7-A~M7-H, v1 잠금)
+# 구현: scripts/mlflow_cleanup.py + ai/ml/registry/{cleanup,archive_policy,alerts}.py
+# Task: 1-5 (S14P31A206-442)
+#
+# 본 파일은 운영 임계치/cron 일정/alert 채널의 단일 source.
+# 실 webhook URL/SMTP credential 은 .env (env 변수) 로 주입 — 본 파일에 secret 미포함.
+
+s3:
+  # decisions/07 §4-1 default. 실 운영은 .env AWS_S3_BUCKET 또는 CLI --bucket 으로 override.
+  # MLflow 전용 bucket 발급 (decisions/07 §10 O2, BE 담당) 전까지 OCR bucket + mlflow/ prefix 공유 가능.
+  bucket: see-through
+  prefix: mlflow/artifacts/
+  region: ap-northeast-2
+  threshold_gb: 50                          # M7-E §5-1
+  archive_policy: glacier                   # glacier | delete | move_prefix
+  archive_prefix: mlflow/artifacts-archive/ # archive_policy=move_prefix 시 사용
+  archive_storage_class: GLACIER            # archive_policy=glacier 시: STANDARD_IA / GLACIER / DEEP_ARCHIVE
+  archive_percent: 30                       # M7-E §5-1 "oldest 30% to Glacier"
+  cron: "0 3 * * 0"                         # 매주 일요일 03:00 KST (M7-E §5-1)
+
+ec2_sqlite:
+  path: /mlflow/mlflow.db                   # docker-compose.yml backend-store-uri 정합
+  threshold_mb: 1024                        # 1 GB (M7-E §5-1)
+  cron: "0 3 1 * *"                         # 매월 1일 03:00 KST
+
+run_naming:
+  pattern: "{model}_{date}_{family}_{regime}_{data}_{trial}"  # M7-F §6-1
+  date_format: "%Y-%m-%d"
+
+tags:
+  required:
+    - model_family
+    - training_regime
+    - data_regime
+    - pretrained_source
+
+registry:
+  active_status: Production                 # MLflow stage convention
+  archive_status: Archived
+  modelcard_dir: ai/ml/registry             # decisions/07 §8-3
+  regression_check: true                    # 회귀 시 promote 거부 (decisions/07 §8-2)
+
+alerts:
+  s3_threshold_gb: 50
+  sqlite_threshold_mb: 1024
+  channels:
+    slack:
+      webhook_env: SLACK_WEBHOOK_URL
+    email:
+      smtp_host_env: SMTP_HOST
+      smtp_user_env: SMTP_USER
+      smtp_pass_env: SMTP_PASS
+      from_env: ALERT_EMAIL_FROM
+      to_env: ALERT_EMAIL_TO

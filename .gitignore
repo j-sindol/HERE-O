@@ -341,10 +341,14 @@ temp.md
 archive/
 .agents/
 presentation/
-scripts/
+scripts/*
+!scripts/ec2-setup.sh
 !embedded/edge-gateway/scripts/
 !embedded/edge-gateway/scripts/connect_csi_ap.sh
 !embedded/edge-gateway/scripts/watch_csi_ap.sh
+# MLflow 운영 자동화 (Task 1-5, decisions/07) — 본 worktree lane writable
+!scripts/mlflow_cleanup.py
+!scripts/README.md
 ai/mlflow_data/
 ai/data/external/
 ai/data/processed/
