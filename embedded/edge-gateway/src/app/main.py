@@ -44,7 +44,9 @@ def _start_watch_csi_ap() -> None:
     if not script.exists():
         return
     if os.geteuid() != 0:
-        log.warning("watch_csi_ap skipped: root required for nmcli control; run scripts/connect_csi_ap.sh with sudo or start gateway as root")
+        log.warning(
+            "watch_csi_ap skipped: root required for nmcli control; run scripts/connect_csi_ap.sh with sudo or start gateway as root"
+        )
         return
     subprocess.Popen(
         ["bash", str(script)],
@@ -87,14 +89,20 @@ async def main():
                 tx_node.mac if tx_node else None,
             )
             if tx_node:
-                rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
+                rx_macs = [
+                    node.mac for node in candidates if node.mac != tx_node.mac
+                ]
                 role_controller.switch_role(tx_node.mac, rx_macs)
                 log.info(
                     "baseline start sync: tx=%s rx=%s",
                     tx_node.mac,
                     rx_macs,
                 )
-            asyncio.create_task(_run_baseline(state, relay, role_controller, ws_queue, record_queue))
+            asyncio.create_task(
+                _run_baseline(
+                    state, relay, role_controller, ws_queue, record_queue
+                )
+            )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             _assign_roles(registry, role_controller)
         elif new_mode == Mode.IDLE:
@@ -107,7 +115,9 @@ async def main():
         node_tracker,
         loop,
         on_mode_change=on_mode_change,
-        on_layout_update=lambda layout: pairing.configure(state.home_id, layout),
+        on_layout_update=lambda layout: pairing.configure(
+            state.home_id, layout
+        ),
     )
     mqtt.connect()
     discovery.start()
@@ -121,7 +131,9 @@ async def main():
     if cached := load_layout():
         mqtt.layout = cached
         pairing.configure(state.home_id, cached)
-        log.info("cached layout loaded (%d nodes)", len(cached.get("esp_nodes", [])))
+        log.info(
+            "cached layout loaded (%d nodes)", len(cached.get("esp_nodes", []))
+        )
 
     async def healthcheck_loop():
         while True:
@@ -132,6 +144,27 @@ async def main():
         while True:
             await asyncio.sleep(OCCUPANCY_SECS)
             if state.is_scanning:
+                alive_esp_nums = sorted(registry.alive_esp_nums())
+                if not alive_esp_nums:
+                    alive_nodes = [
+                        {
+                            "mac": node.mac,
+                            "role": node.role.value,
+                            "esp_num": node.esp_num,
+                        }
+                        for node in sorted(
+                            registry.all_nodes(),
+                            key=lambda node: (
+                                node.esp_num is None,
+                                node.esp_num or 0,
+                                node.mac,
+                            ),
+                        )
+                    ]
+                    log.info(
+                        "occupancy alive_node empty: registry_nodes=%s",
+                        alive_nodes,
+                    )
                 result = engine.detect(mqtt.baseline, mqtt.layout)
                 mqtt.publish_occupancy(
                     person_count=result["person_count"],
@@ -142,14 +175,19 @@ async def main():
 
     async def tx_rotation_loop():
         if TX_ROTATION_TRIGGER == "frames":
-            log.info("TX rotation trigger: frames (threshold=%d)", TX_ROTATION_FRAME_THRESHOLD)
+            log.info(
+                "TX rotation trigger: frames (threshold=%d)",
+                TX_ROTATION_FRAME_THRESHOLD,
+            )
             while True:
                 await asyncio.sleep(3600)
 
         interval = TX_ROTATION_INTERVAL_S
         if interval <= 0:
             # burst 시간 + ESP 재부팅/AP 전환/wlan0 재연결 여유
-            burst_s = (TDM_PACKET_COUNT * TDM_INTERVAL_MS + TDM_GUARD_TIME_MS) / 1000
+            burst_s = (
+                TDM_PACKET_COUNT * TDM_INTERVAL_MS + TDM_GUARD_TIME_MS
+            ) / 1000
             interval = burst_s + TX_REBOOT_BUDGET_S
         log.info("TX rotation interval: %.2fs", interval)
         while True:
@@ -164,7 +202,9 @@ async def main():
         state,
         ws_queue,
         record_queue,
-        on_resolved_frame=lambda tx_esp, rx_esp, frame: frame_rotation.observe_frame(tx_esp, rx_esp),
+        on_resolved_frame=lambda tx_esp, rx_esp, frame: frame_rotation.observe_frame(
+            tx_esp, rx_esp
+        ),
     )
     log.info("gateway running - mode: IDLE")
 
@@ -203,7 +243,9 @@ async def _run_baseline(
     finally:
         await ws_queue.put(None)
         await record_queue.put(None)
-        await asyncio.gather(uploader_task, recorder_task, return_exceptions=True)
+        await asyncio.gather(
+            uploader_task, recorder_task, return_exceptions=True
+        )
 
     role_controller.stop_all()
     relay.set_mode(Mode.IDLE)
@@ -221,12 +263,18 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
         return None, []
 
     candidates = [node for node in nodes if node.esp_num is not None] or nodes
-    tx_node = next((node for node in candidates if node.role == NodeRole.TX), candidates[0])
+    tx_node = next(
+        (node for node in candidates if node.role == NodeRole.TX),
+        candidates[0],
+    )
     rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
     if tx_node.role == NodeRole.TX and all(
-        node.mac == tx_node.mac or node.role == NodeRole.RX for node in candidates
+        node.mac == tx_node.mac or node.role == NodeRole.RX
+        for node in candidates
     ):
-        log.info("role assignment skipped: current TX/RX layout already matches")
+        log.info(
+            "role assignment skipped: current TX/RX layout already matches"
+        )
         return tx_node, candidates
     role_controller.switch_role(tx_node.mac, rx_macs)
     return tx_node, candidates
