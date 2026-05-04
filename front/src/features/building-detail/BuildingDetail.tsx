@@ -38,7 +38,7 @@ import type {
   FloorPlanRefMapEntry,
   Home,
 } from '@/types/building'
-import type { FloorPlanCategory } from '@/types/floorPlan'
+import type { FloorPlanCategory, FloorPlanPolygonJson } from '@/types/floorPlan'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
 type Props = {
@@ -1560,7 +1560,9 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       </div>
 
       {/* HOME plan detail panel */}
-      {selectedHome && <HomePlanPanel home={selectedHome} homePlan={homePlan?.polygonJson} />}
+      {selectedHome && (
+        <HomePlanPanel home={selectedHome} homePlan={homePlan?.polygonJson ?? null} />
+      )}
     </div>
   )
 }
@@ -1570,7 +1572,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
 // ---------------------------------------------------------------------------
 type HomePlanPanelProps = {
   home: Home
-  homePlan: unknown
+  homePlan: FloorPlanPolygonJson
 }
 
 function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
