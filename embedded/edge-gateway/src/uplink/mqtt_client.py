@@ -71,12 +71,24 @@ class MQTTClient:
             qos=1,
         )
 
+    def _subscribe_home_topics(self, home_id: str) -> None:
+        self._client.subscribe(
+            [
+                (f"hereo/{home_id}/control/system", 1),
+                (f"hereo/{home_id}/control/baseline", 1),
+                (f"hereo/{home_id}/control/layout", 1),
+            ]
+        )
+        log.info("subscribed control topics for home_id=%s", home_id)
+
     def _on_connect(self, client, userdata, flags, rc):
         if rc != 0:
             log.error("MQTT connect failed (rc=%d)", rc)
             return
         log.info("MQTT connected to %s:%d", MQTT_BROKER, MQTT_PORT)
         client.subscribe(f"hereo/device/{DEVICE_SERIAL}/home-assignment", qos=1)
+        if hid := self.state.home_id:
+            self._subscribe_home_topics(hid)
 
     def _on_disconnect(self, client, userdata, rc):
         log.warning("MQTT disconnected (rc=%d) - paho will auto-reconnect", rc)
@@ -110,13 +122,7 @@ class MQTTClient:
         self.state.set_home_id(hid)
         save_home_id(hid)
         self._set_lwt(hid)
-        self._client.subscribe(
-            [
-                (f"hereo/{hid}/control/system", 1),
-                (f"hereo/{hid}/control/baseline", 1),
-                (f"hereo/{hid}/control/layout", 1),
-            ]
-        )
+        self._subscribe_home_topics(hid)
         log.info("home_id -> %s", hid)
 
     async def _handle_system(self, data: dict):

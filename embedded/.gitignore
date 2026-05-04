@@ -53,7 +53,7 @@ data/
 .env
 *.env.*
 !.env.example
-secrets.h
+secret.h
 secrets.py
 
 # ─── Language Server ──────────────────────────────────────────────
