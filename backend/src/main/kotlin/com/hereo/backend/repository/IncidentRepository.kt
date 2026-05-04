@@ -34,11 +34,11 @@ interface IncidentRepository : JpaRepository<Incident, Long> {
     @Query(
         """
         SELECT i FROM Incident i
-        WHERE (:status IS NULL OR i.status = :status)
-          AND (:buildingId IS NULL OR i.buildingId = :buildingId)
-          AND (:mode IS NULL OR i.mode = :mode)
-          AND (:fromTs IS NULL OR i.startedAt >= :fromTs)
-          AND (:toTs IS NULL OR i.startedAt <= :toTs)
+        WHERE (CAST(:status AS string) IS NULL OR i.status = :status)
+          AND (CAST(:buildingId AS long) IS NULL OR i.buildingId = :buildingId)
+          AND (CAST(:mode AS string) IS NULL OR i.mode = :mode)
+          AND (CAST(:fromTs AS timestamp) IS NULL OR i.startedAt >= :fromTs)
+          AND (CAST(:toTs AS timestamp) IS NULL OR i.startedAt <= :toTs)
         ORDER BY i.startedAt DESC
         """
     )
