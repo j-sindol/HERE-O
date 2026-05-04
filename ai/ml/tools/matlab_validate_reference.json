@@ -1,0 +1,18 @@
+{
+  "runtime": "MATLAB Online Basic",
+  "fs": 10,
+  "n_samples": 1024,
+  "target_freq_hz": 0.25,
+  "welch": {
+    "window": "hamming_symmetric",
+    "segment_length": 256,
+    "noverlap": 128,
+    "nfft": 1024
+  },
+  "band_low_hz": 0.1,
+  "band_high_hz": 0.5,
+  "peak_freq_hz": 0.25390625,
+  "peak_power": 9.2206517848239375,
+  "band_power_rect": 0.49989516627296066,
+  "band_power_trap": 0.499891695453114
+}

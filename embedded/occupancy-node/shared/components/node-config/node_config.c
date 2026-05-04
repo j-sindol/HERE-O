@@ -8,7 +8,7 @@
 // join the network and SWITCH_ROLE commands cannot reach any node.
 // ──────────────────────────────────────────────────────────────────────────────
 static const occupancy_node_identity_t NODE_IDENTITY = {
-    .node_id      = 2,
+    .node_id      = 3,
     .initial_role = 0, // 1 = TX, 0 = RX
 };
 
