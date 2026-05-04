@@ -14,13 +14,15 @@ class FrameRotationController:
         self._registry = registry
         self._role_controller = role_controller
         self._current_tx_mac: str | None = None
-        self._current_tx_frames = 0
+        self._current_tx_cycles = 0
+        self._seen_rx_esp_nums: set[int] = set()
 
     def reset(self) -> None:
         self._current_tx_mac = None
-        self._current_tx_frames = 0
+        self._current_tx_cycles = 0
+        self._seen_rx_esp_nums.clear()
 
-    def observe_frame(self, tx_esp_num: int) -> None:
+    def observe_frame(self, tx_esp_num: int, rx_esp_num: int) -> None:
         if TX_ROTATION_FRAME_THRESHOLD <= 0 or not self._state.rotates_tx:
             return
         if self._role_controller.is_switch_in_progress():
@@ -34,18 +36,33 @@ class FrameRotationController:
 
         if current_tx.mac != self._current_tx_mac:
             self._current_tx_mac = current_tx.mac
-            self._current_tx_frames = 0
+            self._current_tx_cycles = 0
+            self._seen_rx_esp_nums.clear()
 
-        self._current_tx_frames += 1
-        if self._current_tx_frames < TX_ROTATION_FRAME_THRESHOLD:
+        expected_rx_esp_nums = {
+            node.esp_num
+            for node in self._registry.all_nodes()
+            if node.esp_num is not None and node.mac != current_tx.mac
+        }
+        if not expected_rx_esp_nums:
+            return
+
+        self._seen_rx_esp_nums.add(rx_esp_num)
+        if not expected_rx_esp_nums.issubset(self._seen_rx_esp_nums):
+            return
+
+        self._current_tx_cycles += 1
+        self._seen_rx_esp_nums.clear()
+        if self._current_tx_cycles < TX_ROTATION_FRAME_THRESHOLD:
             return
 
         rotated_to = self._role_controller.rotate_tx()
         if rotated_to is not None:
             log.info(
-                "frame-based TX rotation triggered: tx=%s frames=%d threshold=%d",
+                "frame-based TX rotation triggered: tx=%s cycles=%d threshold=%d rx_count=%d",
                 current_tx.mac,
-                self._current_tx_frames,
+                self._current_tx_cycles,
                 TX_ROTATION_FRAME_THRESHOLD,
+                len(expected_rx_esp_nums),
             )
             self.reset()
