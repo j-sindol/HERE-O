@@ -99,6 +99,10 @@ class EspNodeService(
         val node = espNodeRepository.findById(EspNodeId(home.homeId, espNum)).getOrNull()
             ?: throw BusinessException(DeviceErrorCode.ESP_NODE_NOT_FOUND)
         espNodeRepository.delete(node)
+
+        val remaining = espNodeRepository.findAllByHomeIdIn(listOf(home.homeId))
+            .filter { it.espNum != espNum }
+        publishLayout(home, remaining)
     }
 
     private fun requireHomeWithPlan(homeId: String): Home {
