@@ -88,4 +88,5 @@ Desktop.ini
 # --- Custom ( Debugging 용 ) ---------------------------------------------------
 refer_docs/
 docs/device-device-spec.md
+docs/device-server-spec.md
 fire-detection-node\docs\
