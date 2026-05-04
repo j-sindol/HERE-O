@@ -66,6 +66,7 @@ class PairingManager:
             return
 
         if not self._active and mac in self._assigned.values():
+            self._pending_button_macs.add(mac)
             if (
                 mac in self._eligible_initial_tx
                 or mac in self._eligible_initial_tx_on_disconnect
@@ -79,7 +80,7 @@ class PairingManager:
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
             else:
                 log.info(
-                    "button event received from paired mac=%s but RX restore not observed yet",
+                    "button event received from paired mac=%s - waiting for RX restore before initial TX selection",
                     mac,
                 )
             return
@@ -111,6 +112,26 @@ class PairingManager:
         # until scan-mode switching takes over.
         if not self._active and self._selected_initial_tx_mac == mac:
             log.info("paired mac=%s remains TX as selected initial TX", mac)
+            return
+
+        # After pairing is complete, a paired RX can still become initial TX
+        # when the button event arrived slightly before RX restore was observed.
+        if (
+            not self._active
+            and self._selected_initial_tx_mac is None
+            and mac in self._assigned.values()
+            and (
+                mac in self._eligible_initial_tx
+                or mac in self._eligible_initial_tx_on_disconnect
+            )
+            and mac in self._pending_button_macs
+        ):
+            self._selected_initial_tx_mac = mac
+            self._pending_button_macs.clear()
+            self._eligible_initial_tx_on_disconnect.discard(mac)
+            save_initial_tx(self._home_id, mac)
+            self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
+            log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
             return
 
         # While pairing is active, a paired board that is still advertising as TX
