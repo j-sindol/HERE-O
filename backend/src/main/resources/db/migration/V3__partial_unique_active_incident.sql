@@ -5,6 +5,6 @@
 -- 같은 building에 ACTIVE 가 2개 생기는 write skew 가능. partial unique index 로 DB 단계에서 차단.
 -- 백엔드 코드는 INSERT 시 DataIntegrityViolationException 을 catch 하여 두 번째 시도를 조용히 무시.
 
-CREATE UNIQUE INDEX uq_incident_active_per_building
+CREATE UNIQUE INDEX IF NOT EXISTS uq_incident_active_per_building
     ON incident (building_id)
     WHERE status = 'ACTIVE';
