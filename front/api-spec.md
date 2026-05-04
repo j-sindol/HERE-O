@@ -17,18 +17,19 @@ RPi ↔ Server 통신은 `docs/device-server-spec.md` 참조.
 
 ### 0.2 식별자 체계
 
-| 엔티티 | 식별자 | 타입 | 생성 방식 | 비고 |
-|---|---|---|---|---|
-| 건물 | `buildingId` | integer | 서버 자동 (PK) | |
-| 건물 코드 | `buildingCode` | string | 사용자 입력 | 예: `"A304"` |
-| 세대 | `homeId` | string | **서버 자동 생성** | 형식: `HOME-{buildingCode}-{floor02d}{seq02d}` |
-| ESP 노드 | `nodeId` | string | 사용자 입력 | 예: `"esp-1201-1"` |
-| RPi 디바이스 | `rpiDeviceId` | string | 사용자 입력 (시리얼) | 예: `"RPI-A304-MAC-AA:BB:CC:DD:EE:FF"` |
-| 화재경보기 | `fireSensorSerial` | string | 사용자 입력 (시리얼) | 예: `"FS-A304-7F12-9933"` |
-| 이벤트 | `incidentId` | integer | 서버 자동 (PK) | |
-| 도면 | `floorPlanId` | integer | 서버 자동 (PK) | |
+| 엔티티       | 식별자             | 타입    | 생성 방식            | 비고                                           |
+| ------------ | ------------------ | ------- | -------------------- | ---------------------------------------------- |
+| 건물         | `buildingId`       | integer | 서버 자동 (PK)       |                                                |
+| 건물 코드    | `buildingCode`     | string  | 사용자 입력          | 예: `"A304"`                                   |
+| 세대         | `homeId`           | string  | **서버 자동 생성**   | 형식: `HOME-{buildingCode}-{floor02d}{seq02d}` |
+| ESP 노드     | `nodeId`           | string  | 사용자 입력          | 예: `"esp-1201-1"`                             |
+| RPi 디바이스 | `rpiDeviceId`      | string  | 사용자 입력 (시리얼) | 예: `"RPI-A304-MAC-AA:BB:CC:DD:EE:FF"`         |
+| 화재경보기   | `fireSensorSerial` | string  | 사용자 입력 (시리얼) | 예: `"FS-A304-7F12-9933"`                      |
+| 이벤트       | `incidentId`       | integer | 서버 자동 (PK)       |                                                |
+| 도면         | `floorPlanId`      | integer | 서버 자동 (PK)       |                                                |
 
 **`homeId` 생성 규칙**
+
 - 건물 등록 시 `buildingCode`("A304") + 층별 호실 수만 받으면, 서버가 자동으로 home 레코드를 전부 생성
 - 예: `buildingCode="A304"`, 12층에 `homeCount=4` → `HOME-A304-1201`, `HOME-A304-1202`, `HOME-A304-1203`, `HOME-A304-1204`
 - `homeNumber` UI 라벨("1203호")도 서버가 동시 생성
@@ -69,11 +70,11 @@ GET /some-resource?page=0&size=20
 
 본 서비스의 실시간 UX는 **상황에 따라 3가지 통신 패턴**을 사용한다. 화면마다 어떤 패턴을 쓰는지 명시해야 한다.
 
-| 패턴 | 언제 | 데이터 흐름 |
-|---|---|---|
-| **A. REST 단독** | 정적 조회 (설치 시 건물 상세, 도면/기기 등록 흐름) | FE가 필요 시점에 REST 호출. WS 없음 |
-| **B. REST 초기 + WS 변경분** | (추후 서술) | |
-| **C. REST 초기 + WS 주기 스냅샷** | 이벤트 상황 (관리자 메인, 건물 실시간 감시) | FE가 REST 1회로 초기 상태 → 이후 WS로 **전체 스냅샷을 주기적으로** 반복 push |
+| 패턴                              | 언제                                               | 데이터 흐름                                                                  |
+| --------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------- |
+| **A. REST 단독**                  | 정적 조회 (설치 시 건물 상세, 도면/기기 등록 흐름) | FE가 필요 시점에 REST 호출. WS 없음                                          |
+| **B. REST 초기 + WS 변경분**      | (추후 서술)                                        |                                                                              |
+| **C. REST 초기 + WS 주기 스냅샷** | 이벤트 상황 (관리자 메인, 건물 실시간 감시)        | FE가 REST 1회로 초기 상태 → 이후 WS로 **전체 스냅샷을 주기적으로** 반복 push |
 
 > 📌 **본 MVP에서 사용되는 패턴**: **A**(설치 흐름) 와 **C**(이벤트 감시). 패턴 B 상세는 추후 결정.
 
@@ -85,13 +86,14 @@ GET /some-resource?page=0&size=20
 
 ### 1.3 화면 ↔ REST ↔ WS 매칭
 
-| 화면 | 패턴 | REST 초기 | WS 토픽 |
-|---|---|---|---|
-| 관리자 메인 (진행 이벤트 리스트) | C | `GET /incidents?status=ACTIVE` | `/topic/fire-buildings` |
-| 건물 상세 — **설치 흐름** (도면/RPi/ESP 등록) | A | `GET /buildings/{id}` | *(구독 안 함)* |
-| 건물 상세 — **이벤트 감시** | C | `GET /buildings/{id}` | `/topic/buildings/{id}/live` |
+| 화면                                          | 패턴 | REST 초기                      | WS 토픽                      |
+| --------------------------------------------- | ---- | ------------------------------ | ---------------------------- |
+| 관리자 메인 (진행 이벤트 리스트)              | C    | `GET /incidents?status=ACTIVE` | `/topic/fire-buildings`      |
+| 건물 상세 — **설치 흐름** (도면/RPi/ESP 등록) | A    | `GET /buildings/{id}`          | _(구독 안 함)_               |
+| 건물 상세 — **이벤트 감시**                   | C    | `GET /buildings/{id}`          | `/topic/buildings/{id}/live` |
 
 > 💡 **건물 상세 모드 결정**: 같은 `GET /buildings/{id}` 응답이지만 FE가 다음 규칙으로 모드 자동 판단.
+>
 > - 응답의 `activeIncident !== null` → **이벤트 감시 모드** 자동 진입 → WS 구독
 > - `activeIncident === null` → **설치 모드** (WS 구독 없이 정적 조회)
 > - 평시 중 화재 발생으로 `activeIncident`가 새로 생기면, 다음 화면 진입 시점부터 감시 모드로 전환 (또는 관리자 메인에서 알림 받고 진입).
@@ -106,14 +108,14 @@ GET /some-resource?page=0&size=20
 
 **Request**
 
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| `name` | string | ✔ | 건물명 |
-| `address` | string | ✔ | 주소 |
-| `buildingCode` | string | ✔ | 건물 코드 (`homeId` 생성에 사용, 예: `"A304"`) |
-| `floors` | array\<object\> | ✔ | 층별 호실 개수 리스트 |
-| `floors[].floorNumber` | integer | ✔ | 층 번호 |
-| `floors[].homeCount` | integer | ✔ | 해당 층의 호실 수 |
+| 필드                   | 타입            | 필수 | 설명                                           |
+| ---------------------- | --------------- | ---- | ---------------------------------------------- |
+| `name`                 | string          | ✔    | 건물명                                         |
+| `address`              | string          | ✔    | 주소                                           |
+| `buildingCode`         | string          | ✔    | 건물 코드 (`homeId` 생성에 사용, 예: `"A304"`) |
+| `floors`               | array\<object\> | ✔    | 층별 호실 개수 리스트                          |
+| `floors[].floorNumber` | integer         | ✔    | 층 번호                                        |
+| `floors[].homeCount`   | integer         | ✔    | 해당 층의 호실 수                              |
 
 ```json
 {
@@ -184,6 +186,7 @@ Response `204 No Content`
 ### 2.4 `GET /buildings/{buildingId}` — 건물 상세 (초기 스냅샷 / 설치 겸용)
 
 > 📌 **용도 2가지**
+>
 > - **설치 흐름**(패턴 A): 도면/RPi/ESP 등록 UI에서 현재 등록 상태 확인
 > - **이벤트 감시**(패턴 C): 건물 상세 화면 진입 시 1회 호출 → 이후 `/topic/buildings/{id}/live` 구독
 
@@ -230,7 +233,12 @@ Response `204 No Content`
               { "zoneId": "living-room", "label": "거실", "x": 1.6, "y": 2.1, "confidence": 0.91 }
             ],
             "aliveEspNodes": [
-              { "nodeId": "esp-1201-1", "x": 1.2, "y": 0.8, "lastSeenAt": "2026-04-23T14:25:07.000Z" }
+              {
+                "nodeId": "esp-1201-1",
+                "x": 1.2,
+                "y": 0.8,
+                "lastSeenAt": "2026-04-23T14:25:07.000Z"
+              }
             ],
             "lastSignalAt": "2026-04-23T14:25:08.000Z"
           }
@@ -252,7 +260,9 @@ Response `204 No Content`
       "floorPlanId": 401,
       "category": "FLOOR",
       "typeCode": "B",
-      "polygonJson": { /* OCR STR/SPA 결과 */ }
+      "polygonJson": {
+        /* OCR STR/SPA 결과 */
+      }
     }
   },
   "homePlans": {
@@ -260,7 +270,9 @@ Response `204 No Content`
       "floorPlanId": 501,
       "category": "HOME",
       "typeCode": "A",
-      "polygonJson": { /* OCR STR/SPA 결과 */ }
+      "polygonJson": {
+        /* OCR STR/SPA 결과 */
+      }
     }
   }
 }
@@ -268,15 +280,15 @@ Response `204 No Content`
 
 ### 미등록 표현 규약
 
-| 필드 | 미등록 시 값 |
-|---|---|
-| `floors[].floorPlanRef` | `null` |
-| `homes[].homePlanRef` | `null` |
-| `homes[].floorPlanZoneId` | `null` |
-| `homes[].rpi` | `null` |
-| `homes[].espNodes` | `[]` (빈 배열) |
-| `homes[].liveState` | `null` (이벤트 없거나 아직 데이터 없을 때) |
-| `activeIncident` | `null` |
+| 필드                      | 미등록 시 값                               |
+| ------------------------- | ------------------------------------------ |
+| `floors[].floorPlanRef`   | `null`                                     |
+| `homes[].homePlanRef`     | `null`                                     |
+| `homes[].floorPlanZoneId` | `null`                                     |
+| `homes[].rpi`             | `null`                                     |
+| `homes[].espNodes`        | `[]` (빈 배열)                             |
+| `homes[].liveState`       | `null` (이벤트 없거나 아직 데이터 없을 때) |
+| `activeIncident`          | `null`                                     |
 
 ---
 
@@ -286,8 +298,8 @@ Response `204 No Content`
 
 - **도면 카테고리 2종**: `FLOOR`(층 도면) / `HOME`(집 도면)
 - **타입별 공유 모델**: 건물 내에서 필요한 만큼 하위 타입(`typeCode`)을 만들고, 같은 타입을 **여러 층·집이 공유**. 모양이 다르면 타입을 분리.
-    - 예: 건물 101의 복도가 A형·B형 2가지 → `FP-101-A`, `FP-101-B` (각 타입을 여러 층에서 공유 가능)
-    - 예: 집 평면 3가지 → `HP-101-A`, `HP-101-B`, `HP-101-C` (각 타입을 여러 집에서 공유 가능)
+  - 예: 건물 101의 복도가 A형·B형 2가지 → `FP-101-A`, `FP-101-B` (각 타입을 여러 층에서 공유 가능)
+  - 예: 집 평면 3가지 → `HP-101-A`, `HP-101-B`, `HP-101-C` (각 타입을 여러 집에서 공유 가능)
 - **`planRef` 식별자 형식**: `FP-{buildingId}-{typeCode}` (FLOOR) / `HP-{buildingId}-{typeCode}` (HOME)
 - **도면에는 도면 모양만** 들어감 — ESP/RPi 좌표는 별도 저장
 
@@ -295,13 +307,13 @@ Response `204 No Content`
 
 **Request**
 
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| `buildingId` | integer | ✔ | 건물 ID |
-| `category` | string enum | ✔ | `FLOOR` / `HOME` |
-| `typeCode` | string | ✔ | 건물 내 타입 코드 (예: `"A"`, `"B"`, `"1"`) |
-| `fileName` | string | ✔ | 업로드할 이미지 파일명 |
-| `contentType` | string | ✔ | MIME (예: `image/png`) |
+| 필드          | 타입        | 필수 | 설명                                        |
+| ------------- | ----------- | ---- | ------------------------------------------- |
+| `buildingId`  | integer     | ✔    | 건물 ID                                     |
+| `category`    | string enum | ✔    | `FLOOR` / `HOME`                            |
+| `typeCode`    | string      | ✔    | 건물 내 타입 코드 (예: `"A"`, `"B"`, `"1"`) |
+| `fileName`    | string      | ✔    | 업로드할 이미지 파일명                      |
+| `contentType` | string      | ✔    | MIME (예: `image/png`)                      |
 
 ```json
 {
@@ -334,9 +346,9 @@ Response `204 No Content`
 
 **Request**
 
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| `imageUrl` | string | ✔ | 업로드된 S3 오브젝트의 URL (FE가 PUT 완료한 최종 URL, 서버 확인용) |
+| 필드       | 타입   | 필수 | 설명                                                               |
+| ---------- | ------ | ---- | ------------------------------------------------------------------ |
+| `imageUrl` | string | ✔    | 업로드된 S3 오브젝트의 URL (FE가 PUT 완료한 최종 URL, 서버 확인용) |
 
 ```json
 {
@@ -373,7 +385,9 @@ Response `204 No Content`
   "planRef": "FP-101-B",
   "ocrStatus": "DONE",
   "s3ImageUrl": "https://s3.../floor_plans/401/plan.png?...",
-  "polygonJson": { /* OCR STR/SPA 결과 */ },
+  "polygonJson": {
+    /* OCR STR/SPA 결과 */
+  },
   "createdAt": "2026-04-22T10:00:00.000Z",
   "updatedAt": "2026-04-22T10:02:15.000Z"
 }
@@ -403,6 +417,7 @@ Response `204 No Content`
 해당 집의 **HOME 도면 타입**과 **층 도면 내 위치** 를 한 번에 지정. 두 필드 모두 optional이므로 부분 업데이트 가능.
 
 > 📌 **UX 흐름**
+>
 > 1. 관리자가 건물 상세에서 층 선택 → 해당 층의 FLOOR 도면 표시
 > 2. 도면 위의 polygon 중 하나 클릭 → "어느 호실인지" 지정 + 그 집의 HOME 도면 타입 선택
 > 3. 본 API 1회 호출로 둘 다 저장
@@ -410,10 +425,10 @@ Response `204 No Content`
 
 **Request**
 
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| `floorPlanId` | integer | — | HOME 카테고리 도면의 ID (집 평면 타입 지정). 미지정 시 기존 값 유지 |
-| `zoneId` | string | — | 층 FLOOR 도면의 polygon zone 식별자 (층 내 위치 지정). 미지정 시 기존 값 유지 |
+| 필드          | 타입    | 필수 | 설명                                                                          |
+| ------------- | ------- | ---- | ----------------------------------------------------------------------------- |
+| `floorPlanId` | integer | —    | HOME 카테고리 도면의 ID (집 평면 타입 지정). 미지정 시 기존 값 유지           |
+| `zoneId`      | string  | —    | 층 FLOOR 도면의 polygon zone 식별자 (층 내 위치 지정). 미지정 시 기존 값 유지 |
 
 ```json
 {
@@ -475,13 +490,13 @@ Response `204 No Content`
 
 **Request** — 배열로 받음
 
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| `nodes` | array\<object> | ✔ | ESP 노드 정보 배열 (1개 이상) |
-| `nodes[].nodeId` | string | ✔ | `"esp-1201-1"` |
-| `nodes[].espNum` | integer | ✔ | 디바이스 MQTT `alive_node` / `csi_frame.esp_num` 과 동일 정수 ID |
-| `nodes[].x` | number | ✔ | 집 도면 로컬 x 좌표 (미터) |
-| `nodes[].y` | number | ✔ | 집 도면 로컬 y 좌표 (미터) |
+| 필드             | 타입           | 필수 | 설명                                                             |
+| ---------------- | -------------- | ---- | ---------------------------------------------------------------- |
+| `nodes`          | array\<object> | ✔    | ESP 노드 정보 배열 (1개 이상)                                    |
+| `nodes[].nodeId` | string         | ✔    | `"esp-1201-1"`                                                   |
+| `nodes[].espNum` | integer        | ✔    | 디바이스 MQTT `alive_node` / `csi_frame.esp_num` 과 동일 정수 ID |
+| `nodes[].x`      | number         | ✔    | 집 도면 로컬 x 좌표 (미터)                                       |
+| `nodes[].y`      | number         | ✔    | 집 도면 로컬 y 좌표 (미터)                                       |
 
 ```json
 {
@@ -501,9 +516,27 @@ Response `204 No Content`
 {
   "homeId": "HOME-A304-1201",
   "nodes": [
-    { "nodeId": "esp-1201-1", "espNum": 1, "x": 1.2, "y": 0.8, "registeredAt": "2026-04-22T10:06:00.000Z" },
-    { "nodeId": "esp-1201-2", "espNum": 2, "x": 4.5, "y": 1.4, "registeredAt": "2026-04-22T10:06:00.000Z" },
-    { "nodeId": "esp-1201-3", "espNum": 3, "x": 0.8, "y": 4.1, "registeredAt": "2026-04-22T10:06:00.000Z" }
+    {
+      "nodeId": "esp-1201-1",
+      "espNum": 1,
+      "x": 1.2,
+      "y": 0.8,
+      "registeredAt": "2026-04-22T10:06:00.000Z"
+    },
+    {
+      "nodeId": "esp-1201-2",
+      "espNum": 2,
+      "x": 4.5,
+      "y": 1.4,
+      "registeredAt": "2026-04-22T10:06:00.000Z"
+    },
+    {
+      "nodeId": "esp-1201-3",
+      "espNum": 3,
+      "x": 0.8,
+      "y": 4.1,
+      "registeredAt": "2026-04-22T10:06:00.000Z"
+    }
   ],
   "layoutPublished": true
 }
@@ -550,9 +583,9 @@ Response `204 No Content`
 
 **Request**
 
-| 필드 | 타입 | 필수 | 설명 |
-|---|---|---|---|
-| `serialNumber` | string | ✔ | 화재경보기 고유 시리얼 |
+| 필드           | 타입   | 필수 | 설명                   |
+| -------------- | ------ | ---- | ---------------------- |
+| `serialNumber` | string | ✔    | 화재경보기 고유 시리얼 |
 
 ```json
 { "serialNumber": "FS-A304-7F12-9933" }
@@ -770,6 +803,7 @@ Response `204 No Content`
 ```
 
 서버 동작:
+
 1. `incident.status = "CLOSED"`, `endedAt` 기록
 2. 대상 세대(FIRE면 건물 전체, RESCUE면 대상 홈)에 MQTT `control/system {command: STOP_SCAN, mode: IDLE}` 방송
 3. **`/topic/buildings/{buildingId}/live` 채널의 주기 push 중단** (FE는 구독 해제)
@@ -808,11 +842,11 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 ### 7.2 토픽 목록
 
-| 토픽 | 언제 구독 | 짝 REST | 패턴 |
-|---|---|---|---|
-| `/topic/fire-buildings` | 관리자 메인 진입 | `GET /incidents?status=ACTIVE` | C (주기 스냅샷) |
-| `/topic/buildings/{buildingId}/live` | 건물 상세 **이벤트 감시** 모드 진입 | `GET /buildings/{buildingId}` | C (주기 스냅샷) |
-| `/topic/buildings/{buildingId}/floor-plans` | 건물 상세 진입 (설치 모드) | `GET /floor-plans/{floorPlanId}` | E (이벤트 기반) |
+| 토픽                                        | 언제 구독                           | 짝 REST                          | 패턴            |
+| ------------------------------------------- | ----------------------------------- | -------------------------------- | --------------- |
+| `/topic/fire-buildings`                     | 관리자 메인 진입                    | `GET /incidents?status=ACTIVE`   | C (주기 스냅샷) |
+| `/topic/buildings/{buildingId}/live`        | 건물 상세 **이벤트 감시** 모드 진입 | `GET /buildings/{buildingId}`    | C (주기 스냅샷) |
+| `/topic/buildings/{buildingId}/floor-plans` | 건물 상세 진입 (설치 모드)          | `GET /floor-plans/{floorPlanId}` | E (이벤트 기반) |
 
 > ⚠️ `/topic/fire-buildings`, `/topic/buildings/{id}/live`는 주기 스냅샷(C). `/topic/buildings/{id}/floor-plans`는 OCR 결과 수신 시 1회 발행(E).
 
@@ -831,6 +865,7 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 ### 7.4 `/topic/fire-buildings` — 현재 활성 이벤트 리스트 (주기 스냅샷)
 
 **설계 원칙**
+
 - WS 메시지는 **매번 "현재 시점의 전체 활성 이벤트 리스트"** 를 담아 push
 - 변경 델타가 아닌 **완결된 스냅샷** → FE는 받은 리스트로 화면 전체 교체
 - 이벤트가 새로 생기든, 업데이트되든, 종료되든 → 다음 주기에 반영된 리스트가 도착
@@ -838,8 +873,8 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 **이벤트 타입**
 
-| type | 의미 |
-|---|---|
+| type                      | 의미                         |
+| ------------------------- | ---------------------------- |
 | `FIRE_BUILDINGS_SNAPSHOT` | 현재 활성 이벤트 리스트 전체 |
 
 **`data` 구조**
@@ -888,6 +923,7 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 ### 7.5 `/topic/buildings/{buildingId}/live` — 건물 실시간 상태 (주기 스냅샷)
 
 **설계 원칙**
+
 - WS 메시지는 **매번 "이 건물의 전체 세대 live 상태 배열"** 을 담아 push
 - 변경 델타가 아닌 **완결된 스냅샷** → FE는 받은 배열로 화면 전체 교체
 - **ESP가 살아 있는 한 500ms 주기로 계속** push (변경 없어도)
@@ -895,10 +931,10 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 ### 이벤트 모드별 동작
 
-| 모드 | 배열에 포함되는 homes[] | 각 home의 liveState |
-|---|---|---|
-| `FIRE` | 건물의 **모든 세대** 포함 | 각 세대마다 실제 데이터 채움 (스캔 가동 세대는 데이터, 그 외 null도 가능) |
-| `RESCUE` | 건물의 **모든 세대** 포함 | **대상 세대만** 데이터, 나머지는 `liveState = null` |
+| 모드     | 배열에 포함되는 homes[]   | 각 home의 liveState                                                       |
+| -------- | ------------------------- | ------------------------------------------------------------------------- |
+| `FIRE`   | 건물의 **모든 세대** 포함 | 각 세대마다 실제 데이터 채움 (스캔 가동 세대는 데이터, 그 외 null도 가능) |
+| `RESCUE` | 건물의 **모든 세대** 포함 | **대상 세대만** 데이터, 나머지는 `liveState = null`                       |
 
 ### `data` 구조
 
@@ -982,19 +1018,20 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 ### `liveState` 필드 정의
 
-| 필드 | 타입 | 설명 |
-|---|---|---|
-| `personCount` | integer | 감지된 추정 인원수 |
-| `status` | string enum | `STABLE` / `WEAK` / `NONE` / `UNKNOWN` (생존 지표) |
-| `personPositions` | array\<object\> | `{zoneId, label, x, y, confidence}` 도면 절대좌표 |
-| `aliveEspNodes` | array\<object\> | `{nodeId, x, y, lastSeenAt}` 살아있는 ESP (서버 enrichment) |
-| `lastSignalAt` | string | 마지막 occupancy 수신 UTC |
+| 필드              | 타입            | 설명                                                        |
+| ----------------- | --------------- | ----------------------------------------------------------- |
+| `personCount`     | integer         | 감지된 추정 인원수                                          |
+| `status`          | string enum     | `STABLE` / `WEAK` / `NONE` / `UNKNOWN` (생존 지표)          |
+| `personPositions` | array\<object\> | `{zoneId, label, x, y, confidence}` 도면 절대좌표           |
+| `aliveEspNodes`   | array\<object\> | `{nodeId, x, y, lastSeenAt}` 살아있는 ESP (서버 enrichment) |
+| `lastSignalAt`    | string          | 마지막 occupancy 수신 UTC                                   |
 
 ---
 
 ### 7.6 `/topic/buildings/{buildingId}/floor-plans` — OCR 처리 결과 push (이벤트 기반)
 
 **설계 원칙**
+
 - OCR 처리가 완료(DONE 또는 FAILED)되는 순간 **1회** push
 - 주기 스냅샷이 아닌 **이벤트 기반** → FE는 push 수신 시 ocrStatus 즉시 갱신
 - BE: `OcrResultConsumer`가 RabbitMQ `ocr.result` 큐에서 결과 수신 후 발행 (MR #95)
@@ -1002,8 +1039,8 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 **이벤트 타입**
 
-| type | 의미 |
-|---|---|
+| type                     | 의미                                       |
+| ------------------------ | ------------------------------------------ |
 | `FLOOR_PLAN_OCR_UPDATED` | 특정 도면의 OCR 처리 완료 (DONE or FAILED) |
 
 **`data` 구조**
@@ -1023,16 +1060,17 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 }
 ```
 
-| 필드 | 타입 | 설명 |
-|---|---|---|
-| `floorPlanId` | integer | 처리 완료된 도면 ID |
-| `buildingId` | integer | 해당 건물 ID |
-| `ocrStatus` | `"DONE"` \| `"FAILED"` | OCR 최종 상태 |
-| `mongoDocId` | string \| null | 성공 시 polygon JSON 저장 문서 ID |
-| `errorCode` | string \| null | 실패 시 에러 코드 |
-| `errorMessage` | string \| null | 실패 시 에러 메시지 |
+| 필드           | 타입                   | 설명                              |
+| -------------- | ---------------------- | --------------------------------- |
+| `floorPlanId`  | integer                | 처리 완료된 도면 ID               |
+| `buildingId`   | integer                | 해당 건물 ID                      |
+| `ocrStatus`    | `"DONE"` \| `"FAILED"` | OCR 최종 상태                     |
+| `mongoDocId`   | string \| null         | 성공 시 polygon JSON 저장 문서 ID |
+| `errorCode`    | string \| null         | 실패 시 에러 코드                 |
+| `errorMessage` | string \| null         | 실패 시 에러 메시지               |
 
 **FE 처리 전략**
+
 - 구독: 건물 상세(`BuildingDetail`) 진입 시 구독, 이탈 시 자동 해제
 - 수신: `payload.data.floorPlanId`로 현재 업로드 대기 중인 도면과 매칭
 - 60초 내 push 미수신: 사용자에게 "잠시 후 새로고침" 안내 (WebSocket 단절 fallback)
@@ -1044,13 +1082,13 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 > 📌 디바이스 원본 payload를 서버가 enrichment·변환해서 FE에 전달
 
-| 디바이스 필드 | FE 필드 | 변환 규칙 |
-|---|---|---|
-| `alive_node: [1, 3, 4]` | `aliveEspNodes: [...]` | `esp_node` DB 조인 → `nodeId`·`x`·`y`·`lastSeenAt` enrichment |
+| 디바이스 필드                             | FE 필드                                                | 변환 규칙                                                                       |
+| ----------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `alive_node: [1, 3, 4]`                   | `aliveEspNodes: [...]`                                 | `esp_node` DB 조인 → `nodeId`·`x`·`y`·`lastSeenAt` enrichment                   |
 | `location_zone: [{x, y}]` (도면 절대좌표) | `personPositions: [{zoneId, label, x, y, confidence}]` | 좌표는 그대로(이미 절대좌표). 도면 polygon 포함 판정으로 `zoneId`·`label` 산출. |
-| `person_count` | `personCount` | 그대로 |
-| `status` | `status` | 그대로 (`STABLE`/`WEAK`/`NONE`/`UNKNOWN`) |
-| `timestamp` | `lastSignalAt` | 그대로 |
+| `person_count`                            | `personCount`                                          | 그대로                                                                          |
+| `status`                                  | `status`                                               | 그대로 (`STABLE`/`WEAK`/`NONE`/`UNKNOWN`)                                       |
+| `timestamp`                               | `lastSignalAt`                                         | 그대로                                                                          |
 
 > 💡 **좌표 변환 책임 변경**: 이제 RPi가 `control/layout` 토픽으로 받은 도면+ESP 절대좌표를 사용해 occupancy의 `location_zone`을 **이미 절대좌표로 산출하여 송신**. 서버는 더 이상 ESP 상대좌표 → 절대좌표 변환을 수행하지 않으며, **도면 polygon 매핑만 수행**.
 
@@ -1060,33 +1098,33 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 
 ## [9] API 한눈에 보기
 
-| 분류 | 메서드 | 경로 | 용도 |
-|---|---|---|---|
-| 건물 | POST | `/buildings` | 건물 등록 (+ 모든 home 자동 생성) |
-| 건물 | DELETE | `/buildings/{id}` | 건물 삭제 |
-| 건물 | GET | `/buildings` | 건물 검색 |
-| 건물 | GET | `/buildings/{id}` | 건물 상세 (초기 스냅샷, 설치/감시 겸용) |
-| 도면 | POST | `/floor-plans/presigned-url` | 업로드 URL 발급 (category + typeCode) |
-| 도면 | POST | `/floor-plans/{id}/commit` | OCR 트리거 (imageUrl 포함) |
-| 도면 | GET | `/floor-plans/{id}` | 도면 조회 |
-| 도면 | POST | `/buildings/{id}/floors/{floor}/plan` | 층에 FLOOR 도면 매핑 |
-| 도면 | PATCH | `/homes/{homeId}/plan` | 집 도면 설정 (HOME 도면 타입 + 층 내 zone 위치) |
-| 기기 | POST | `/homes/{homeId}/rpi` | RPi 매핑 (+ home-assignment 발신) |
-| 기기 | POST | `/homes/{homeId}/esp-nodes` | ESP **일괄** 등록 (+ control/layout 발신) |
-| 기기 | PATCH | `/esp-nodes/{nodeId}` | ESP 좌표 수정 (단건) |
-| 기기 | DELETE | `/esp-nodes/{nodeId}` | ESP 삭제 |
-| 기기 | POST | `/homes/{homeId}/fire-sensor` | 화재경보기 등록 (+ home-assignment 발신) |
-| 기기 | DELETE | `/homes/{homeId}/fire-sensor` | 화재경보기 등록 해제 |
-| Baseline | POST | `/homes/{homeId}/baseline/trigger` | 재수집 |
-| Baseline | GET | `/homes/{homeId}/baseline` | 현재 메타 |
-| Baseline | GET | `/homes/{homeId}/baseline/history` | 이력 |
-| 이벤트 | GET | `/incidents?status=ACTIVE` | 진행 이벤트 (초기 스냅샷) |
-| 이벤트 | GET | `/incidents` | 이력 |
-| 이벤트 | GET | `/incidents/{id}` | 상세 |
-| 이벤트 | POST | `/incidents/{id}/close` | 종료 |
-| 이벤트 | POST | `/homes/{homeId}/rescue/start` | RESCUE 시작 |
-| WS | SUB | `/topic/fire-buildings` | 활성 이벤트 리스트 (주기 스냅샷) |
-| WS | SUB | `/topic/buildings/{id}/live` | 건물 세대 live 상태 배열 (주기 스냅샷) |
+| 분류     | 메서드 | 경로                                  | 용도                                            |
+| -------- | ------ | ------------------------------------- | ----------------------------------------------- |
+| 건물     | POST   | `/buildings`                          | 건물 등록 (+ 모든 home 자동 생성)               |
+| 건물     | DELETE | `/buildings/{id}`                     | 건물 삭제                                       |
+| 건물     | GET    | `/buildings`                          | 건물 검색                                       |
+| 건물     | GET    | `/buildings/{id}`                     | 건물 상세 (초기 스냅샷, 설치/감시 겸용)         |
+| 도면     | POST   | `/floor-plans/presigned-url`          | 업로드 URL 발급 (category + typeCode)           |
+| 도면     | POST   | `/floor-plans/{id}/commit`            | OCR 트리거 (imageUrl 포함)                      |
+| 도면     | GET    | `/floor-plans/{id}`                   | 도면 조회                                       |
+| 도면     | POST   | `/buildings/{id}/floors/{floor}/plan` | 층에 FLOOR 도면 매핑                            |
+| 도면     | PATCH  | `/homes/{homeId}/plan`                | 집 도면 설정 (HOME 도면 타입 + 층 내 zone 위치) |
+| 기기     | POST   | `/homes/{homeId}/rpi`                 | RPi 매핑 (+ home-assignment 발신)               |
+| 기기     | POST   | `/homes/{homeId}/esp-nodes`           | ESP **일괄** 등록 (+ control/layout 발신)       |
+| 기기     | PATCH  | `/esp-nodes/{nodeId}`                 | ESP 좌표 수정 (단건)                            |
+| 기기     | DELETE | `/esp-nodes/{nodeId}`                 | ESP 삭제                                        |
+| 기기     | POST   | `/homes/{homeId}/fire-sensor`         | 화재경보기 등록 (+ home-assignment 발신)        |
+| 기기     | DELETE | `/homes/{homeId}/fire-sensor`         | 화재경보기 등록 해제                            |
+| Baseline | POST   | `/homes/{homeId}/baseline/trigger`    | 재수집                                          |
+| Baseline | GET    | `/homes/{homeId}/baseline`            | 현재 메타                                       |
+| Baseline | GET    | `/homes/{homeId}/baseline/history`    | 이력                                            |
+| 이벤트   | GET    | `/incidents?status=ACTIVE`            | 진행 이벤트 (초기 스냅샷)                       |
+| 이벤트   | GET    | `/incidents`                          | 이력                                            |
+| 이벤트   | GET    | `/incidents/{id}`                     | 상세                                            |
+| 이벤트   | POST   | `/incidents/{id}/close`               | 종료                                            |
+| 이벤트   | POST   | `/homes/{homeId}/rescue/start`        | RESCUE 시작                                     |
+| WS       | SUB    | `/topic/fire-buildings`               | 활성 이벤트 리스트 (주기 스냅샷)                |
+| WS       | SUB    | `/topic/buildings/{id}/live`          | 건물 세대 live 상태 배열 (주기 스냅샷)          |
 
 ---
 
@@ -1308,30 +1346,33 @@ RPi: baseline 로컬 저장 완료
 ## [11] 미정 사항 (TBD) / 추후 기능
 
 ### 미정 사항
-| # | 항목 |
-|---|---|
-| 1 | 인증·권한 체계 전반 |
-| 2 | 건물 삭제: 연쇄 삭제 vs 소프트 삭제 |
-| 3 | 층 FLOOR 도면 OCR 결과의 `zoneId` 체계 (GPU팀 OCR 응답 스펙 의존) |
-| 4 | `confidence` 필드 산출 규칙 |
-| 5 | 푸시 알림 채널 (FCM/SMS 등) 도입 여부 |
-| 6 | 도면 OCR 실패 시 FE 알림 방식 (polling vs WS) |
-| 7 | 패턴 B (REST 초기 + WS 변경분)가 필요한 화면 존재 여부 및 상세 설계 |
-| 8 | `GET /incidents/{id}` 응답의 `snapshots` 페이지네이션 정책 (1시간 이벤트 ≈ 360개/세대 → size 제한 검토) |
+
+| #   | 항목                                                                                                    |
+| --- | ------------------------------------------------------------------------------------------------------- |
+| 1   | 인증·권한 체계 전반                                                                                     |
+| 2   | 건물 삭제: 연쇄 삭제 vs 소프트 삭제                                                                     |
+| 3   | 층 FLOOR 도면 OCR 결과의 `zoneId` 체계 (GPU팀 OCR 응답 스펙 의존)                                       |
+| 4   | `confidence` 필드 산출 규칙                                                                             |
+| 5   | 푸시 알림 채널 (FCM/SMS 등) 도입 여부                                                                   |
+| 6   | 도면 OCR 실패 시 FE 알림 방식 (polling vs WS)                                                           |
+| 7   | 패턴 B (REST 초기 + WS 변경분)가 필요한 화면 존재 여부 및 상세 설계                                     |
+| 8   | `GET /incidents/{id}` 응답의 `snapshots` 페이지네이션 정책 (1시간 이벤트 ≈ 360개/세대 → size 제한 검토) |
 
 ### 추후 기능 (MVP 밖)
-| # | 항목 |
-|---|---|
-| F1 | **도면 재업로드** — 같은 `(buildingId, category, typeCode)` 조합의 도면을 덮어쓰기/버전 관리하는 기능 |
-| F2 | OCR 기반 호실 번호 자동 라벨링 (현재는 관리자 수동 매핑) |
+
+| #   | 항목                                                                                                  |
+| --- | ----------------------------------------------------------------------------------------------------- |
+| F1  | **도면 재업로드** — 같은 `(buildingId, category, typeCode)` 조합의 도면을 덮어쓰기/버전 관리하는 기능 |
+| F2  | OCR 기반 호실 번호 자동 라벨링 (현재는 관리자 수동 매핑)                                              |
 
 ### 확정된 결정
-| # | 항목 | 값 |
-|---|---|---|
-| ✅ | Raw CSI TTL | 30일 |
-| ✅ | WS 주기 스냅샷 push 주기 | 500ms |
-| ✅ | 호실 위치 매핑 방식 | 관리자 수동 매핑 (`PATCH /homes/{homeId}/plan`의 `zoneId` 필드) |
+
+| #   | 항목                     | 값                                                              |
+| --- | ------------------------ | --------------------------------------------------------------- |
+| ✅  | Raw CSI TTL              | 30일                                                            |
+| ✅  | WS 주기 스냅샷 push 주기 | 500ms                                                           |
+| ✅  | 호실 위치 매핑 방식      | 관리자 수동 매핑 (`PATCH /homes/{homeId}/plan`의 `zoneId` 필드) |
 
 ---
 
-*이 문서는 진화합니다. API 계약이 바뀌면 해당 섹션을 즉시 갱신하세요.*
+_이 문서는 진화합니다. API 계약이 바뀌면 해당 섹션을 즉시 갱신하세요._
