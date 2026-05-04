@@ -36,19 +36,22 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 
-def _start_watch_csi_ap() -> None:
-    script = Path(__file__).parents[2] / "scripts" / "watch_csi_ap.sh"
+def _start_ap() -> None:
+    script = Path(__file__).parents[2] / "scripts" / "start_ap.sh"
     if not script.exists():
         return
     if os.geteuid() != 0:
-        log.warning("watch_csi_ap skipped: root required for nmcli control; run scripts/connect_csi_ap.sh with sudo or start gateway as root")
+        log.warning("start_ap skipped: root required for nmcli; run scripts/start_ap.sh with sudo or start gateway as root")
         return
-    subprocess.Popen(
+    result = subprocess.run(
         ["bash", str(script)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
     )
-    log.info("watch_csi_ap started")
+    if result.returncode == 0:
+        log.info("AP hotspot up:\n%s", result.stdout.strip())
+    else:
+        log.error("start_ap failed:\n%s", result.stderr.strip())
 
 
 async def main():
@@ -101,7 +104,7 @@ async def main():
     mqtt.connect()
     discovery.start()
 
-    _start_watch_csi_ap()
+    _start_ap()
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)
