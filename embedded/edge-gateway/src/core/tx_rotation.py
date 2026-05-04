@@ -30,29 +30,50 @@ class FrameRotationController:
 
         current_tx = self._registry.get_tx()
         if current_tx is None or current_tx.esp_num is None:
+            log.info("frame-rotation skip: no current TX in registry")
             return
         if current_tx.esp_num != tx_esp_num:
+            log.info(
+                "frame-rotation skip: frame tx_esp=%s does not match current tx_esp=%s",
+                tx_esp_num,
+                current_tx.esp_num,
+            )
             return
 
         if current_tx.mac != self._current_tx_mac:
             self._current_tx_mac = current_tx.mac
             self._current_tx_cycles = 0
             self._seen_rx_esp_nums.clear()
+            log.info("frame-rotation tracking new TX: mac=%s esp_num=%s", current_tx.mac, current_tx.esp_num)
 
         expected_rx_esp_nums = {
             node.esp_num
-            for node in self._registry.all_nodes()
+            for node in self._registry.alive_nodes()
             if node.esp_num is not None and node.mac != current_tx.mac
         }
         if not expected_rx_esp_nums:
+            log.info("frame-rotation skip: no alive RX nodes for current TX=%s", current_tx.mac)
             return
 
         self._seen_rx_esp_nums.add(rx_esp_num)
+        log.info(
+            "frame-rotation progress: tx=%s rx=%s seen=%s expected=%s",
+            current_tx.mac,
+            rx_esp_num,
+            sorted(self._seen_rx_esp_nums),
+            sorted(expected_rx_esp_nums),
+        )
         if not expected_rx_esp_nums.issubset(self._seen_rx_esp_nums):
             return
 
         self._current_tx_cycles += 1
         self._seen_rx_esp_nums.clear()
+        log.info(
+            "frame-rotation cycle complete: tx=%s cycles=%d threshold=%d",
+            current_tx.mac,
+            self._current_tx_cycles,
+            TX_ROTATION_FRAME_THRESHOLD,
+        )
         if self._current_tx_cycles < TX_ROTATION_FRAME_THRESHOLD:
             return
 

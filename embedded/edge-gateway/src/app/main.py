@@ -129,7 +129,7 @@ async def main():
                     person_count=result["person_count"],
                     status=result["status"],
                     location_zone=result["location_zone"],
-                    alive_node=node_tracker.alive_nodes(),
+                    alive_node=registry.alive_esp_nums(),
                 )
 
     async def tx_rotation_loop():
