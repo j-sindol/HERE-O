@@ -1,5 +1,7 @@
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import { useEffect, useState } from 'react'
+import { useUiStore } from '@/stores/uiStore'
+import { env } from '@/lib/env'
 
 function useNow() {
   const [now, setNow] = useState(() => new Date())
@@ -14,6 +16,8 @@ export function Layout() {
   const now = useNow()
   const location = useLocation()
   const isMain = location.pathname === '/'
+  const wsConnected = useUiStore((s) => s.wsConnected)
+  const showDisconnected = !env.useMock && !wsConnected
 
   return (
     <div className="flex min-h-svh flex-col bg-surface-base">
@@ -54,6 +58,13 @@ export function Layout() {
         </Link>
 
         <div className="flex-1" />
+
+        {showDisconnected && (
+          <span className="flex items-center gap-1.5 rounded border border-status-fire/50 bg-surface-raised px-2.5 py-1 text-[11px] font-semibold text-status-fire">
+            <span>●</span>
+            실시간 연결 끊김
+          </span>
+        )}
 
         <div className="flex flex-col items-end">
           <span className="tabular-nums text-[13px] font-semibold text-text-primary">
