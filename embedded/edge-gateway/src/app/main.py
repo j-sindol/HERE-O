@@ -86,6 +86,14 @@ async def main():
                 [node.mac for node in candidates],
                 tx_node.mac if tx_node else None,
             )
+            if tx_node:
+                rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
+                role_controller.switch_role(tx_node.mac, rx_macs)
+                log.info(
+                    "baseline start sync: tx=%s rx=%s",
+                    tx_node.mac,
+                    rx_macs,
+                )
             asyncio.create_task(_run_baseline(state, relay, role_controller, ws_queue, record_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             _assign_roles(registry, role_controller)
