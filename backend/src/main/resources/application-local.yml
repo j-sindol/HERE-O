@@ -17,3 +17,28 @@ spring:
   data:
     mongodb:
       uri: mongodb://hereo:hereo@localhost:27017/hereo?authSource=admin
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    username: ${RABBITMQ_USER:hereo}
+    password: ${RABBITMQ_PASSWORD:hereo}
+
+aws:
+  region: ${AWS_REGION:ap-northeast-2}
+  access-key: ${AWS_ACCESS_KEY:}
+  secret-key: ${AWS_SECRET_KEY:}
+  s3:
+    bucket: ${AWS_S3_BUCKET:hereo-floor-plans-local}
+    presigned-put-expiry-seconds: 300
+    presigned-get-expiry-seconds: 600
+
+mqtt:
+  host: ${MQTT_HOST:localhost}
+  port: ${MQTT_PORT:1883}
+  client-id: ${MQTT_CLIENT_ID:hereo-backend-local}
+  username: ${MQTT_USER:}
+  password: ${MQTT_PASSWORD:}
+  connection-timeout-seconds: 10
+  keep-alive-seconds: 30
+  automatic-reconnect: true

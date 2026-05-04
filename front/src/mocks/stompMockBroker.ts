@@ -64,7 +64,7 @@ function buildBuildingLiveSnapshot(buildingId: number, incidentId: number) {
           },
         ],
         aliveEspNodes: esps.map((e) => ({
-          nodeId: e.nodeId,
+          espNum: e.espNum,
           x: e.x,
           y: e.y,
           lastSeenAt: ts,

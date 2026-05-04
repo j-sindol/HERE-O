@@ -1,0 +1,216 @@
+package com.hereo.backend.building.service
+
+import com.hereo.backend.building.dto.BuildingDetailResponse
+import com.hereo.backend.building.dto.BuildingSearchItem
+import com.hereo.backend.building.dto.CreateBuildingRequest
+import com.hereo.backend.building.dto.CreateBuildingResponse
+import com.hereo.backend.building.exception.BuildingErrorCode
+import com.hereo.backend.common.dto.PageResponse
+import com.hereo.backend.common.exception.BusinessException
+import com.hereo.backend.common.exception.CommonErrorCode
+import com.hereo.backend.entity.Building
+import com.hereo.backend.entity.Floor
+import com.hereo.backend.entity.FloorPlan
+import com.hereo.backend.entity.Home
+import com.hereo.backend.repository.BuildingRepository
+import com.hereo.backend.repository.EspNodeRepository
+import com.hereo.backend.repository.FireSensorRepository
+import com.hereo.backend.repository.FloorPlanMongoRepository
+import com.hereo.backend.repository.FloorPlanRepository
+import com.hereo.backend.repository.FloorRepository
+import com.hereo.backend.repository.HomeRepository
+import com.hereo.backend.repository.IncidentRepository
+import com.hereo.backend.repository.RpiDeviceRepository
+import org.springframework.data.domain.PageRequest
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import java.time.OffsetDateTime
+
+@Service
+class BuildingService(
+    private val buildingRepository: BuildingRepository,
+    private val floorRepository: FloorRepository,
+    private val homeRepository: HomeRepository,
+    private val incidentRepository: IncidentRepository,
+    private val espNodeRepository: EspNodeRepository,
+    private val rpiDeviceRepository: RpiDeviceRepository,
+    private val fireSensorRepository: FireSensorRepository,
+    private val floorPlanRepository: FloorPlanRepository,
+    private val floorPlanMongoRepository: FloorPlanMongoRepository,
+) {
+
+    @Transactional
+    fun create(request: CreateBuildingRequest): CreateBuildingResponse {
+        val floorNumbers = request.floors.map { it.floorNumber }
+        if (floorNumbers.distinct().size != floorNumbers.size) {
+            throw BusinessException(BuildingErrorCode.DUPLICATE_FLOOR_NUMBER)
+        }
+
+        val saved = buildingRepository.save(
+            Building(
+                name = request.name,
+                address = request.address,
+                floorCount = request.floors.size,
+            )
+        )
+        val buildingId = saved.buildingId!!
+
+        val floors = request.floors.map { spec ->
+            Floor(buildingId = buildingId, floorNumber = spec.floorNumber)
+        }
+        val homes = request.floors.flatMap { spec ->
+            (1..spec.homeCount).map { seq ->
+                Home(
+                    homeId = "HOME-%d-%02d%02d".format(buildingId, spec.floorNumber, seq),
+                    buildingId = buildingId,
+                    floorNumber = spec.floorNumber,
+                    homeSeq = seq,
+                    homeNumber = "%d%02d호".format(spec.floorNumber, seq),
+                )
+            }
+        }
+
+        floorRepository.saveAll(floors)
+        homeRepository.saveAll(homes)
+
+        return CreateBuildingResponse(
+            buildingId = buildingId,
+            name = saved.name,
+            address = saved.address,
+            floorCount = saved.floorCount,
+            totalHomeCount = homes.size,
+            createdAt = saved.createdAt!!,
+        )
+    }
+
+    @Transactional
+    fun softDelete(buildingId: Long) {
+        val building = buildingRepository.findByBuildingIdAndDeletedAtIsNull(buildingId)
+            ?: throw BusinessException(BuildingErrorCode.BUILDING_NOT_FOUND)
+        building.deletedAt = OffsetDateTime.now()
+    }
+
+    @Transactional(readOnly = true)
+    fun search(query: String?, pageNumber: Int, pageSize: Int): PageResponse<BuildingSearchItem> {
+        if (pageNumber < 0 || pageSize !in 1..MAX_PAGE_SIZE) {
+            throw BusinessException(
+                CommonErrorCode.INVALID_REQUEST,
+                "page는 0 이상, size는 1~$MAX_PAGE_SIZE 사이여야 합니다.",
+            )
+        }
+        val pageable = PageRequest.of(pageNumber, pageSize)
+        val page = buildingRepository.searchActive(query?.takeIf { it.isNotBlank() }, pageable)
+        val ids = page.content.mapNotNull { it.buildingId }
+        val activeIds: Set<Long> =
+            if (ids.isEmpty()) emptySet()
+            else incidentRepository.findActiveBuildingIdsIn(ids).toSet()
+
+        return PageResponse.from(page) { b ->
+            BuildingSearchItem(
+                buildingId = b.buildingId!!,
+                name = b.name,
+                address = b.address,
+                floorCount = b.floorCount,
+                hasActiveIncident = b.buildingId in activeIds,
+            )
+        }
+    }
+
+    @Transactional(readOnly = true)
+    fun getDetail(buildingId: Long): BuildingDetailResponse {
+        val building = buildingRepository.findByBuildingIdAndDeletedAtIsNull(buildingId)
+            ?: throw BusinessException(BuildingErrorCode.BUILDING_NOT_FOUND)
+
+        val floors = floorRepository.findAllByBuildingIdOrderByFloorNumberAsc(buildingId)
+        val homes = homeRepository
+            .findAllByBuildingIdAndDeletedAtIsNullOrderByFloorNumberAscHomeSeqAsc(buildingId)
+        val homeIds = homes.map { it.homeId }
+        val espNodes = if (homeIds.isEmpty()) emptyList()
+                       else espNodeRepository.findAllByHomeIdIn(homeIds)
+        val rpis = if (homeIds.isEmpty()) emptyList()
+                   else rpiDeviceRepository.findAllByHomeIdIn(homeIds)
+        val fireSensors = if (homeIds.isEmpty()) emptyList()
+                          else fireSensorRepository.findAllByHomeIdIn(homeIds)
+        val plans = floorPlanRepository.findAllByBuildingId(buildingId)
+
+        val plansById: Map<Long, FloorPlan> = plans.mapNotNull { p ->
+            p.floorPlanId?.let { it to p }
+        }.toMap()
+        val espByHomeId = espNodes.groupBy { it.homeId }
+        val rpiByHomeId = rpis.associateBy { it.homeId }
+        val fireSensorByHomeId = fireSensors.associateBy { it.homeId }
+        val polygonByDocId = floorPlanMongoRepository.findPolygonsByDocIds(
+            plans.mapNotNull { it.takeIf { p -> p.ocrStatus == FloorPlan.OcrStatus.DONE }?.mongoDocId }
+        )
+        val homesByFloor = homes.groupBy { it.floorNumber }
+
+        val floorPlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
+        val homePlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
+
+        val floorDetails = floors.map { floor ->
+            val floorPlan = floor.floorPlanId?.let { plansById[it] }
+            val floorPlanRef = floorPlan?.let { fp ->
+                planRefOf(fp).also { ref -> floorPlansUsed[ref] = planInfoOf(fp, polygonByDocId) }
+            }
+            val homeDetails = (homesByFloor[floor.floorNumber] ?: emptyList()).map { home ->
+                val homePlan = home.homePlanId?.let { plansById[it] }
+                val homePlanRef = homePlan?.let { hp ->
+                    planRefOf(hp).also { ref -> homePlansUsed[ref] = planInfoOf(hp, polygonByDocId) }
+                }
+                BuildingDetailResponse.HomeDetail(
+                    homeId = home.homeId,
+                    homeNumber = home.homeNumber,
+                    homePlanRef = homePlanRef,
+                    floorPlanZoneId = home.floorPlanZoneId,
+                    rpi = rpiByHomeId[home.homeId]?.let {
+                        BuildingDetailResponse.RpiInfo(it.rpiDeviceId)
+                    },
+                    fireSensor = fireSensorByHomeId[home.homeId]?.let {
+                        BuildingDetailResponse.FireSensorInfo(it.serialNumber)
+                    },
+                    espNodes = (espByHomeId[home.homeId] ?: emptyList()).map { e ->
+                        BuildingDetailResponse.EspNodeInfo(e.espNum, e.x, e.y)
+                    },
+                    liveState = null,
+                )
+            }
+            BuildingDetailResponse.FloorDetail(
+                floorNumber = floor.floorNumber,
+                floorPlanRef = floorPlanRef,
+                homes = homeDetails,
+            )
+        }
+
+        return BuildingDetailResponse(
+            buildingId = building.buildingId!!,
+            name = building.name,
+            address = building.address,
+            floorCount = building.floorCount,
+            activeIncident = null,
+            floors = floorDetails,
+            floorPlans = floorPlansUsed.toMap(),
+            homePlans = homePlansUsed.toMap(),
+        )
+    }
+
+    private fun planRefOf(plan: FloorPlan): String =
+        when (plan.category) {
+            FloorPlan.Category.FLOOR -> "FP-${plan.buildingId}-${plan.typeCode}"
+            FloorPlan.Category.HOME -> "HP-${plan.buildingId}-${plan.typeCode}"
+        }
+
+    private fun planInfoOf(
+        plan: FloorPlan,
+        polygonByDocId: Map<String, Any?>,
+    ): BuildingDetailResponse.FloorPlanInfo =
+        BuildingDetailResponse.FloorPlanInfo(
+            floorPlanId = plan.floorPlanId!!,
+            category = plan.category.name,
+            typeCode = plan.typeCode,
+            polygonJson = plan.mongoDocId?.let { polygonByDocId[it] },
+        )
+
+    companion object {
+        private const val MAX_PAGE_SIZE = 100
+    }
+}

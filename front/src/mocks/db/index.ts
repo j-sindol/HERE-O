@@ -31,7 +31,6 @@ export const DUMMY_POLYGON_FLOOR = {
 // DB entity types
 // ---------------------------------------------------------------------------
 export type DbEspNode = {
-  nodeId: string
   espNum: number
   x: number
   y: number
@@ -58,7 +57,6 @@ export type DbBuilding = {
   buildingId: number
   name: string
   address: string
-  buildingCode: string
   floors: DbFloor[]
   activeIncidentId: number | null
   createdAt: string
@@ -205,12 +203,7 @@ export function buildBuildingDetailResponse(buildingId: number) {
           floorPlanZoneId: h.floorPlanZoneId,
           rpi: h.rpiDeviceId ? { rpiDeviceId: h.rpiDeviceId } : null,
           fireSensor: h.fireSensorSerial ? { serialNumber: h.fireSensorSerial } : null,
-          espNodes: espNodesForHome(h.homeId).map(({ nodeId, espNum, x, y }) => ({
-            nodeId,
-            espNum,
-            x,
-            y,
-          })),
+          espNodes: espNodesForHome(h.homeId).map(({ espNum, x, y }) => ({ espNum, x, y })),
           liveState: null,
         }
       })
@@ -226,7 +219,6 @@ export function buildBuildingDetailResponse(buildingId: number) {
     buildingId: building.buildingId,
     name: building.name,
     address: building.address,
-    buildingCode: building.buildingCode,
     floorCount: building.floors.length,
     activeIncident: activeIncident
       ? {

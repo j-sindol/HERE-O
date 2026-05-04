@@ -31,7 +31,6 @@ export function BuildingCard({ building }: Props) {
           </div>
           <span className="truncate text-[12px] text-text-secondary">{building.address}</span>
           <div className="flex gap-3 text-[11px] text-text-muted">
-            <span>코드 {building.buildingCode}</span>
             <span>{building.floorCount}층</span>
           </div>
         </button>

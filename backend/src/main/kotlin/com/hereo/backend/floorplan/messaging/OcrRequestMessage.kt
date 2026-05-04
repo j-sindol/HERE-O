@@ -1,0 +1,10 @@
+package com.hereo.backend.floorplan.messaging
+
+import java.time.OffsetDateTime
+
+data class OcrRequestMessage(
+    val floorPlanId: Long,
+    val buildingId: Long,
+    val s3ImageKey: String,
+    val requestedAt: OffsetDateTime,
+)

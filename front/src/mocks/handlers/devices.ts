@@ -1,6 +1,11 @@
 import { http, HttpResponse } from 'msw'
 import { db, now, espNodesForHome } from '@/mocks/db'
 
+// espNodes Map key: `${homeId}:${espNum}`
+function espKey(homeId: string, espNum: number) {
+  return `${homeId}:${espNum}`
+}
+
 export const deviceHandlers = [
   // POST /homes/{homeId}/rpi
   http.post('*/api/v1/homes/:homeId/rpi', async ({ params, request }) => {
@@ -18,12 +23,7 @@ export const deviceHandlers = [
     home.rpiDeviceId = rpiDeviceId
 
     return HttpResponse.json(
-      {
-        homeId,
-        rpi: { rpiDeviceId },
-        registeredAt: now(),
-        homeAssignmentPublished: true,
-      },
+      { homeId, rpi: { rpiDeviceId }, registeredAt: now(), homeAssignmentPublished: true },
       { status: 201 },
     )
   }),
@@ -32,7 +32,7 @@ export const deviceHandlers = [
   http.post('*/api/v1/homes/:homeId/esp-nodes', async ({ params, request }) => {
     const homeId = params.homeId as string
     const { nodes } = (await request.json()) as {
-      nodes: { nodeId: string; espNum: number; x: number; y: number }[]
+      nodes: { espNum: number; x: number; y: number }[]
     }
 
     const home = db.homes.get(homeId)
@@ -50,13 +50,12 @@ export const deviceHandlers = [
       )
     }
 
-    // Validate: duplicate espNum or nodeId
+    // Validate: duplicate espNum
     const existingEspNums = espNodesForHome(homeId).map((e) => e.espNum)
-    const existingNodeIds = espNodesForHome(homeId).map((e) => e.nodeId)
     for (const node of nodes) {
-      if (existingEspNums.includes(node.espNum) || existingNodeIds.includes(node.nodeId)) {
+      if (existingEspNums.includes(node.espNum)) {
         return HttpResponse.json(
-          { error: { code: 'ESP_DUPLICATE', message: `중복 espNum 또는 nodeId: ${node.nodeId}`, details: {} } },
+          { error: { code: 'ESP_DUPLICATE', message: `중복 espNum: ${node.espNum}`, details: {} } },
           { status: 409 },
         )
       }
@@ -64,25 +63,23 @@ export const deviceHandlers = [
 
     const registeredAt = now()
     for (const node of nodes) {
-      db.espNodes.set(node.nodeId, { ...node, homeId })
+      db.espNodes.set(espKey(homeId, node.espNum), { ...node, homeId })
     }
 
     return HttpResponse.json(
-      {
-        homeId,
-        nodes: nodes.map((n) => ({ ...n, registeredAt })),
-        layoutPublished: true,
-      },
+      { homeId, nodes: nodes.map((n) => ({ ...n, registeredAt })), layoutPublished: true },
       { status: 201 },
     )
   }),
 
-  // PATCH /esp-nodes/{nodeId}
-  http.patch('*/api/v1/esp-nodes/:nodeId', async ({ params, request }) => {
-    const nodeId = params.nodeId as string
+  // PATCH /homes/{homeId}/esp-nodes/{espNum}
+  http.patch('*/api/v1/homes/:homeId/esp-nodes/:espNum', async ({ params, request }) => {
+    const homeId = params.homeId as string
+    const espNum = Number(params.espNum)
     const { x, y } = (await request.json()) as { x: number; y: number }
 
-    const node = db.espNodes.get(nodeId)
+    const key = espKey(homeId, espNum)
+    const node = db.espNodes.get(key)
     if (!node) {
       return HttpResponse.json(
         { error: { code: 'ESP_NOT_FOUND', message: 'ESP 없음', details: {} } },
@@ -93,26 +90,21 @@ export const deviceHandlers = [
     node.x = x
     node.y = y
 
-    return HttpResponse.json({
-      nodeId,
-      homeId: node.homeId,
-      espNum: node.espNum,
-      x,
-      y,
-      updatedAt: now(),
-    })
+    return HttpResponse.json({ homeId, espNum, x, y, updatedAt: now() })
   }),
 
-  // DELETE /esp-nodes/{nodeId}
-  http.delete('*/api/v1/esp-nodes/:nodeId', ({ params }) => {
-    const nodeId = params.nodeId as string
-    if (!db.espNodes.has(nodeId)) {
+  // DELETE /homes/{homeId}/esp-nodes/{espNum}
+  http.delete('*/api/v1/homes/:homeId/esp-nodes/:espNum', ({ params }) => {
+    const homeId = params.homeId as string
+    const espNum = Number(params.espNum)
+    const key = espKey(homeId, espNum)
+    if (!db.espNodes.has(key)) {
       return HttpResponse.json(
         { error: { code: 'ESP_NOT_FOUND', message: 'ESP 없음', details: {} } },
         { status: 404 },
       )
     }
-    db.espNodes.delete(nodeId)
+    db.espNodes.delete(key)
     return new HttpResponse(null, { status: 204 })
   }),
 
@@ -132,12 +124,7 @@ export const deviceHandlers = [
     home.fireSensorSerial = serialNumber
 
     return HttpResponse.json(
-      {
-        homeId,
-        fireSensor: { serialNumber },
-        registeredAt: now(),
-        homeAssignmentPublished: true,
-      },
+      { homeId, fireSensor: { serialNumber }, registeredAt: now(), homeAssignmentPublished: true },
       { status: 201 },
     )
   }),

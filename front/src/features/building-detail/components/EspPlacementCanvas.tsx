@@ -41,7 +41,6 @@ function toSvgCoords(
 export type DraftEspNode = {
   draftId: string
   espNum: number
-  nodeId: string
   x: number
   y: number
 }
@@ -124,7 +123,7 @@ export function EspPlacementCanvas({
 
       {/* Existing ESP nodes — grey, display only */}
       {existingNodes.map((esp) => (
-        <g key={esp.nodeId} transform={`translate(${esp.x},${esp.y})`}>
+        <g key={esp.espNum} transform={`translate(${esp.x},${esp.y})`}>
           <circle r={2.5} fill="#4A5568" />
           <text
             y={-4.5}

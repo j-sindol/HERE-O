@@ -19,7 +19,6 @@ export function BuildingCreateForm() {
   const [loading, setLoading] = useState(false)
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
-  const [buildingCode, setBuildingCode] = useState('')
   const [floorCount, setFloorCount] = useState(5)
   const [floors, setFloors] = useState<FloorRow[]>(() => makeDefaultFloors(5))
 
@@ -44,8 +43,8 @@ export function BuildingCreateForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!name.trim() || !address.trim() || !buildingCode.trim()) {
-      toast.error('건물명, 주소, 건물 코드를 모두 입력해 주세요.')
+    if (!name.trim() || !address.trim()) {
+      toast.error('건물명과 주소를 모두 입력해 주세요.')
       return
     }
 
@@ -54,7 +53,6 @@ export function BuildingCreateForm() {
       const res = await createBuilding({
         name: name.trim(),
         address: address.trim(),
-        buildingCode: buildingCode.trim(),
         floors,
       })
       toast.success(`${res.name} 건물이 등록되었습니다. (총 ${res.totalHomeCount}세대)`)
@@ -93,20 +91,6 @@ export function BuildingCreateForm() {
             placeholder="예: 서울특별시 강남구 ..."
             className="rounded border border-border-default bg-surface-raised px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
           />
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold text-text-secondary">건물 코드 *</span>
-          <input
-            type="text"
-            value={buildingCode}
-            onChange={(e) => setBuildingCode(e.target.value.toUpperCase())}
-            placeholder="예: A304"
-            className="rounded border border-border-default bg-surface-raised px-3 py-2 text-[13px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
-          />
-          <span className="text-[11px] text-text-muted">
-            세대 ID 생성에 사용됩니다 (예: HOME-A304-1201)
-          </span>
         </label>
       </section>
 

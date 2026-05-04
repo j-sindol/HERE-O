@@ -207,7 +207,7 @@ export function FloorPlanCanvas({
       {liveState && (
         <>
           {liveState.aliveEspNodes.map((esp) => (
-            <EspNodeDot key={esp.nodeId} x={esp.x} y={esp.y} nodeId={esp.nodeId} />
+            <EspNodeDot key={esp.espNum} x={esp.x} y={esp.y} espNum={esp.espNum} />
           ))}
           {liveState.personPositions.map((pos, i) => (
             <PersonMarker
