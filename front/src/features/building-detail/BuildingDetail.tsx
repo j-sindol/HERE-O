@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
+import { useIncidentsStore } from '@/stores/incidentsStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
@@ -54,6 +55,7 @@ export function BuildingDetail({ buildingId }: Props) {
 
   const detail = useBuildingDetailStore((s) => s.detail)
   const reset = useBuildingDetailStore((s) => s.reset)
+  const removeIncident = useIncidentsStore((s) => s.removeById)
   const isMonitoring = detail?.activeIncident != null
 
   useBuildingLiveTopic(buildingId, isMonitoring)
@@ -65,7 +67,8 @@ export function BuildingDetail({ buildingId }: Props) {
     if (!detail?.activeIncident) return
     setClosing(true)
     try {
-      await closeIncident(detail.activeIncident.incidentId)
+      const res = await closeIncident(detail.activeIncident.incidentId)
+      removeIncident(res.incidentId)
       reset()
       navigate('/')
     } catch (err) {
