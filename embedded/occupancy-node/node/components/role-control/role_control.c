@@ -42,6 +42,8 @@
 
 static const char *TAG = "role_ctrl";
 static node_role_t s_role;
+static TaskHandle_t s_burst_task_handle = NULL;
+static volatile bool s_burst_active = false;
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -309,14 +311,23 @@ static void burst_task(void *pv)
 {
     burst_args_t *args = (burst_args_t *)pv;
     vTaskDelay(pdMS_TO_TICKS(args->guard_time_ms));
-    signal_transmitter_send_burst(args->packet_count, args->interval_ms);
+    while (s_burst_active && s_role == NODE_ROLE_TX) {
+        signal_transmitter_send_burst(args->packet_count, args->interval_ms);
+    }
+    s_burst_task_handle = NULL;
     free(args);
     vTaskDelete(NULL);
+}
+
+static void stop_tx_burst(void)
+{
+    s_burst_active = false;
 }
 
 static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, uint32_t interval_ms, uint32_t guard_time_ms)
 {
     memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
+    stop_tx_burst();
 
     burst_args_t *args = malloc(sizeof(burst_args_t));
     if (args == NULL) {
@@ -328,11 +339,13 @@ static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, ui
     args->packet_count = packet_count;
     args->interval_ms = interval_ms;
     args->guard_time_ms = guard_time_ms;
-    xTaskCreate(burst_task, "tx_burst", 2048, args, 5, NULL);
+    s_burst_active = true;
+    xTaskCreate(burst_task, "tx_burst", 2048, args, 5, &s_burst_task_handle);
 }
 
 static void restart_with_role(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
+    stop_tx_burst();
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         ESP_ERROR_CHECK(persist_pending_tx_burst(pending_burst));
     } else {
@@ -463,6 +476,7 @@ static void activate_tx_locally(void)
 
 static void reset_role_to_rx_locally(void)
 {
+    stop_tx_burst();
     clear_pending_tx_burst();
     clear_role_control_state();
     role_manager_clear();
@@ -701,6 +715,7 @@ static void command_listener_task(void *pv)
                 handle_set_role(root);
             } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                 ESP_LOGI(TAG, "STOP received");
+                stop_tx_burst();
                 clear_pending_tx_burst();
                 clear_switch_sync();
                 s_has_switch_role_sync = false;
