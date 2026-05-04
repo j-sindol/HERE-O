@@ -1,5 +1,6 @@
 import type { IsoDateTime } from '@/types/api'
 import type { Incident, IncidentMode, LiveState } from '@/types/incident'
+import type { OcrStatus } from '@/types/floorPlan'
 
 export type WsEnvelope<TType extends string, TData> = {
   type: TType
@@ -26,3 +27,14 @@ export type BuildingLiveSnapshotData = {
 }
 
 export type BuildingLiveSnapshot = WsEnvelope<'BUILDING_LIVE_SNAPSHOT', BuildingLiveSnapshotData>
+
+export type FloorPlanOcrUpdatedData = {
+  floorPlanId: number
+  buildingId: number
+  ocrStatus: OcrStatus
+  mongoDocId: string | null
+  errorCode: string | null
+  errorMessage: string | null
+}
+
+export type FloorPlanOcrUpdated = WsEnvelope<'FLOOR_PLAN_OCR_UPDATED', FloorPlanOcrUpdatedData>

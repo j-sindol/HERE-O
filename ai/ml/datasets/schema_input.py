@@ -29,6 +29,7 @@ Note (2026-04-25): SyncSignal 제거 — 노션 통신 명세상 NTP+802.11 헤�
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -125,7 +126,12 @@ class GasSensorReading(_DTOBase):
 # ---------- 4. FloorplanRequest ----------
 
 class FloorplanRequest(_DTOBase):
-    """도면 업로드 → M4 OCR 요청."""
+    """도면 업로드 → M4 OCR 요청 (AI 내부 표현).
+
+    AI 모듈 내부 OCR 파이프라인(5-1/5-2/5-4.1/5-4.2)이 사용하는 형식.
+    BE 실 contract(`OcrRequestMessage`)는 본 클래스와 다르며,
+    `ocr_request_to_floorplan()` adapter 로 변환하여 사용한다 (5-11).
+    """
 
     request_id: str
     building_id: str
@@ -138,6 +144,77 @@ class FloorplanRequest(_DTOBase):
     enable_polygon_simplification: bool = True
 
     callback_url: str | None = None
+
+
+# ---------- 4-A. OcrRequestMessage (BE → AI, RabbitMQ payload, 5-11) ----------
+
+class OcrRequestMessage(_DTOBase):
+    """BE → AI RabbitMQ OCR 요청 메시지 (실 contract).
+
+    BE Kotlin `com.hereo.backend.floorplan.messaging.OcrRequestMessage` 와 1:1.
+
+    BE field 매핑:
+      - floorPlanId     (Long)            → floor_plan_id (int)
+      - buildingId      (Long)            → building_id   (int)
+      - s3ImageKey      (String)          → s3_image_key  (str, path-style key)
+      - requestedAt     (OffsetDateTime)  → requested_at  (datetime, ISO 8601)
+
+    BE 자동 생성 S3 key 패턴: `floor_plans/{floor_plan_id}/plan.{ext}`.
+    AI 내부 OCR 파이프라인 호출 시 `ocr_request_to_floorplan()` 으로 변환.
+    """
+
+    floor_plan_id: int = Field(ge=1)
+    building_id: int = Field(ge=1)
+    s3_image_key: str = Field(min_length=1)
+    requested_at: datetime
+
+
+def ocr_request_to_floorplan(
+    msg: OcrRequestMessage,
+    bucket: str,
+    region: str,
+    floor_number: int = 0,
+) -> FloorplanRequest:
+    """BE OcrRequestMessage → AI 내부 FloorplanRequest 변환.
+
+    AI 내부 OCR 파이프라인(5-1/5-2/5-4.1/5-4.2)은 기존 `FloorplanRequest` 형식을
+    그대로 사용한다. 본 adapter 가 호출부 영향 없이 BE 메시지를 변환.
+
+    Args:
+        msg:           BE 발신 메시지
+        bucket:        AWS S3 bucket 이름 (env `AWS_S3_BUCKET`)
+        region:        AWS region (env `AWS_REGION`, 예: "ap-northeast-2")
+        floor_number:  BE 미전달 필드. 호출자가 별도 제공 (default 0).
+                       AI 내부 polygon 출력 매칭 등 필요한 경우 설정.
+
+    Returns:
+        AI 내부 호출용 FloorplanRequest
+
+    Raises:
+        ValueError: s3_image_key 가 확장자를 포함하지 않거나 png/jpg 외 포맷
+    """
+    if "." not in msg.s3_image_key:
+        raise ValueError(
+            f"s3_image_key 확장자 없음: {msg.s3_image_key!r} (예: 'floor_plans/42/plan.png')"
+        )
+    ext = msg.s3_image_key.rsplit(".", 1)[-1].lower()
+    if ext == "jpeg":
+        ext = "jpg"
+    if ext not in ("png", "jpg"):
+        raise ValueError(
+            f"지원되지 않는 image_format={ext!r} (s3_image_key={msg.s3_image_key!r}). "
+            "FloorplanRequest 는 png/jpg 만 허용."
+        )
+
+    image_s3_url = f"https://{bucket}.s3.{region}.amazonaws.com/{msg.s3_image_key}"
+
+    return FloorplanRequest(
+        request_id=str(msg.floor_plan_id),
+        building_id=str(msg.building_id),
+        floor_number=floor_number,
+        image_s3_url=image_s3_url,
+        image_format=ext,  # type: ignore[arg-type]  # Literal["png","jpg"] narrow
+    )
 
 
 # ---------- 6. LayoutRecommendationRequest (+ LayoutConstraint) ----------
@@ -247,6 +324,8 @@ __all__ = [
     "ModuleHeartbeat",
     "GasSensorReading",
     "FloorplanRequest",
+    "OcrRequestMessage",
+    "ocr_request_to_floorplan",
     "LayoutConstraint",
     "LayoutRecommendationRequest",
     "FTMReading",

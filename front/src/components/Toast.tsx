@@ -9,6 +9,7 @@ const VARIANT_CLASS: Record<ToastModel['variant'], string> = {
   success: 'border-status-clear/50 text-status-clear',
   error: 'border-status-fire/60 text-status-fire',
   info: 'border-border-strong text-text-primary',
+  warning: 'border-status-warning/60 text-status-warning',
 }
 
 export function Toast({ toast }: Props) {

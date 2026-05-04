@@ -819,8 +819,9 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 |---|---|---|---|
 | `/topic/fire-buildings` | 관리자 메인 진입 | `GET /incidents?status=ACTIVE` | C (주기 스냅샷) |
 | `/topic/buildings/{buildingId}/live` | 건물 상세 **이벤트 감시** 모드 진입 | `GET /buildings/{buildingId}` | C (주기 스냅샷) |
+| `/topic/buildings/{buildingId}/floor-plans` | 도면 업로드 화면 (OCR 대기 중) | `POST /floor-plans/{id}/commit` | B (단발 이벤트) |
 
-> ⚠️ **설치 흐름**(도면/RPi/ESP 등록)에서는 WS를 구독하지 않고 REST만 사용.
+> ⚠️ **설치 흐름**(도면/RPi/ESP 등록)에서는 WS를 구독하지 않고 REST만 사용 — 단, OCR 결과 대기 중에는 `/topic/buildings/{buildingId}/floor-plans` 를 구독해 실시간 완료 알림을 받을 수 있음 (REST polling 대체).
 
 ### 7.3 공통 envelope
 
@@ -1046,6 +1047,7 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 | 이벤트 | POST | `/homes/{homeId}/rescue/start` | RESCUE 시작 |
 | WS | SUB | `/topic/fire-buildings` | 활성 이벤트 리스트 (주기 스냅샷) |
 | WS | SUB | `/topic/buildings/{id}/live` | 건물 세대 live 상태 배열 (주기 스냅샷) |
+| WS | SUB | `/topic/buildings/{id}/floor-plans` | OCR 결과 실시간 알림 (단발 이벤트) |
 
 ---
 

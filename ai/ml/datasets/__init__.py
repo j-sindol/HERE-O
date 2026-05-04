@@ -12,7 +12,9 @@ from .schema_input import (
     LayoutConstraint,
     LayoutRecommendationRequest,
     ModuleHeartbeat,
+    OcrRequestMessage,
     RadarReading,
+    ocr_request_to_floorplan,
 )
 from .schema_output import (
     BlockHeatmap,
@@ -26,6 +28,7 @@ from .schema_output import (
     LocationResult,
     NodeRecommendation,
     OccupancyResult,
+    OcrResultMessage,
     RoomPolygon,
     ScenarioPhase,
     WallSegment,
@@ -43,6 +46,10 @@ __all__ = [
     "FTMReading",
     "RadarReading",
     "InferenceRequest",
+    # BE OCR contract (Task 5-11)
+    "OcrRequestMessage",
+    "OcrResultMessage",
+    "ocr_request_to_floorplan",
     # Output DTOs (Task 2-2)
     "OccupancyResult",
     "BreathingResult",
@@ -59,6 +66,11 @@ __all__ = [
     "WindowSegment",
     "RoomPolygon",
     "FloorplanPolygon",
+    # M2 호흡 감지 목업 생성기 re-export (F401 fix while here, pre-existing debt)
+    "generate_dataset",
+    "generate_breathing",
+    "generate_no_breathing",
+    "frames_to_numpy",
 ]
 
 # M2 호흡 감지 목업 생성기

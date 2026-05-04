@@ -29,6 +29,7 @@ DTO 구성 (10 + Polygon.json 5):
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -392,6 +393,47 @@ class FloorplanResult(_DTOBase):
     success: bool = True
 
 
+# ---------- 8-A. OcrResultMessage (AI → BE, RabbitMQ payload, 5-11) ----------
+
+class OcrResultMessage(_DTOBase):
+    """AI → BE RabbitMQ OCR 결과 메시지 (실 contract).
+
+    BE Kotlin `com.hereo.backend.floorplan.messaging.OcrResultMessage` 와 1:1.
+
+    BE field 매핑:
+      - floorPlanId    (Long)            → floor_plan_id   (int)
+      - status         (Status enum)     → status          (Literal["SUCCESS","FAILED"])
+      - mongoDocId     (String?)         → mongo_doc_id    (str | None, SUCCESS 시)
+      - errorCode      (String?)         → error_code      (str | None, FAILED 시)
+      - errorMessage   (String?)         → error_message   (str | None, FAILED 시)
+      - computedAt     (OffsetDateTime)  → computed_at     (datetime, ISO 8601)
+
+    BE 는 `@JsonInclude(NON_NULL)` 로 null 필드 직렬화 제외.
+    AI 측은 None 직렬화 시 BE 가 graceful 무시. 본 schema 는 Pydantic 기본 동작 유지.
+
+    GPU 가 polygon JSON 을 MongoDB `floor_plans` 컬렉션에 직접 저장 후
+    `mongo_doc_id` 만 회신 (device-server-spec §3.3.2 정합).
+    """
+
+    floor_plan_id: int = Field(ge=1)
+    status: Literal["SUCCESS", "FAILED"]
+
+    mongo_doc_id: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+    computed_at: datetime
+
+    @model_validator(mode="after")
+    def _check_status_payload(self) -> "OcrResultMessage":
+        """SUCCESS 면 mongo_doc_id 필수, FAILED 면 error_code 필수."""
+        if self.status == "SUCCESS" and not self.mongo_doc_id:
+            raise ValueError("status=SUCCESS 인데 mongo_doc_id 미지정")
+        if self.status == "FAILED" and not self.error_code:
+            raise ValueError("status=FAILED 인데 error_code 미지정")
+        return self
+
+
 # ---------- 9. InferenceError (에러) ----------
 
 class InferenceError(_DTOBase):
@@ -416,6 +458,7 @@ class InferenceError(_DTOBase):
 
 
 __all__ = [
+    "OcrResultMessage",
     "OccupancyResult",
     "BreathingResult",
     "BlockHeatmap",

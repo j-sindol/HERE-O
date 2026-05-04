@@ -26,6 +26,7 @@ static esp_mqtt_client_handle_t s_mqtt;
 static char s_serial[32];
 static char s_home_id[64] = CONFIG_MQTT_DEFAULT_HOME_ID;
 static bool s_mqtt_connected = false;
+static bool s_home_assigned  = false; /* true only after server sends home-assignment */
 static bool s_fire_active = false; /* true while temp is above threshold — prevents re-send */
 
 static const char *s_ssid_list[]     = { CONFIG_WIFI_SSID,  CONFIG_WIFI_SSID2  };
@@ -171,6 +172,7 @@ static void handle_home_assignment(const char *data, int data_len)
 
     memcpy(s_home_id, p, len);
     s_home_id[len] = '\0';
+    s_home_assigned = true;
     ESP_LOGI(TAG, "home_id assigned: %s", s_home_id);
 }
 
@@ -259,7 +261,7 @@ void event_uplink_report(const fire_detection_result_t *result)
             ESP_LOGW(TAG, "MQTT not connected, firealarm not sent");
             return;
         }
-        if (s_home_id[0] == '\0') {
+        if (!s_home_assigned) {
             ESP_LOGW(TAG, "home_id not received yet, firealarm not sent");
             return;
         }

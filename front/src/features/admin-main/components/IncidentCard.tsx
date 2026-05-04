@@ -50,6 +50,7 @@ export function IncidentCard({ incident }: Props) {
           활성 세대 <strong className="text-text-primary">{incident.activeHomeCount}</strong>
         </span>
         <span>발생 {formatRelativeTime(incident.startedAt)}</span>
+        <span className="text-text-muted">갱신 {formatRelativeTime(incident.lastUpdatedAt)}</span>
         {incident.signalLoss && <span className="font-semibold text-status-fire">● 신호 끊김</span>}
       </div>
     </button>

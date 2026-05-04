@@ -98,7 +98,14 @@ export function Esp3DPlacementCanvas({
       {zones.map((zone) => {
         const [cx, cy] = centroid(zone.points)
         return (
-          <Text key={zone.id} position={[cx, 0.08, cy]} fontSize={0.5} color="#3A4558" anchorX="center" anchorY="middle">
+          <Text
+            key={zone.id}
+            position={[cx, 0.08, cy]}
+            fontSize={0.5}
+            color="#3A4558"
+            anchorX="center"
+            anchorY="middle"
+          >
             {zone.label}
           </Text>
         )
