@@ -6,6 +6,6 @@
 -- ACTIVE 가 2개 생기는 write skew 가능. partial unique index 로 DB 단계에서 차단.
 -- 서비스 코드는 두 번째 INSERT 의 DataIntegrityViolationException 을 catch 하여 dedup 처리.
 
-CREATE UNIQUE INDEX uq_baseline_active_per_home
+CREATE UNIQUE INDEX IF NOT EXISTS uq_baseline_active_per_home
     ON baseline (home_id)
     WHERE status = 'ACTIVE';

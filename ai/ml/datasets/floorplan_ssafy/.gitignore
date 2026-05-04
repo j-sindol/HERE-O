@@ -1,0 +1,13 @@
+# 도면 raw 파일 / 추출 결과 commit 방지 (decisions/04 M4-H Privacy 정합)
+*.png
+*.PNG
+*.jpg
+*.jpeg
+*.JPG
+*.pdf
+*.PDF
+*.pptx
+*.PPTX
+extracted/
+overlays/
+source.pptx

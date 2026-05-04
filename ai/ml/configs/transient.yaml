@@ -1,0 +1,11 @@
+# Transient detector — decisions/05 M5-A
+# 시간 가속 적용 X. wall-clock 기준 윈도우/settling 시간 유지.
+
+transient_ratio: 5.0           # baseline 의 N 배 초과 시 transient
+progress_window_s: 30.0        # settling 5-30s 본질 → 30s 기준 progress 0~1
+window_size_t: 20              # T (200ms @ 100Hz, decisions/05 §3-1)
+
+notes: |
+  - Phase 0 검증 시 transient_ratio 자동 튜닝 후보.
+  - 환경별 baseline 흡수 정도에 따라 조정.
+  - progress_window_s 는 settling 5-30s 의 보수적 상한 (30s).
