@@ -15,9 +15,9 @@ interface BuildingRepository : JpaRepository<Building, Long> {
         """
         SELECT b FROM Building b
         WHERE b.deletedAt IS NULL
-          AND (:query IS NULL
-               OR LOWER(b.name) LIKE LOWER(CONCAT('%', :query, '%'))
-               OR LOWER(b.address) LIKE LOWER(CONCAT('%', :query, '%')))
+          AND (CAST(:query AS string) IS NULL
+               OR LOWER(b.name) LIKE LOWER(CONCAT('%', CAST(:query AS string), '%'))
+               OR LOWER(b.address) LIKE LOWER(CONCAT('%', CAST(:query AS string), '%')))
         """
     )
     fun searchActive(@Param("query") query: String?, pageable: Pageable): Page<Building>
