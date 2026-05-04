@@ -176,9 +176,14 @@ export function IncidentsHistory() {
               <div className="flex flex-wrap items-center gap-4 text-[12px] text-text-secondary">
                 <span>발생 {formatDate(incident.startedAt)}</span>
                 <span>소요 {formatDuration(incident.startedAt, incident.endedAt)}</span>
-                <span>
-                  발화 세대{' '}
-                  <span className="font-mono text-text-primary">{incident.ignitionHomeId}</span>
+                {incident.status === 'ACTIVE' && (
+                  <span>
+                    활성 세대{' '}
+                    <strong className="text-text-primary">{incident.activeHomeCount}</strong>
+                  </span>
+                )}
+                <span className="text-text-muted">
+                  갱신 {formatDate(incident.lastUpdatedAt)}
                 </span>
                 {incident.signalLoss && (
                   <span className="font-semibold text-status-fire">● 신호 끊김</span>
