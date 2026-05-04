@@ -101,7 +101,13 @@ export const buildingHandlers = [
     const detail = buildBuildingDetailResponse(id)
     if (!detail) {
       return HttpResponse.json(
-        { error: { code: 'BUILDING_NOT_FOUND', message: '해당 건물이 존재하지 않습니다.', details: {} } },
+        {
+          error: {
+            code: 'BUILDING_NOT_FOUND',
+            message: '해당 건물이 존재하지 않습니다.',
+            details: {},
+          },
+        },
         { status: 404 },
       )
     }
@@ -109,18 +115,29 @@ export const buildingHandlers = [
   }),
 
   // POST /buildings/{buildingId}/floors/{floorNumber}/plan
-  http.post('*/api/v1/buildings/:buildingId/floors/:floorNumber/plan', async ({ params, request }) => {
-    const buildingId = Number(params.buildingId)
-    const floorNumber = Number(params.floorNumber)
-    const { floorPlanId } = (await request.json()) as { floorPlanId: number }
+  http.post(
+    '*/api/v1/buildings/:buildingId/floors/:floorNumber/plan',
+    async ({ params, request }) => {
+      const buildingId = Number(params.buildingId)
+      const floorNumber = Number(params.floorNumber)
+      const { floorPlanId } = (await request.json()) as { floorPlanId: number }
 
-    const building = db.buildings.get(buildingId)
-    if (!building) return HttpResponse.json({ error: { code: 'BUILDING_NOT_FOUND', message: '건물 없음', details: {} } }, { status: 404 })
+      const building = db.buildings.get(buildingId)
+      if (!building)
+        return HttpResponse.json(
+          { error: { code: 'BUILDING_NOT_FOUND', message: '건물 없음', details: {} } },
+          { status: 404 },
+        )
 
-    const floor = building.floors.find((f) => f.floorNumber === floorNumber)
-    if (!floor) return HttpResponse.json({ error: { code: 'FLOOR_NOT_FOUND', message: '층 없음', details: {} } }, { status: 404 })
+      const floor = building.floors.find((f) => f.floorNumber === floorNumber)
+      if (!floor)
+        return HttpResponse.json(
+          { error: { code: 'FLOOR_NOT_FOUND', message: '층 없음', details: {} } },
+          { status: 404 },
+        )
 
-    floor.floorPlanId = floorPlanId
-    return new HttpResponse(null, { status: 200 })
-  }),
+      floor.floorPlanId = floorPlanId
+      return new HttpResponse(null, { status: 200 })
+    },
+  ),
 ]

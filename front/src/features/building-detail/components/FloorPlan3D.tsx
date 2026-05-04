@@ -4,32 +4,15 @@ import { SceneRoot } from '@/components/three/SceneRoot'
 import { CameraRig } from './CameraRig'
 import { PersonMarker3D } from './3d/PersonMarker3D'
 import { EspNodeDot3D } from './3d/EspNodeDot3D'
-import { TempBadge3D } from './3d/TempBadge3D'
 import { polygonToShape, centroid } from '@/lib/three/polygonToShape'
 import type { LiveState, LiveStatus } from '@/types/incident'
+import {
+  isFloorPlanPolygon,
+  type FloorPlanPolygonJson,
+  type FloorPlanPolygonShape,
+} from '@/types/floorPlan'
 
-// ---------------------------------------------------------------------------
-// Provisional schema — mirrors FloorPlanCanvas
-// ---------------------------------------------------------------------------
-type PolygonZone = { id: string; label: string; points: [number, number][] }
-type FloorPlanPolygon = { width: number; height: number; zones: PolygonZone[] }
-
-function isFloorPlanPolygon(v: unknown): v is FloorPlanPolygon {
-  if (typeof v !== 'object' || v === null) return false
-  const o = v as Record<string, unknown>
-  return (
-    typeof o.width === 'number' &&
-    typeof o.height === 'number' &&
-    Array.isArray(o.zones) &&
-    (o.zones as unknown[]).every(
-      (z) =>
-        typeof z === 'object' &&
-        z !== null &&
-        typeof (z as Record<string, unknown>).id === 'string' &&
-        Array.isArray((z as Record<string, unknown>).points),
-    )
-  )
-}
+type PolygonZone = FloorPlanPolygonShape['zones'][number]
 
 // ---------------------------------------------------------------------------
 // Zone colors by live status
@@ -81,22 +64,13 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
       {/* Floor slab — extruded slightly (0.12m) to give depth */}
       <group rotation={[-Math.PI / 2, 0, 0]}>
         <mesh onClick={onClick} position={[0, 0, 0]}>
-          <extrudeGeometry
-            args={[shape, { depth: 0.12, bevelEnabled: false }]}
-          />
+          <extrudeGeometry args={[shape, { depth: 0.12, bevelEnabled: false }]} />
           <meshStandardMaterial color={color} transparent opacity={opacity} />
         </mesh>
         {/* Thin walls (decorative, full room height) */}
         <mesh>
-          <extrudeGeometry
-            args={[shape, { depth: 2.4, bevelEnabled: false }]}
-          />
-          <meshStandardMaterial
-            color={borderColor}
-            transparent
-            opacity={0.18}
-            wireframe={false}
-          />
+          <extrudeGeometry args={[shape, { depth: 2.4, bevelEnabled: false }]} />
+          <meshStandardMaterial color={borderColor} transparent opacity={0.18} wireframe={false} />
         </mesh>
         {/* Border lines */}
         <Line points={linePoints} color={borderColor} lineWidth={borderWidth} />
@@ -133,7 +107,7 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
 // FloorPlan3D
 // ---------------------------------------------------------------------------
 type Props = {
-  polygonJson: unknown
+  polygonJson: FloorPlanPolygonJson
   zoneStatuses?: ZoneStatus3D[]
   dimmedZoneIds?: string[]
   selectedZoneId?: string | null
@@ -193,7 +167,6 @@ export function FloorPlan3D({
           {liveState.aliveEspNodes.map((esp) => (
             <EspNodeDot3D key={esp.espNum} x={esp.x} y={esp.y} espNum={esp.espNum} />
           ))}
-          <TempBadge3D tmp={liveState.tmp} canvasWidth={width} canvasHeight={height} />
         </>
       )}
     </SceneRoot>

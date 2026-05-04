@@ -6,7 +6,33 @@ export type OcrStatus = 'PENDING_UPLOAD' | 'PROCESSING' | 'DONE' | 'FAILED'
 
 export type FloorPlanRef = string
 
-export type FloorPlanPolygonJson = unknown
+export type PolygonZone = {
+  id: string
+  label: string
+  points: [number, number][]
+}
+
+export type FloorPlanPolygonShape = {
+  width: number
+  height: number
+  zones: PolygonZone[]
+}
+
+/** OCR 결과로 생성되는 도면 polygon JSON. OCR 미완료 또는 실패 시 null. */
+export type FloorPlanPolygonJson = FloorPlanPolygonShape | null
+
+export function isFloorPlanPolygon(v: FloorPlanPolygonJson): v is FloorPlanPolygonShape {
+  if (v === null) return false
+  if (typeof v !== 'object' || !Array.isArray(v.zones)) return false
+  return (
+    typeof v.width === 'number' &&
+    typeof v.height === 'number' &&
+    v.zones.every(
+      (z) =>
+        typeof z === 'object' && z !== null && typeof z.id === 'string' && Array.isArray(z.points),
+    )
+  )
+}
 
 export type FloorPlan = {
   floorPlanId: number
@@ -16,7 +42,7 @@ export type FloorPlan = {
   planRef: FloorPlanRef
   ocrStatus: OcrStatus
   s3ImageUrl: string | null
-  polygonJson: FloorPlanPolygonJson | null
+  polygonJson: FloorPlanPolygonJson
   createdAt: IsoDateTime
   updatedAt: IsoDateTime
 }

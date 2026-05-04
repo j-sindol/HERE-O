@@ -7,7 +7,7 @@ export type IncidentStatus = 'ACTIVE' | 'CLOSED'
 export type LiveStatus = 'STABLE' | 'WEAK' | 'NONE' | 'UNKNOWN'
 
 export type PersonPosition = {
-  zoneId: string
+  zoneId: string | null
   label: string
   x: number
   y: number
@@ -26,7 +26,6 @@ export type LiveState = {
   status: LiveStatus
   personPositions: PersonPosition[]
   aliveEspNodes: AliveEspNode[]
-  tmp: number
   lastSignalAt: IsoDateTime
 }
 
@@ -57,7 +56,6 @@ export type IncidentSnapshot = {
   homeId: string
   personCount: number
   status: LiveStatus
-  tmp: number
   personPositions: PersonPosition[]
   aliveNodeEspNums: number[]
 }

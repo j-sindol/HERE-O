@@ -93,7 +93,13 @@ export function loadSeed(): void {
     varianceExplained: 0.861,
     status: 'ACTIVE',
     history: [
-      { baselineVersion: 1, calibratedAt: ts, varianceExplained: 0.861, status: 'ACTIVE', triggerReason: 'INSTALL' },
+      {
+        baselineVersion: 1,
+        calibratedAt: ts,
+        varianceExplained: 0.861,
+        status: 'ACTIVE',
+        triggerReason: 'INSTALL',
+      },
     ],
   })
 

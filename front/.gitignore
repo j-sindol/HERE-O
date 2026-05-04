@@ -28,3 +28,7 @@ dist-ssr
 *.sw?
 
 *.md
+# docs/ 폴더의 QA/데모 문서 + api-spec은 커밋 대상
+!docs/
+!docs/**/*.md
+!api-spec.md
