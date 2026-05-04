@@ -13,7 +13,7 @@ from core.config import (
     TDM_PACKET_COUNT,
     TX_REBOOT_BUDGET_S,
 )
-from core.state import State
+from core.state import Mode, State
 from nodes.node_registry import NodeRegistry, NodeRole
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,8 @@ def _ctrl_broadcast() -> str:
     try:
         out = subprocess.check_output(
             ["ip", "-4", "addr", "show", "wlan0"],
-            text=True, stderr=subprocess.DEVNULL,
+            text=True,
+            stderr=subprocess.DEVNULL,
         )
         for line in out.splitlines():
             parts = line.split()
@@ -156,33 +157,72 @@ class RoleController:
         if self._switch_in_progress():
             return None
 
+        old_tx = self._registry.get_tx()
+        selection = self._select_baseline_rotation(old_tx)
+        if selection is None:
+            selection = self._select_alive_rotation(old_tx)
+        if selection is None:
+            return None
+
+        new_tx, new_rx_macs = selection
+        if not new_rx_macs:
+            logger.debug("rotate_tx: no RX nodes available after selection")
+            return None
+
+        self.switch_role(new_tx.mac, new_rx_macs)
+        logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
+        return new_tx.mac
+
+    def _select_baseline_rotation(self, old_tx):
+        if self._state.mode != Mode.BASELINE_LEARNING:
+            return None
+
+        baseline_order = [mac.strip().upper() for mac in self._state._baseline_tx_order if mac]
+        if len(baseline_order) < 2:
+            return None
+
+        alive_by_mac = {
+            node.mac: node
+            for node in self._registry.alive_nodes()
+            if node.esp_num is not None
+        }
+        ordered_nodes = [alive_by_mac[mac] for mac in baseline_order if mac in alive_by_mac]
+        if len(ordered_nodes) < 2:
+            logger.warning(
+                "baseline rotation fallback: alive baseline nodes=%d order=%s",
+                len(ordered_nodes),
+                baseline_order,
+            )
+            return None
+
+        current_mac = old_tx.mac if old_tx else self._state.baseline_current_tx_mac
+        indices = [i for i, node in enumerate(ordered_nodes) if node.mac == current_mac]
+        cur_idx = indices[0] if indices else -1
+        new_tx = ordered_nodes[(cur_idx + 1) % len(ordered_nodes)]
+        new_rx_macs = [node.mac for node in ordered_nodes if node.mac != new_tx.mac]
+        logger.info("baseline rotation order: %s", [node.mac for node in ordered_nodes])
+        return new_tx, new_rx_macs
+
+    def _select_alive_rotation(self, old_tx):
         alive_nodes = [
             node for node in self._registry.alive_nodes() if node.esp_num is not None
         ]
         if not alive_nodes:
             logger.warning("rotate_tx: no alive paired nodes")
             return None
-
         if len(alive_nodes) < 2:
             logger.debug("rotate_tx: only 1 paired node, skipping rotation")
             return None
 
-        # esp_num 순서로 정렬, None은 뒤로
         sorted_nodes = sorted(
             alive_nodes,
-            key=lambda n: (n.esp_num is None, n.esp_num or 0, n.mac),
+            key=lambda node: (node.esp_num is None, node.esp_num or 0, node.mac),
         )
-
-        old_tx = self._registry.get_tx()
         if old_tx is None:
             new_tx = sorted_nodes[0]
         else:
-            # 현재 TX의 다음 인덱스 → round-robin
-            indices = [i for i, n in enumerate(sorted_nodes) if n.mac == old_tx.mac]
+            indices = [i for i, node in enumerate(sorted_nodes) if node.mac == old_tx.mac]
             cur_idx = indices[0] if indices else -1
             new_tx = sorted_nodes[(cur_idx + 1) % len(sorted_nodes)]
-
-        new_rx_macs = [n.mac for n in alive_nodes if n.mac != new_tx.mac]
-        self.switch_role(new_tx.mac, new_rx_macs)
-        logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
-        return new_tx.mac
+        new_rx_macs = [node.mac for node in alive_nodes if node.mac != new_tx.mac]
+        return new_tx, new_rx_macs
