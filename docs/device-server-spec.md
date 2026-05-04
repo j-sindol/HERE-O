@@ -830,13 +830,14 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 
 ### 3.3.2 `hereo.ocr.result` — 결과
 
-> 💡 GPU는 OCR 결과 polygon JSON을 **MongoDB `floor_plans` 컬렉션에 직접 저장**하고, 그 `_id`를 본 메시지로 회신.
+> 💡 GPU는 OCR 결과 polygon JSON을 **본 메시지에 직접 담아** EC2로 전달. EC2가 MongoDB `floor_plans` 컬렉션에 저장.
+> (이전 설계에서 GPU가 MongoDB에 직접 저장하는 방식을 변경 — EC2 내부 MongoDB 외부 접근 불가)
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `floor_plan_id` | integer/UUID | 도면 ID |
+| `floor_plan_id` | integer | 도면 ID |
 | `status` | string enum | `"SUCCESS"`, `"FAILED"` |
-| `mongo_doc_id` | string (success 시) | MongoDB `floor_plans` 컬렉션의 `_id` |
+| `polygon_json` | object (success 시) | OCR 추출 polygon JSON 전체 |
 | `error_code` | string (failed 시) | 실패 코드 |
 | `error_message` | string (failed 시) | 실패 메시지 |
 | `computed_at` | string | UTC 타임스탬프 |
@@ -847,7 +848,7 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 {
   "floor_plan_id": 142,
   "status": "SUCCESS",
-  "mongo_doc_id": "65a3f2c1d8b5e4f238c117e6",
+  "polygon_json": { /* OCR STR/SPA 결과 polygon */ },
   "computed_at": "2026-04-22T11:01:23.000Z"
 }
 ```
@@ -864,7 +865,7 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 }
 ```
 
-EC2는 이 메시지 수신 후 (1) `floor_plan` 레코드의 `ocr_status`와 `mongo_doc_id` 갱신, (2) FE에 WebSocket 푸시(`floor_plan.updated` — 토픽 미정).
+EC2는 이 메시지 수신 후 (1) MongoDB `floor_plans`에 polygon_json 저장 → `_id` 획득, (2) `floor_plan` 레코드의 `ocr_status=DONE`, `mongo_doc_id` 갱신, (3) FE에 STOMP `/topic/buildings/{buildingId}/floor-plans` 푸시.
 
 ---
 

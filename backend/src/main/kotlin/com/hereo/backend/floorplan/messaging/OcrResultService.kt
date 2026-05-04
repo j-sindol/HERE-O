@@ -1,6 +1,7 @@
 package com.hereo.backend.floorplan.messaging
 
 import com.hereo.backend.entity.FloorPlan
+import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
 import com.hereo.backend.stomp.dto.FloorPlanOcrUpdated
 import com.hereo.backend.stomp.dto.StompEnvelope
@@ -16,6 +17,7 @@ import java.time.ZoneOffset
 @Service
 class OcrResultService(
     private val floorPlanRepository: FloorPlanRepository,
+    private val floorPlanMongoRepository: FloorPlanMongoRepository,
     private val messagingTemplate: SimpMessagingTemplate,
 ) {
     private val log = LoggerFactory.getLogger(OcrResultService::class.java)
@@ -29,10 +31,23 @@ class OcrResultService(
         }
         when (message.status) {
             OcrResultMessage.Status.SUCCESS -> {
-                val mongoDocId = message.mongoDocId ?: run {
+                val polygonJson = message.polygonJson ?: run {
                     log.error(
-                        "ocr.result SUCCESS without mongoDocId: floorPlanId={}",
+                        "ocr.result SUCCESS without polygonJson: floorPlanId={}",
                         message.floorPlanId,
+                    )
+                    return
+                }
+                val mongoDocId = runCatching {
+                    floorPlanMongoRepository.insertPolygon(
+                        floorPlanId = floorPlan.floorPlanId!!,
+                        buildingId = floorPlan.buildingId,
+                        polygonJson = polygonJson,
+                    )
+                }.getOrElse {
+                    log.error(
+                        "ocr.result MongoDB insert failed: floorPlanId={}",
+                        message.floorPlanId, it,
                     )
                     return
                 }
