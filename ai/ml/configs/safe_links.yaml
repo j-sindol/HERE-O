@@ -1,0 +1,11 @@
+# Safe link 동적 선택 — decisions/05 M5-B
+# R14 baseline: 방 1개 sub-mesh 28 무방향 링크.
+
+safe_link_ratio: 1.5           # median variance 의 N 배 미만 = safe
+min_safe_links: 8              # 28 중 N 개 미만 → fallback (모두 unstable, transient 처리 권고)
+n_links_default: 28            # R14 baseline (참고값, 검증용)
+
+notes: |
+  - M3 zone classifier 입력 = safe link 만.
+  - M1 / M2 입력 = 28 링크 전체 (decisions/05 §4-3).
+  - fallback=True 시 호출 측은 transient 처리 권고.
