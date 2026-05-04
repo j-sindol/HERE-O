@@ -4,6 +4,7 @@ import { env } from '@/lib/env'
 import { parseEnvelope } from '@/lib/wsEnvelope'
 import { mockSubscribe } from '@/mocks/mockTransport'
 import type { WsEnvelope } from '@/types/ws'
+import { useUiStore } from '@/stores/uiStore'
 
 type AnyEnvelope = WsEnvelope<string, unknown>
 type SubscriptionHandler = (envelope: AnyEnvelope) => void
@@ -19,6 +20,7 @@ const stompClient = new Client({
   reconnectDelay: 5000,
   onConnect: () => {
     stompClient.reconnectDelay = 5000 + Math.trunc(Math.random() * 1500)
+    useUiStore.getState().setWsConnected(true)
     activeStompSubs.clear()
     for (const [topic, handlers] of topicHandlers.entries()) {
       if (handlers.size === 0) continue
@@ -32,8 +34,16 @@ const stompClient = new Client({
       )
     }
   },
+  onDisconnect: () => {
+    useUiStore.getState().setWsConnected(false)
+    activeStompSubs.clear()
+  },
   onStompError: (frame) => {
     console.error('[STOMP] broker error:', frame.headers['message'])
+    useUiStore.getState().setWsConnected(false)
+  },
+  onWebSocketClose: () => {
+    useUiStore.getState().setWsConnected(false)
   },
 })
 
