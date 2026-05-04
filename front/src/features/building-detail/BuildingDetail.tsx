@@ -1055,8 +1055,14 @@ function EspPlacementPanel({
           onSelectDraft={setSelectedDraftId}
           onUpdateExistingNode={async (espNum, x, y) => {
             try {
-              await updateEspNode(home.homeId, espNum, x, y)
-              toast.success(`ESP #${espNum} 좌표가 수정되었습니다.`)
+              const res = await updateEspNode(home.homeId, espNum, x, y)
+              if (res.layoutPublished) {
+                toast.success(`ESP #${espNum} 좌표가 수정되었습니다.`)
+              } else {
+                toast.warning(
+                  `좌표는 저장되었지만 기기에 전달되지 못했습니다. 잠시 후 자동 재전송됩니다.`,
+                )
+              }
               onDone()
             } catch (err) {
               handleApiError(err)

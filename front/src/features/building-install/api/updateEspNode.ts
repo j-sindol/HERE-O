@@ -7,6 +7,7 @@ type Response = {
   x: number
   y: number
   updatedAt: IsoDateTime
+  layoutPublished: boolean
 }
 
 export async function updateEspNode(
