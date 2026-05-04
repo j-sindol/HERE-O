@@ -6,29 +6,13 @@ import { PersonMarker3D } from './3d/PersonMarker3D'
 import { EspNodeDot3D } from './3d/EspNodeDot3D'
 import { polygonToShape, centroid } from '@/lib/three/polygonToShape'
 import type { LiveState, LiveStatus } from '@/types/incident'
+import {
+  isFloorPlanPolygon,
+  type FloorPlanPolygonJson,
+  type FloorPlanPolygonShape,
+} from '@/types/floorPlan'
 
-// ---------------------------------------------------------------------------
-// Provisional schema — mirrors FloorPlanCanvas
-// ---------------------------------------------------------------------------
-type PolygonZone = { id: string; label: string; points: [number, number][] }
-type FloorPlanPolygon = { width: number; height: number; zones: PolygonZone[] }
-
-function isFloorPlanPolygon(v: unknown): v is FloorPlanPolygon {
-  if (typeof v !== 'object' || v === null) return false
-  const o = v as Record<string, unknown>
-  return (
-    typeof o.width === 'number' &&
-    typeof o.height === 'number' &&
-    Array.isArray(o.zones) &&
-    (o.zones as unknown[]).every(
-      (z) =>
-        typeof z === 'object' &&
-        z !== null &&
-        typeof (z as Record<string, unknown>).id === 'string' &&
-        Array.isArray((z as Record<string, unknown>).points),
-    )
-  )
-}
+type PolygonZone = FloorPlanPolygonShape['zones'][number]
 
 // ---------------------------------------------------------------------------
 // Zone colors by live status
@@ -123,7 +107,7 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
 // FloorPlan3D
 // ---------------------------------------------------------------------------
 type Props = {
-  polygonJson: unknown
+  polygonJson: FloorPlanPolygonJson
   zoneStatuses?: ZoneStatus3D[]
   dimmedZoneIds?: string[]
   selectedZoneId?: string | null

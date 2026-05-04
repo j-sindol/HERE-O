@@ -2,39 +2,7 @@ import type { ReactNode } from 'react'
 import type { LiveState, LiveStatus } from '@/types/incident'
 import { PersonMarker } from './PersonMarker'
 import { EspNodeDot } from './EspNodeDot'
-
-// ---------------------------------------------------------------------------
-// Provisional polygonJson schema — subject to change per GPU-team OCR output
-// (api-spec [11] #3)
-// ---------------------------------------------------------------------------
-type PolygonZone = {
-  id: string
-  label: string
-  points: [number, number][]
-}
-
-type FloorPlanPolygon = {
-  width: number
-  height: number
-  zones: PolygonZone[]
-}
-
-function isFloorPlanPolygon(v: unknown): v is FloorPlanPolygon {
-  if (typeof v !== 'object' || v === null) return false
-  const o = v as Record<string, unknown>
-  return (
-    typeof o.width === 'number' &&
-    typeof o.height === 'number' &&
-    Array.isArray(o.zones) &&
-    o.zones.every(
-      (z: unknown) =>
-        typeof z === 'object' &&
-        z !== null &&
-        typeof (z as Record<string, unknown>).id === 'string' &&
-        Array.isArray((z as Record<string, unknown>).points),
-    )
-  )
-}
+import { isFloorPlanPolygon, type FloorPlanPolygonJson } from '@/types/floorPlan'
 
 function pointsAttr(points: [number, number][]): string {
   return points.map(([x, y]) => `${x},${y}`).join(' ')
@@ -73,8 +41,7 @@ export type ZoneStatus = {
 }
 
 type Props = {
-  /** Raw polygonJson from API — validated at runtime */
-  polygonJson: unknown
+  polygonJson: FloorPlanPolygonJson
   /** Per-zone status coloring (monitoring mode) */
   zoneStatuses?: ZoneStatus[]
   /** Zones to render as RESCUE non-target (dim + "대상 외" label) */
