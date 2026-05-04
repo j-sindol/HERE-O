@@ -1,0 +1,750 @@
+{
+  "info": {
+    "name": "HERE:O Backend API",
+    "_postman_id": "hereo-backend-api",
+    "description": "HERE:O 화재 대응 시스템 백엔드 API 컬렉션.\n\n## 시나리오 폴더 (순서대로 실행)\n- [7.1] 설치 흐름 — 디바이스 등록\n- [7.2] Baseline 학습\n- [7.3] 화재 이벤트\n- [7.4] RESCUE\n\n## 사용 방법\n1. 환경변수 baseUrl 을 서버 주소로 설정\n2. 시나리오 폴더 내 요청을 위에서 아래로 순서대로 실행\n3. ⚠️ 표시 단계는 실제 장비 또는 수동 처리 필요\n4. Collection Runner 사용 시 delay 500ms 이상 권장",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl",        "value": "http://localhost:8080", "type": "string" },
+    { "key": "buildingId",     "value": "",  "type": "string" },
+    { "key": "floorId",        "value": "",  "type": "string", "description": "FLOOR 도면 floorPlanId" },
+    { "key": "homeFloorPlanId","value": "",  "type": "string", "description": "HOME 도면 floorPlanId" },
+    { "key": "homeId",         "value": "",  "type": "string", "description": "테스트 대상 세대 (건물 생성 후 HOME-{id}-0101)" },
+    { "key": "incidentId",     "value": "",  "type": "string" },
+    { "key": "presignedUrl",   "value": "",  "type": "string" },
+    { "key": "s3Key",          "value": "",  "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "── 도메인별 API 참조 ──",
+      "description": "단일 API 호출 참조용. 시나리오 검증은 아래 [7.x] 폴더 사용.",
+      "item": [
+        {
+          "name": "Building",
+          "item": [
+            {
+              "name": "건물 목록 검색",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/buildings?query=&page=0&size=20", "host": ["{{baseUrl}}"], "path": ["buildings"], "query": [{ "key": "query", "value": "" }, { "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+              }
+            },
+            {
+              "name": "건물 상세 조회",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] }
+              }
+            },
+            {
+              "name": "건물 생성",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{\n  \"name\": \"헤레오 빌딩\",\n  \"address\": \"서울특별시 강남구 테헤란로 1\",\n  \"floors\": [\n    { \"floorNumber\": 1, \"homeCount\": 4 },\n    { \"floorNumber\": 2, \"homeCount\": 4 }\n  ]\n}", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/buildings", "host": ["{{baseUrl}}"], "path": ["buildings"] }
+              }
+            },
+            {
+              "name": "건물 삭제",
+              "request": {
+                "method": "DELETE", "header": [],
+                "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "FloorPlan",
+          "item": [
+            {
+              "name": "도면 조회",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/floor-plans/{{floorId}}", "host": ["{{baseUrl}}"], "path": ["floor-plans", "{{floorId}}"] }
+              }
+            },
+            {
+              "name": "Presigned URL 발급",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{\n  \"buildingId\": {{buildingId}},\n  \"category\": \"FLOOR\",\n  \"typeCode\": \"A\",\n  \"fileName\": \"floor.png\",\n  \"contentType\": \"image/png\"\n}", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/floor-plans/presigned-url", "host": ["{{baseUrl}}"], "path": ["floor-plans", "presigned-url"] }
+              }
+            },
+            {
+              "name": "도면 커밋 (OCR 트리거)",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{\n  \"imageUrl\": \"{{presignedUrl}}\"\n}", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/floor-plans/{{floorId}}/commit", "host": ["{{baseUrl}}"], "path": ["floor-plans", "{{floorId}}", "commit"] }
+              }
+            },
+            {
+              "name": "층 도면 매핑",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{ \"floorPlanId\": {{floorId}} }", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}/floors/1/plan", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}", "floors", "1", "plan"] }
+              }
+            },
+            {
+              "name": "세대 도면 설정",
+              "request": {
+                "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{\n  \"floorPlanId\": {{homeFloorPlanId}},\n  \"zoneId\": \"zone-1\"\n}", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/plan", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "plan"] }
+              }
+            },
+            {
+              "name": "세대 도면 매핑 해제",
+              "request": {
+                "method": "DELETE", "header": [],
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/plan", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "plan"] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Device",
+          "item": [
+            {
+              "name": "RPi 등록",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{ \"rpiDeviceId\": \"RPI-AA:BB:CC:DD:EE:FF\" }", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/rpi", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "rpi"] }
+              }
+            },
+            {
+              "name": "화재경보기 등록",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{ \"serialNumber\": \"FS-AA:BB:CC:DD:EE:FF\" }", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/fire-sensor", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "fire-sensor"] }
+              }
+            },
+            {
+              "name": "화재경보기 삭제",
+              "request": {
+                "method": "DELETE", "header": [],
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/fire-sensor", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "fire-sensor"] }
+              }
+            },
+            {
+              "name": "ESP 일괄 등록",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{\n  \"nodes\": [\n    { \"espNum\": 1, \"x\": 1.5, \"y\": 2.3 },\n    { \"espNum\": 2, \"x\": 3.0, \"y\": 4.1 },\n    { \"espNum\": 3, \"x\": 0.8, \"y\": 0.5 }\n  ]\n}", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/esp-nodes", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "esp-nodes"] }
+              }
+            },
+            {
+              "name": "ESP 좌표 수정",
+              "request": {
+                "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{ \"x\": 2.0, \"y\": 3.0 }", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/esp-nodes/1", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "esp-nodes", "1"] }
+              }
+            },
+            {
+              "name": "ESP 삭제",
+              "request": {
+                "method": "DELETE", "header": [],
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/esp-nodes/1", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "esp-nodes", "1"] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Baseline",
+          "item": [
+            {
+              "name": "Baseline 트리거",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{ \"reason\": \"INSTALL\" }", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/baseline/trigger", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "baseline", "trigger"] }
+              }
+            },
+            {
+              "name": "Baseline 현재 메타",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/baseline", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "baseline"] }
+              }
+            },
+            {
+              "name": "Baseline 이력",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/baseline/history?page=0&size=20", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "baseline", "history"], "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Incident",
+          "item": [
+            {
+              "name": "활성 이벤트 목록",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/incidents?status=ACTIVE&page=0&size=20", "host": ["{{baseUrl}}"], "path": ["incidents"], "query": [{ "key": "status", "value": "ACTIVE" }, { "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+              }
+            },
+            {
+              "name": "이벤트 이력",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/incidents?page=0&size=20", "host": ["{{baseUrl}}"], "path": ["incidents"], "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+              }
+            },
+            {
+              "name": "이벤트 상세",
+              "request": {
+                "method": "GET", "header": [],
+                "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}"] }
+              }
+            },
+            {
+              "name": "이벤트 종료",
+              "request": {
+                "method": "POST", "header": [],
+                "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}/close", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}", "close"] }
+              }
+            },
+            {
+              "name": "RESCUE 시작",
+              "request": {
+                "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+                "body": { "mode": "raw", "raw": "{ \"reason\": \"주민 요청에 의한 구조 진행\" }", "options": { "raw": { "language": "json" } } },
+                "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/rescue/start", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "rescue", "start"] }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "── 통합 시나리오 ──",
+      "description": "device-server-spec §5 기반 4개 시나리오. 각 폴더 내 요청을 위→아래 순서로 실행.",
+      "item": []
+    },
+    {
+      "name": "[7.1] 설치 흐름 — 디바이스 등록",
+      "description": "건물 생성 → FLOOR 도면 업로드/OCR → 층 매핑 → HOME 도면 업로드/OCR → 세대 zone 매핑 → RPi/화재경보기/ESP 등록 → 최종 상태 확인.\n\n⚠️ S3 PUT 단계는 Postman으로 수행 불가. presignedUrl 발급 후 curl 또는 FE로 파일 업로드 후 다음 단계 진행.\n\ncurl 예시:\ncurl -X PUT \"{{presignedUrl}}\" \\\n  -H \"Content-Type: image/png\" \\\n  --data-binary @/path/to/floor.png",
+      "item": [
+        {
+          "name": "1. 건물 생성",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test(\"buildingId 존재\", () => pm.expect(json.buildingId).to.be.a(\"number\"));",
+              "pm.collectionVariables.set(\"buildingId\", String(json.buildingId));",
+              "pm.collectionVariables.set(\"homeId\", `HOME-${json.buildingId}-0101`);",
+              "console.log(\"buildingId:\", json.buildingId, \"/ homeId: HOME-\" + json.buildingId + \"-0101\");"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"HERE:O 테스트 빌딩\",\n  \"address\": \"서울특별시 강남구 테헤란로 1\",\n  \"floors\": [\n    { \"floorNumber\": 1, \"homeCount\": 4 }\n  ]\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/buildings", "host": ["{{baseUrl}}"], "path": ["buildings"] }
+          }
+        },
+        {
+          "name": "2. FLOOR 도면 presigned URL 발급",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"floorPlanId + presignedUrl 존재\", () => {",
+              "  pm.expect(json.floorPlanId).to.be.a(\"number\");",
+              "  pm.expect(json.presignedUrl).to.be.a(\"string\");",
+              "});",
+              "pm.collectionVariables.set(\"floorId\", String(json.floorPlanId));",
+              "pm.collectionVariables.set(\"presignedUrl\", json.presignedUrl);",
+              "pm.collectionVariables.set(\"s3Key\", json.s3Key);",
+              "console.log(\"⚠️ S3 PUT 필요 - s3Key:\", json.s3Key);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"buildingId\": {{buildingId}},\n  \"category\": \"FLOOR\",\n  \"typeCode\": \"A\",\n  \"fileName\": \"floor.png\",\n  \"contentType\": \"image/png\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/floor-plans/presigned-url", "host": ["{{baseUrl}}"], "path": ["floor-plans", "presigned-url"] }
+          }
+        },
+        {
+          "name": "3. ⚠️ [수동] S3에 FLOOR 도면 파일 PUT",
+          "event": [{
+            "listen": "prerequest",
+            "script": { "exec": [
+              "console.log(\"=== 수동 처리 필요 ===\\n아래 curl 명령을 실행하고 이 요청은 Skip:\\n\");",
+              "console.log(`curl -X PUT '${pm.collectionVariables.get('presignedUrl')}' -H 'Content-Type: image/png' --data-binary @/path/to/floor.png`);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] },
+            "description": "⚠️ 이 요청은 placeholder. 실제로는 위 presignedUrl 로 S3에 직접 PUT 후 다음 단계 진행."
+          }
+        },
+        {
+          "name": "4. FLOOR 도면 commit (OCR 트리거)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+              "const json = pm.response.json();",
+              "pm.test(\"ocrStatus=PROCESSING\", () => pm.expect(json.ocrStatus).to.equal(\"PROCESSING\"));",
+              "console.log(\"OCR 처리 중... GET /floor-plans/\" + pm.collectionVariables.get('floorId') + \" 로 polling 필요\");"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imageUrl\": \"{{presignedUrl}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/floor-plans/{{floorId}}/commit", "host": ["{{baseUrl}}"], "path": ["floor-plans", "{{floorId}}", "commit"] }
+          }
+        },
+        {
+          "name": "5. FLOOR 도면 OCR 결과 확인 (⚠️ OCR 완료 후 실행)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"ocrStatus=DONE\", () => pm.expect(json.ocrStatus).to.equal(\"DONE\"));",
+              "pm.test(\"polygonJson 존재\", () => pm.expect(json.polygonJson).to.not.be.null);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/floor-plans/{{floorId}}", "host": ["{{baseUrl}}"], "path": ["floor-plans", "{{floorId}}"] }
+          }
+        },
+        {
+          "name": "6. 1층에 FLOOR 도면 매핑",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"204 No Content\", () => pm.response.to.have.status(204));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"floorPlanId\": {{floorId}} }", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}/floors/1/plan", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}", "floors", "1", "plan"] }
+          }
+        },
+        {
+          "name": "7. HOME 도면 presigned URL 발급",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.collectionVariables.set(\"homeFloorPlanId\", String(json.floorPlanId));",
+              "pm.collectionVariables.set(\"presignedUrl\", json.presignedUrl);",
+              "pm.collectionVariables.set(\"s3Key\", json.s3Key);",
+              "console.log(\"⚠️ HOME 도면 S3 PUT 필요 - s3Key:\", json.s3Key);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"buildingId\": {{buildingId}},\n  \"category\": \"HOME\",\n  \"typeCode\": \"A\",\n  \"fileName\": \"home.png\",\n  \"contentType\": \"image/png\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/floor-plans/presigned-url", "host": ["{{baseUrl}}"], "path": ["floor-plans", "presigned-url"] }
+          }
+        },
+        {
+          "name": "8. ⚠️ [수동] S3에 HOME 도면 파일 PUT",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] },
+            "description": "⚠️ placeholder. presignedUrl 로 S3에 HOME 도면 PUT 후 다음 단계 진행."
+          }
+        },
+        {
+          "name": "9. HOME 도면 commit",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+              "pm.test(\"ocrStatus=PROCESSING\", () => pm.expect(pm.response.json().ocrStatus).to.equal(\"PROCESSING\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"imageUrl\": \"{{presignedUrl}}\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/floor-plans/{{homeFloorPlanId}}/commit", "host": ["{{baseUrl}}"], "path": ["floor-plans", "{{homeFloorPlanId}}", "commit"] }
+          }
+        },
+        {
+          "name": "10. HOME 도면 OCR 결과 확인 (⚠️ OCR 완료 후 실행)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "pm.test(\"ocrStatus=DONE\", () => pm.expect(pm.response.json().ocrStatus).to.equal(\"DONE\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/floor-plans/{{homeFloorPlanId}}", "host": ["{{baseUrl}}"], "path": ["floor-plans", "{{homeFloorPlanId}}"] }
+          }
+        },
+        {
+          "name": "11. 세대에 HOME 도면 + zone 매핑",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"homePlanRef 존재\", () => pm.expect(json.homePlanRef).to.be.a(\"string\"));",
+              "pm.test(\"floorPlanZoneId 존재\", () => pm.expect(json.floorPlanZoneId).to.equal(\"zone-1\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"floorPlanId\": {{homeFloorPlanId}},\n  \"zoneId\": \"zone-1\"\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/plan", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "plan"] }
+          }
+        },
+        {
+          "name": "12. RPi 등록",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test(\"homeAssignmentPublished\", () => pm.expect(json.homeAssignmentPublished).to.be.true);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"rpiDeviceId\": \"RPI-AA:BB:CC:DD:EE:FF\" }", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/rpi", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "rpi"] }
+          }
+        },
+        {
+          "name": "13. 화재경보기 등록",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+              "pm.test(\"homeAssignmentPublished\", () => pm.expect(pm.response.json().homeAssignmentPublished).to.be.true);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"serialNumber\": \"FS-AA:BB:CC:DD:EE:FF\" }", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/fire-sensor", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "fire-sensor"] }
+          }
+        },
+        {
+          "name": "14. ESP 일괄 등록",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"201 Created\", () => pm.response.to.have.status(201));",
+              "const json = pm.response.json();",
+              "pm.test(\"espNodes 3개\", () => pm.expect(json.espNodes).to.have.lengthOf(3));",
+              "pm.test(\"layoutPublished\", () => pm.expect(json.layoutPublished).to.be.true);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"nodes\": [\n    { \"espNum\": 1, \"x\": 1.5, \"y\": 2.3 },\n    { \"espNum\": 2, \"x\": 3.0, \"y\": 4.1 },\n    { \"espNum\": 3, \"x\": 0.8, \"y\": 0.5 }\n  ]\n}", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/esp-nodes", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "esp-nodes"] }
+          }
+        },
+        {
+          "name": "15. 건물 상세 최종 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "const home = json.floors[0].homes[0];",
+              "pm.test(\"RPi 등록됨\", () => pm.expect(home.rpi).to.not.be.null);",
+              "pm.test(\"fireSensor 등록됨\", () => pm.expect(home.fireSensor).to.not.be.null);",
+              "pm.test(\"ESP 3개 등록됨\", () => pm.expect(home.espNodes).to.have.lengthOf(3));",
+              "pm.test(\"homePlanRef 매핑됨\", () => pm.expect(home.homePlanRef).to.be.a(\"string\"));",
+              "pm.test(\"floorPlanZoneId 매핑됨\", () => pm.expect(home.floorPlanZoneId).to.equal(\"zone-1\"));",
+              "pm.test(\"FLOOR polygonJson 존재\", () => {",
+              "  const planRef = json.floors[0].floorPlanRef;",
+              "  pm.expect(json.floorPlans[planRef].polygonJson).to.not.be.null;",
+              "});",
+              "console.log(\"✅ 7.1 설치 흐름 완료\");"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "[7.2] Baseline 학습",
+      "description": "전제: [7.1] 완료.\n\nREST: trigger → (실제 장비: RPi WS 연결 + CSI 전송 + GPU 계산) → baseline ACTIVE 확인.\n\n⚠️ 2~4단계는 실제 RPi + GPU 서버 필요.",
+      "item": [
+        {
+          "name": "1. Baseline 트리거",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+              "const json = pm.response.json();",
+              "pm.test(\"sessionId 존재\", () => pm.expect(json.sessionId).to.be.a(\"string\"));",
+              "pm.test(\"homeId 일치\", () => pm.expect(json.homeId).to.equal(pm.collectionVariables.get(\"homeId\")));",
+              "console.log(\"sessionId:\", json.sessionId);",
+              "console.log(\"⚠️ 이후 RPi가 WS /ws/baseline/\" + json.homeId + \" 연결 후 CSI 데이터 전송 필요\");"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"reason\": \"INSTALL\" }", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/baseline/trigger", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "baseline", "trigger"] }
+          }
+        },
+        {
+          "name": "2. ⚠️ [실제 장비] RPi WS 연결 + CSI 전송 + GPU 계산 대기",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] },
+            "description": "⚠️ placeholder. 실제 장비:\n1. RPi가 /ws/baseline/{homeId} 연결\n2. session_start → csi_frame × 12,000 → session_end\n3. baseline.compute → GPU 계산 → baseline.result\n4. DB INSERT + control/baseline MQTT publish\n완료 후 다음 단계 실행."
+          }
+        },
+        {
+          "name": "3. Baseline 현재 메타 확인 (⚠️ GPU 완료 후 실행)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"status=ACTIVE\", () => pm.expect(json.status).to.equal(\"ACTIVE\"));",
+              "pm.test(\"baselineVersion >= 1\", () => pm.expect(json.baselineVersion).to.be.at.least(1));",
+              "pm.test(\"calibratedAt 존재\", () => pm.expect(json.calibratedAt).to.be.a(\"string\"));",
+              "console.log(\"✅ 7.2 Baseline 완료 - version:\", json.baselineVersion);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/baseline", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "baseline"] }
+          }
+        },
+        {
+          "name": "4. Baseline 이력 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"이력 1건 이상\", () => pm.expect(json.items).to.have.length.at.least(1));",
+              "pm.test(\"첫 항목 ACTIVE\", () => pm.expect(json.items[0].status).to.equal(\"ACTIVE\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/baseline/history?page=0&size=20", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "baseline", "history"], "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "[7.3] 화재 이벤트",
+      "description": "전제: [7.1] [7.2] 완료.\n\n⚠️ 화재경보기 MQTT firealarm 발신은 실제 장비 필요. 발신 후 아래 요청 순서대로 실행.",
+      "item": [
+        {
+          "name": "1. ⚠️ [실제 장비] 화재경보기 firealarm MQTT 발신",
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] },
+            "description": "⚠️ placeholder. 화재경보기가 hereo/{homeId}/event/firealarm 토픽에 QoS 1로 발신.\n발신 후 BE가 incident 자동 생성 + control/system START_SCAN 발신.\n500ms 후 다음 단계 실행."
+          }
+        },
+        {
+          "name": "2. 활성 이벤트 조회 (FIRE incident 생성 확인)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"ACTIVE incident 1건\", () => pm.expect(json.items).to.have.length.at.least(1));",
+              "const incident = json.items[0];",
+              "pm.test(\"mode=FIRE\", () => pm.expect(incident.mode).to.equal(\"FIRE\"));",
+              "pm.test(\"status=ACTIVE\", () => pm.expect(incident.status).to.equal(\"ACTIVE\"));",
+              "pm.test(\"ignitionHomeId 일치\", () => pm.expect(incident.ignitionHomeId).to.equal(pm.collectionVariables.get(\"homeId\")));",
+              "pm.collectionVariables.set(\"incidentId\", String(incident.incidentId));",
+              "console.log(\"incidentId:\", incident.incidentId);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents?status=ACTIVE&page=0&size=20", "host": ["{{baseUrl}}"], "path": ["incidents"], "query": [{ "key": "status", "value": "ACTIVE" }, { "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+          }
+        },
+        {
+          "name": "3. 건물 상세 — activeIncident 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"activeIncident 존재\", () => pm.expect(json.activeIncident).to.not.be.null);",
+              "pm.test(\"mode=FIRE\", () => pm.expect(json.activeIncident.mode).to.equal(\"FIRE\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] }
+          }
+        },
+        {
+          "name": "4. 이벤트 상세 — snapshot 확인 (⚠️ occupancy 수신 10초+ 후 실행)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"mode=FIRE\", () => pm.expect(json.mode).to.equal(\"FIRE\"));",
+              "pm.test(\"status=ACTIVE\", () => pm.expect(json.status).to.equal(\"ACTIVE\"));",
+              "pm.test(\"snapshots 존재\", () => pm.expect(json.snapshots).to.have.length.at.least(1));",
+              "console.log(\"snapshot 수:\", json.snapshots.length, \"/ lastUpdatedAt:\", json.lastUpdatedAt);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}"] }
+          }
+        },
+        {
+          "name": "5. 이벤트 종료",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"status=CLOSED\", () => pm.expect(json.status).to.equal(\"CLOSED\"));",
+              "pm.test(\"endedAt 존재\", () => pm.expect(json.endedAt).to.be.a(\"string\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}/close", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}", "close"] }
+          }
+        },
+        {
+          "name": "6. 이벤트 이력 — CLOSED 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "const closed = json.items.find(i => String(i.incidentId) === pm.collectionVariables.get(\"incidentId\"));",
+              "pm.test(\"CLOSED incident 존재\", () => pm.expect(closed).to.not.be.undefined);",
+              "pm.test(\"status=CLOSED\", () => pm.expect(closed.status).to.equal(\"CLOSED\"));",
+              "console.log(\"✅ 7.3 화재 이벤트 완료\");"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents?page=0&size=20", "host": ["{{baseUrl}}"], "path": ["incidents"], "query": [{ "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "[7.4] RESCUE",
+      "description": "전제: [7.1] [7.2] 완료, 활성 incident 없는 상태.\n\n관리자가 수동으로 RESCUE 시작 → 대상 세대에만 occupancy 수신 → 종료.",
+      "item": [
+        {
+          "name": "1. RESCUE 시작",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"202 Accepted\", () => pm.response.to.have.status(202));",
+              "const json = pm.response.json();",
+              "pm.test(\"mode=RESCUE\", () => pm.expect(json.mode).to.equal(\"RESCUE\"));",
+              "pm.test(\"homeId 일치\", () => pm.expect(json.homeId).to.equal(pm.collectionVariables.get(\"homeId\")));",
+              "pm.collectionVariables.set(\"incidentId\", String(json.incidentId));",
+              "console.log(\"RESCUE incidentId:\", json.incidentId);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"reason\": \"주민 요청에 의한 구조 진행\" }", "options": { "raw": { "language": "json" } } },
+            "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/rescue/start", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "rescue", "start"] }
+          }
+        },
+        {
+          "name": "2. 활성 이벤트 — RESCUE 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"ACTIVE incident 존재\", () => pm.expect(json.items).to.have.length.at.least(1));",
+              "pm.test(\"mode=RESCUE\", () => pm.expect(json.items[0].mode).to.equal(\"RESCUE\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents?status=ACTIVE&page=0&size=20", "host": ["{{baseUrl}}"], "path": ["incidents"], "query": [{ "key": "status", "value": "ACTIVE" }, { "key": "page", "value": "0" }, { "key": "size", "value": "20" }] }
+          }
+        },
+        {
+          "name": "3. 건물 상세 — activeIncident.mode=RESCUE 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"activeIncident.mode=RESCUE\", () => pm.expect(json.activeIncident.mode).to.equal(\"RESCUE\"));",
+              "pm.test(\"ignitionHomeId 일치\", () => pm.expect(json.activeIncident.ignitionHomeId).to.equal(pm.collectionVariables.get(\"homeId\")));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/buildings/{{buildingId}}", "host": ["{{baseUrl}}"], "path": ["buildings", "{{buildingId}}"] }
+          }
+        },
+        {
+          "name": "4. RESCUE 종료",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "pm.test(\"status=CLOSED\", () => pm.expect(pm.response.json().status).to.equal(\"CLOSED\"));"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}/close", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}", "close"] }
+          }
+        },
+        {
+          "name": "5. RESCUE 이벤트 상세 — CLOSED 최종 확인",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"status=CLOSED\", () => pm.expect(json.status).to.equal(\"CLOSED\"));",
+              "pm.test(\"mode=RESCUE\", () => pm.expect(json.mode).to.equal(\"RESCUE\"));",
+              "pm.test(\"endedAt 존재\", () => pm.expect(json.endedAt).to.be.a(\"string\"));",
+              "console.log(\"✅ 7.4 RESCUE 완료\");"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "GET", "header": [],
+            "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}"] }
+          }
+        }
+      ]
+    }
+  ]
+}
