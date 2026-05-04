@@ -36,6 +36,9 @@
 #define KEY_PENDING_INTERVAL_MS "int_ms"
 #define KEY_PENDING_GUARD_MS "guard_ms"
 #define KEY_PAIRING_TX "pair_tx"
+#define KEY_SYNC_VALID "sync_valid"
+#define KEY_SYNC_TX_MAC "sync_tx_mac"
+#define KEY_SYNC_SERVER_MS "sync_server_ms"
 
 static const char *TAG = "role_ctrl";
 static node_role_t s_role;
@@ -96,6 +99,79 @@ static void sync_server_time(int64_t server_time_ms)
     s_local_ticks_at_sync = xTaskGetTickCount();
 }
 
+static esp_err_t persist_switch_sync(const uint8_t tx_mac[6], int64_t server_time_ms)
+{
+    if (tx_mac == NULL || server_time_ms <= 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    char tx_mac_str[18];
+    format_mac_string(tx_mac, tx_mac_str);
+    err = nvs_set_u8(handle, KEY_SYNC_VALID, 1);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_str(handle, KEY_SYNC_TX_MAC, tx_mac_str);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_i64(handle, KEY_SYNC_SERVER_MS, server_time_ms);
+    if (err != ESP_OK) goto exit;
+    err = nvs_commit(handle);
+
+exit:
+    nvs_close(handle);
+    return err;
+}
+
+static void clear_switch_sync(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
+        return;
+    }
+
+    nvs_erase_key(handle, KEY_SYNC_VALID);
+    nvs_erase_key(handle, KEY_SYNC_TX_MAC);
+    nvs_erase_key(handle, KEY_SYNC_SERVER_MS);
+    nvs_commit(handle);
+    nvs_close(handle);
+}
+
+static bool load_switch_sync(uint8_t tx_mac[6], int64_t *server_time_ms)
+{
+    nvs_handle_t handle;
+    if (tx_mac == NULL || server_time_ms == NULL) {
+        return false;
+    }
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return false;
+    }
+
+    uint8_t valid = 0;
+    char tx_mac_str[18] = {0};
+    size_t tx_mac_len = sizeof(tx_mac_str);
+    int64_t stored_server_time_ms = 0;
+
+    bool ok =
+        nvs_get_u8(handle, KEY_SYNC_VALID, &valid) == ESP_OK &&
+        valid == 1 &&
+        nvs_get_str(handle, KEY_SYNC_TX_MAC, tx_mac_str, &tx_mac_len) == ESP_OK &&
+        nvs_get_i64(handle, KEY_SYNC_SERVER_MS, &stored_server_time_ms) == ESP_OK &&
+        parse_mac_string(tx_mac_str, tx_mac);
+
+    nvs_close(handle);
+
+    if (!ok) {
+        return false;
+    }
+
+    *server_time_ms = stored_server_time_ms;
+    return true;
+}
+
 static esp_err_t persist_pending_tx_burst(const burst_args_t *args)
 {
     nvs_handle_t handle;
@@ -153,6 +229,9 @@ static void clear_role_control_state(void)
     nvs_erase_key(h, KEY_PENDING_INTERVAL_MS);
     nvs_erase_key(h, KEY_PENDING_GUARD_MS);
     nvs_erase_key(h, KEY_PAIRING_TX);
+    nvs_erase_key(h, KEY_SYNC_VALID);
+    nvs_erase_key(h, KEY_SYNC_TX_MAC);
+    nvs_erase_key(h, KEY_SYNC_SERVER_MS);
     nvs_commit(h);
     nvs_close(h);
     ESP_LOGI(TAG, "role control state cleared from NVS");
@@ -519,6 +598,10 @@ static void handle_switch_role(const cJSON *root)
     sync_server_time((int64_t)j_time->valuedouble);
     memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
     s_has_switch_role_sync = true;
+    esp_err_t sync_err = persist_switch_sync(tx_mac, (int64_t)j_time->valuedouble);
+    if (sync_err != ESP_OK) {
+        ESP_LOGW(TAG, "failed to persist switch sync: %s", esp_err_to_name(sync_err));
+    }
 
     bool addressed_as_rx = false;
     int rx_count = cJSON_GetArraySize(j_rx);
@@ -619,6 +702,9 @@ static void command_listener_task(void *pv)
             } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                 ESP_LOGI(TAG, "STOP received");
                 clear_pending_tx_burst();
+                clear_switch_sync();
+                s_has_switch_role_sync = false;
+                memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
             }
         }
 
@@ -641,6 +727,16 @@ void role_control_resume_pending_state(void)
 {
     burst_args_t pending = {0};
     uint8_t my_mac[6] = {0};
+    uint8_t sync_tx_mac[6] = {0};
+    int64_t sync_server_time_ms = 0;
+
+    if (load_switch_sync(sync_tx_mac, &sync_server_time_ms)) {
+        memcpy(s_current_tx_mac, sync_tx_mac, sizeof(s_current_tx_mac));
+        sync_server_time(sync_server_time_ms);
+        s_has_switch_role_sync = true;
+        ESP_LOGI(TAG, "restored switch sync after reboot (tx=" MACSTR ")", MAC2STR(sync_tx_mac));
+    }
+
     if (!load_pending_tx_burst(&pending)) {
         return;
     }
