@@ -81,6 +81,16 @@ async def main():
         relay.set_mode(new_mode)
         frame_rotation.reset()
         if new_mode == Mode.BASELINE_LEARNING:
+            if not registry.all_nodes():
+                log.info("baseline: no nodes yet - waiting up to 30s for discovery")
+                waited = 0
+                while not registry.all_nodes() and waited < 30:
+                    await asyncio.sleep(2)
+                    waited += 2
+            if not registry.all_nodes():
+                log.warning("baseline: no nodes discovered after 30s - aborting")
+                state.transition("STOP_SCAN", "IDLE")
+                return
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
                 [node.mac for node in candidates],

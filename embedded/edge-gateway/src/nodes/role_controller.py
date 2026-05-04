@@ -71,7 +71,11 @@ class RoleController:
             }
         ).encode()
         try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            bcast = _ctrl_broadcast()
+            for attempt in range(SET_ROLE_RETRY_COUNT):
+                self._sock.sendto(payload, (bcast, CONTROL_PORT))
+                if attempt < SET_ROLE_RETRY_COUNT - 1:
+                    time.sleep(SET_ROLE_RETRY_DELAY_SECS)
             logger.info(
                 "SWITCH_ROLE: tx=%s rx=%s pkts=%d ivl=%dms guard=%dms",
                 tx_mac,
@@ -80,9 +84,13 @@ class RoleController:
                 interval_ms,
                 guard_time_ms,
             )
-            with self._lock:
-                self._pending_tx_mac = tx_mac
-                self._pending_deadline = time.monotonic() + TX_REBOOT_BUDGET_S
+            current_tx = self._registry.get_tx()
+            if current_tx is None or current_tx.mac != tx_mac:
+                with self._lock:
+                    self._pending_tx_mac = tx_mac
+                    self._pending_deadline = time.monotonic() + TX_REBOOT_BUDGET_S
+            else:
+                self._state.observe_baseline_tx(tx_mac)
         except OSError as exc:
             logger.error("SWITCH_ROLE broadcast failed: %s", exc)
 
