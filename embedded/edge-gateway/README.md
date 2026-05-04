@@ -80,6 +80,28 @@ scripts/
   watch_csi_ap.sh
 ```
 
+## Rotation Settings
+
+Current tuning constants:
+
+```python
+TX_ROTATION_TRIGGER = "time"
+TX_ROTATION_INTERVAL_S = 0
+TX_ROTATION_FRAME_THRESHOLD = 400
+BASELINE_DURATION_PER_TX_S = 60.0
+```
+
+These values are public runtime tuning parameters, not secrets. They are currently defined in [config.py](C:\Users\SSAFY\Desktop\SSAFY_14_yujin\3_free_PJT\0_dev\S14P31A206\embedded\edge-gateway\src\core\config.py).
+
+Rotation policy:
+
+- `TX_ROTATION_TRIGGER=time`
+  - rotate by elapsed time
+  - if `TX_ROTATION_INTERVAL_S=0`, the gateway derives the interval from burst time plus reboot/handoff budget
+- `TX_ROTATION_TRIGGER=frames`
+  - rotate after the current TX has produced enough CSI frames received by the RPi
+  - tune with `TX_ROTATION_FRAME_THRESHOLD`
+
 ## Current Network Model
 
 The current embedded design assumes two separate RPi network roles:
@@ -212,6 +234,22 @@ ESP log checkpoints:
 ## Baseline Recording
 
 When the gateway enters `BASELINE_LEARNING`, it now uploads CSI to the baseline WebSocket and also stores raw multi-RX CSI locally on the RPi.
+
+Baseline session behavior:
+
+- trigger topic: `hereo/{home_id}/control/system`
+- trigger payload: `{ "command": "START_SCAN", "mode": "BASELINE_LEARNING" }`
+- gateway behavior:
+  - opens the baseline WebSocket session
+  - uploads raw CSI frames to the server
+  - stores the same frames locally on the RPi
+  - keeps the session alive for approximately `number_of_tx_nodes * BASELINE_DURATION_PER_TX_S`
+  - returns to `IDLE` after the session ends
+
+Baseline final values are not computed on the RPi.
+
+- the GPU/server computes the baseline after the WebSocket upload finishes
+- the server later publishes the final result on MQTT `hereo/{home_id}/control/baseline`
 
 Local recordings are written under:
 

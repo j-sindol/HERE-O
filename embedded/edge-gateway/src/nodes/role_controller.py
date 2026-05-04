@@ -146,6 +146,12 @@ class RoleController:
                 self._pending_deadline = 0.0
         return False
 
+    def is_switch_in_progress(self) -> bool:
+        with self._lock:
+            pending_tx_mac = self._pending_tx_mac
+            pending_deadline = self._pending_deadline
+        return bool(pending_tx_mac and time.monotonic() <= pending_deadline)
+
     def rotate_tx(self) -> str | None:
         if self._switch_in_progress():
             return None

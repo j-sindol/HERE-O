@@ -7,6 +7,8 @@ from pathlib import Path
 from core.config import (
     HEALTHCHECK_SECS,
     OCCUPANCY_SECS,
+    TX_ROTATION_FRAME_THRESHOLD,
+    TX_ROTATION_TRIGGER,
     TX_ROTATION_INTERVAL_S,
     TX_REBOOT_BUDGET_S,
     TDM_PACKET_COUNT,
@@ -15,6 +17,7 @@ from core.config import (
 )
 from core.relay import RelayController
 from core.state import Mode, State
+from core.tx_rotation import FrameRotationController
 from core.store import load_home_id, load_layout
 from nodes.node_discovery import NodeDiscovery
 from nodes.pairing_manager import PairingManager
@@ -24,6 +27,7 @@ from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
 from pipeline.inference import InferenceEngine
 from uplink.baseline_recorder import BaselineRecorder
+from uplink.baseline_session import BaselineSessionController
 from uplink.mqtt_client import MQTTClient
 from uplink.ws_uploader import BaselineUploader
 
@@ -57,6 +61,7 @@ async def main():
     node_tracker = NodeTracker()
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
+    frame_rotation = FrameRotationController(state, registry, role_controller)
     pairing = PairingManager(registry, role_controller)
     discovery = NodeDiscovery(
         registry,
@@ -74,13 +79,14 @@ async def main():
 
     async def on_mode_change(new_mode: str):
         relay.set_mode(new_mode)
+        frame_rotation.reset()
         if new_mode == Mode.BASELINE_LEARNING:
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
                 [node.mac for node in candidates],
                 tx_node.mac if tx_node else None,
             )
-            asyncio.create_task(_run_baseline(state, ws_queue, record_queue))
+            asyncio.create_task(_run_baseline(state, relay, role_controller, ws_queue, record_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             _assign_roles(registry, role_controller)
         elif new_mode == Mode.IDLE:
@@ -127,6 +133,11 @@ async def main():
                 )
 
     async def tx_rotation_loop():
+        if TX_ROTATION_TRIGGER == "frames":
+            log.info("TX rotation trigger: frames (threshold=%d)", TX_ROTATION_FRAME_THRESHOLD)
+            while True:
+                await asyncio.sleep(3600)
+
         interval = TX_ROTATION_INTERVAL_S
         if interval <= 0:
             # burst 시간 + ESP 재부팅/AP 전환/wlan0 재연결 여유
@@ -138,7 +149,15 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue)
+    await start_csi_receiver(
+        node_tracker,
+        registry,
+        engine,
+        state,
+        ws_queue,
+        record_queue,
+        on_resolved_frame=lambda tx_esp, rx_esp, frame: frame_rotation.observe_frame(tx_esp),
+    )
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -156,13 +175,30 @@ async def main():
         log.info("gateway stopped")
 
 
-async def _run_baseline(state: State, ws_queue: asyncio.Queue, record_queue: asyncio.Queue):
+async def _run_baseline(
+    state: State,
+    relay: RelayController,
+    role_controller: RoleController,
+    ws_queue: asyncio.Queue,
+    record_queue: asyncio.Queue,
+):
     uploader = BaselineUploader(state)
     recorder = BaselineRecorder(state)
-    await asyncio.gather(
-        uploader.run(ws_queue),
-        recorder.run(record_queue),
-    )
+    controller = BaselineSessionController(state)
+
+    uploader_task = asyncio.create_task(uploader.run(ws_queue))
+    recorder_task = asyncio.create_task(recorder.run(record_queue))
+    controller_task = asyncio.create_task(controller.run())
+
+    try:
+        await controller_task
+    finally:
+        await ws_queue.put(None)
+        await record_queue.put(None)
+        await asyncio.gather(uploader_task, recorder_task, return_exceptions=True)
+
+    role_controller.stop_all()
+    relay.set_mode(Mode.IDLE)
     state.transition("STOP_SCAN", "IDLE")
     log.info("baseline session complete - mode -> IDLE")
 

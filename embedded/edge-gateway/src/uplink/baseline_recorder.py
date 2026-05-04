@@ -78,8 +78,8 @@ class BaselineRecorder:
 
     def _make_record(self, raw: dict, hid: str) -> dict:
         self._seq += 1
-        tx_esp = raw.get("tx_esp_num")
-        rx_esp = raw.get("rx_esp_num")
+        tx_node_id = raw.get("tx_node_id", raw.get("tx_esp_num"))
+        rx_node_id = raw.get("rx_node_id", raw.get("rx_esp_num"))
         return {
             "type": "csi_frame",
             "home_id": hid,
@@ -91,9 +91,12 @@ class BaselineRecorder:
             "rssi": raw.get("rssi", 0),
             "tx_mac": raw.get("tx_mac"),
             "rx_mac": raw.get("rx_mac"),
-            "tx_esp_num": tx_esp,
-            "rx_esp_num": rx_esp,
-            "esp_num": tx_esp,
-            "link_id": f"link_{tx_esp}_to_{rx_esp}",
+            "tx_esp_num": raw.get("tx_esp_num", tx_node_id),
+            "rx_esp_num": raw.get("rx_esp_num", rx_node_id),
+            "tx_node_id": tx_node_id,
+            "rx_node_id": rx_node_id,
+            "esp_num": raw.get("tx_esp_num", tx_node_id),
+            "link_id": raw.get("link_id") or f"node_{tx_node_id}_to_node_{rx_node_id}",
+            "legacy_link_id": raw.get("legacy_link_id"),
             "iq": raw.get("raw_csi", []),
         }

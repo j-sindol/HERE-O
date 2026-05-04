@@ -20,6 +20,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         state: State,
         ws_queue: asyncio.Queue,
         record_queue: asyncio.Queue,
+        on_resolved_frame=None,
     ):
         self._tracker = node_tracker
         self._registry = registry
@@ -27,6 +28,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._state = state
         self._ws_queue = ws_queue
         self._record_queue = record_queue
+        self._on_resolved_frame = on_resolved_frame
 
     def datagram_received(self, data: bytes, addr):
         try:
@@ -48,11 +50,17 @@ class _CsiProtocol(asyncio.DatagramProtocol):
 
         self._tracker.update(rx_esp)
         self._engine.push(tx_esp, rx_esp, csi)
+        if self._on_resolved_frame is not None:
+            self._on_resolved_frame(tx_esp, rx_esp, frame)
 
         if self._state.mode == Mode.BASELINE_LEARNING:
+            link_id = f"node_{tx_esp}_to_node_{rx_esp}"
             frame["tx_esp_num"] = tx_esp
             frame["rx_esp_num"] = rx_esp
-            frame["link_id"] = f"link_{tx_esp}_to_{rx_esp}"
+            frame["tx_node_id"] = tx_esp
+            frame["rx_node_id"] = rx_esp
+            frame["link_id"] = link_id
+            frame["legacy_link_id"] = f"link_{tx_esp}_to_{rx_esp}"
             frame["cycle_index"] = self._state.baseline_cycle_index
             frame["cycle_tx_mac"] = self._state.baseline_current_tx_mac or tx
             try:
@@ -75,10 +83,19 @@ async def start_csi_receiver(
     state: State,
     ws_queue: asyncio.Queue,
     record_queue: asyncio.Queue,
+    on_resolved_frame=None,
 ):
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(
-        lambda: _CsiProtocol(node_tracker, registry, engine, state, ws_queue, record_queue),
+        lambda: _CsiProtocol(
+            node_tracker,
+            registry,
+            engine,
+            state,
+            ws_queue,
+            record_queue,
+            on_resolved_frame=on_resolved_frame,
+        ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
     )
     log.info("CSI receiver on UDP %d", CSI_UDP_PORT)
