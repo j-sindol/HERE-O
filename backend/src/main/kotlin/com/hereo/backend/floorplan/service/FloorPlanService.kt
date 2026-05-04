@@ -113,10 +113,18 @@ class FloorPlanService(
         }
         plan.ocrStatus = FloorPlan.OcrStatus.PROCESSING
 
+        val s3ImageUrl = s3Presigner.presignGetObject { presign ->
+            presign.signatureDuration(Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds))
+                .getObjectRequest { get ->
+                    get.bucket(awsS3Properties.s3.bucket).key(plan.s3ImageKey)
+                }
+        }.url().toString()
+
         val message = OcrRequestMessage(
             floorPlanId = plan.floorPlanId!!,
             buildingId = plan.buildingId,
             s3ImageKey = plan.s3ImageKey,
+            s3ImageUrl = s3ImageUrl,
             requestedAt = OffsetDateTime.now(ZoneOffset.UTC),
         )
         TransactionSynchronizationManager.registerSynchronization(
