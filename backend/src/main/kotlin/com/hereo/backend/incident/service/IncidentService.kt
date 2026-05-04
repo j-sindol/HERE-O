@@ -72,8 +72,12 @@ class IncidentService(
             // ACTIVE 이벤트에 스냅샷이 없는 동안은 LiveStateCache로 보정
             val useLiveCache = i.status == Incident.Status.ACTIVE && snaps.isEmpty()
             val liveStates = if (useLiveCache) {
-                homeRepository
+                // RESCUE 모드는 originHomeId 단독 스캔 — 다른 home의 캐시 데이터 오염 방지
+                val homes = homeRepository
                     .findAllByBuildingIdAndDeletedAtIsNullOrderByFloorNumberAscHomeSeqAsc(i.buildingId)
+                val scanHomeIds = if (i.mode == Incident.Mode.RESCUE) setOf(i.originHomeId)
+                                  else homes.map { it.homeId }.toSet()
+                homes.filter { it.homeId in scanHomeIds }
                     .mapNotNull { liveStateCache.get(it.homeId) }
             } else emptyList()
             IncidentItem(
