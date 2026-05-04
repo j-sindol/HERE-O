@@ -49,11 +49,17 @@ ocr = [
 ]
 # Seed/demo floorplan 추출 (5-9, S14P31A206-432) — SSAFY PPT → PNG
 # 설치: uv sync --extra floorplan-prep
-# S3 직접 업로드 extra 는 의도적으로 미정의 — 사용자 도면 등록은 BE presigned URL flow
-# (POST /floor-plans/presigned-url → Client PUT → POST /floor-plans/{id}/commit) 로 위임.
-# AI 측 boto3 의존은 OCR worker (RabbitMQ consumer + S3 GET) 별도 task 신설 시 도입.
 floorplan-prep = [
     "python-pptx>=0.6,<2.0",
+]
+# M4 OCR worker (5-10, S14P31A206-440) — RabbitMQ + S3 + MongoDB
+# 설치: uv sync --extra floorplan-worker
+# BE OcrRequestMessage consume → S3 GET → M4 pipeline → MongoDB INSERT → ocr.result publish
+floorplan-worker = [
+    "pika>=1.3,<2.0",       # RabbitMQ AMQP client (BE Spring AMQP 정합)
+    "boto3>=1.34",           # S3 GetObject (presigned 또는 IAM)
+    "pymongo>=4.6",          # MongoDB INSERT (camelCase keys, BE 정합)
+    "python-dotenv>=1.0",    # .env 로드
 ]
 
 [dependency-groups]
