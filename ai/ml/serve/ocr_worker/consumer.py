@@ -12,6 +12,8 @@ ack 정책 (5-10 정책 유지):
 """
 from __future__ import annotations
 
+
+import re
 import json
 import logging
 import time
@@ -22,6 +24,34 @@ from ml.datasets import OcrRequestMessage
 from .config import WssSettings
 
 log = logging.getLogger(__name__)
+
+
+_OCR_REQUEST_FIELDS = {
+    "floor_plan_id",
+    "building_id",
+    "s3_image_key",
+    "requested_at",
+    "schema_version",
+}
+
+
+def _camel_to_snake(key: str) -> str:
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).lower()
+
+
+def _normalize_ocr_request_payload(payload: dict) -> dict:
+    """BE camelCase → snake_case + 모델 외 필드 drop.
+
+    BE Kotlin Jackson 기본 직렬화가 camelCase 라 AI Pydantic 모델(snake_case)
+    과 키 이름이 어긋남. 또 BE 가 s3ImageUrl 같이 모델에 없는 필드도 같이
+    보내므로 알려진 필드만 keep.
+    """
+    out: dict = {}
+    for raw_key, value in payload.items():
+        snake_key = _camel_to_snake(raw_key)
+        if snake_key in _OCR_REQUEST_FIELDS:
+            out[snake_key] = value
+    return out
 
 MessageHandler = Callable[[OcrRequestMessage], None]
 
@@ -42,11 +72,14 @@ def _import_stomp():
 def _make_wss_connection(settings: WssSettings):
     """stomp.WSStompConnection 생성 (CONNECT 미수행, 호출자가 connect)."""
     _, WSStompConnection = _import_stomp()
-    return WSStompConnection(
+    conn = WSStompConnection(
         host_and_ports=[(settings.host, settings.port)],
         ws_path=settings.path,
-        use_ssl=settings.use_ssl,
+        vhost=settings.vhost,
     )
+    if settings.use_ssl:
+        conn.set_ssl(for_hosts=[(settings.host, settings.port)])
+    return conn
 
 
 class _OcrRequestListener:
@@ -80,6 +113,7 @@ class _OcrRequestListener:
 
         # BE 가 schema_version 안 보내므로 기본값 적용
         payload.setdefault("schema_version", "1.0.0")
+        payload = _normalize_ocr_request_payload(payload)
         try:
             msg = OcrRequestMessage.model_validate(payload)
         except Exception as exc:  # noqa: BLE001
@@ -106,7 +140,7 @@ class _OcrRequestListener:
         if not message_id:
             return
         try:
-            self.connection.ack(message_id, self.subscription_id)
+            self.connection.ack(message_id)
         except Exception:  # noqa: BLE001
             log.exception("ack fail: message_id=%s", message_id)
 

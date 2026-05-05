@@ -33,11 +33,14 @@ def _import_stomp():
 
 def _make_wss_connection(settings: WssSettings):
     WSStompConnection = _import_stomp()
-    return WSStompConnection(
+    conn = WSStompConnection(
         host_and_ports=[(settings.host, settings.port)],
         ws_path=settings.path,
-        use_ssl=settings.use_ssl,
+        vhost=settings.vhost,
     )
+    if settings.use_ssl:
+        conn.set_ssl(for_hosts=[(settings.host, settings.port)])
+    return conn
 
 
 class OcrResultPublishError(Exception):
