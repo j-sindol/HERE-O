@@ -58,11 +58,13 @@ class OcrResultProducer:
         if self._connection is not None:
             return self._connection
         conn = _make_wss_connection(self.settings)
+        # heartbeats=(60000, 60000): RabbitMQ Web-STOMP idle disconnect 회피
         conn.connect(
             self.settings.user,
             self.settings.password,
             wait=True,
             host=self.settings.vhost,
+            heartbeats=(60000, 60000),
         )
         self._connection = conn
         return self._connection

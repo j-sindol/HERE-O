@@ -193,11 +193,13 @@ class OcrRequestConsumer:
         conn.set_listener("ocr.request", listener)
 
         # CONNECT — RabbitMQ Web-STOMP 는 user/pass 필수
+        # heartbeats=(60000, 60000): RabbitMQ Web-STOMP idle disconnect (1분) 회피
         conn.connect(
             self.settings.user,
             self.settings.password,
             wait=True,
             host=self.settings.vhost,
+            heartbeats=(60000, 60000),
         )
 
         # SUBSCRIBE — ack=client (수동 ack), prefetch 는 STOMP `prefetch-count` header
