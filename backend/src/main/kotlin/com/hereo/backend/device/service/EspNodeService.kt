@@ -42,7 +42,7 @@ class EspNodeService(
             throw BusinessException(DeviceErrorCode.DUPLICATE_ESP_NUM)
         }
 
-        val saved = espNodeRepository.saveAll(
+        val saved = espNodeRepository.saveAllAndFlush(
             request.nodes.map { node ->
                 EspNode(
                     homeId = home.homeId,
