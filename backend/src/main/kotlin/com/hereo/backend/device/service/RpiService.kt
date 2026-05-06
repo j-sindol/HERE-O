@@ -31,7 +31,7 @@ class RpiService(
             throw BusinessException(DeviceErrorCode.RPI_ALREADY_REGISTERED)
         }
 
-        val saved = rpiDeviceRepository.save(
+        val saved = rpiDeviceRepository.saveAndFlush(
             RpiDevice(
                 rpiDeviceId = request.rpiDeviceId,
                 homeId = home.homeId,
@@ -50,5 +50,15 @@ class RpiService(
             registeredAt = saved.registeredAt!!,
             homeAssignmentPublished = published,
         )
+    }
+
+    @Transactional
+    fun delete(homeId: String) {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(DeviceErrorCode.HOME_NOT_FOUND)
+        val rpi = rpiDeviceRepository.findByHomeId(home.homeId)
+            ?: throw BusinessException(DeviceErrorCode.RPI_NOT_FOUND)
+        rpiDeviceRepository.delete(rpi)
+        homeAssignmentPublisher.clearRetained(rpi.rpiDeviceId)
     }
 }

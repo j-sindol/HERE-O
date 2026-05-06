@@ -14,6 +14,7 @@ import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFacto
 import org.springframework.amqp.rabbit.connection.ConnectionFactory
 import org.springframework.amqp.rabbit.core.RabbitTemplate
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Primary
@@ -40,8 +41,9 @@ class RabbitMqConfiguration {
         .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     @Bean
-    fun jackson2JsonMessageConverter(rabbitObjectMapper: ObjectMapper): Jackson2JsonMessageConverter =
-        Jackson2JsonMessageConverter(rabbitObjectMapper)
+    fun jackson2JsonMessageConverter(
+        @Qualifier("rabbitObjectMapper") rabbitObjectMapper: ObjectMapper,
+    ): Jackson2JsonMessageConverter = Jackson2JsonMessageConverter(rabbitObjectMapper)
 
     @Bean
     fun rabbitTemplate(
