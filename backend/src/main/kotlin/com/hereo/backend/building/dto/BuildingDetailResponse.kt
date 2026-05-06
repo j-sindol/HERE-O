@@ -47,6 +47,7 @@ data class BuildingDetailResponse(
         val floorPlanId: Long,
         val category: String,
         val typeCode: String,
+        val ocrStatus: String,
         val polygonJson: Any?,
     )
 }
