@@ -77,6 +77,15 @@ class MQTTClient:
             return
         log.info("MQTT connected to %s:%d", MQTT_BROKER, MQTT_PORT)
         client.subscribe(f"hereo/device/{DEVICE_SERIAL}/home-assignment", qos=1)
+        if hid := self.state.home_id:
+            client.subscribe(
+                [
+                    (f"hereo/{hid}/control/system", 1),
+                    (f"hereo/{hid}/control/baseline", 1),
+                    (f"hereo/{hid}/control/layout", 1),
+                ]
+            )
+            log.info("re-subscribed to control topics (home_id=%s)", hid)
 
     def _on_disconnect(self, client, userdata, rc):
         log.warning("MQTT disconnected (rc=%d) - paho will auto-reconnect", rc)

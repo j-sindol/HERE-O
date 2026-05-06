@@ -3,19 +3,26 @@ import logging
 import socket
 import threading
 
-from core.config import DISCOVERY_PORT
+from core.config import DEVICE_SERIAL, DISCOVERY_PORT
 from nodes.node_registry import NodeRegistry, NodeRole
 
 logger = logging.getLogger(__name__)
 
 
 class NodeDiscovery:
-    """Listen for HELLO packets and keep the node registry fresh."""
+    """Listen for HELLO / BUTTON_EVENT / PROVISION_AND_PAIR_REQUEST on UDP 9000."""
 
-    def __init__(self, registry: NodeRegistry, on_pairing_signal=None, on_hello=None) -> None:
+    def __init__(
+        self,
+        registry: NodeRegistry,
+        on_pairing_signal=None,
+        on_hello=None,
+        on_provision_request=None,
+    ) -> None:
         self._registry = registry
         self._on_pairing_signal = on_pairing_signal
         self._on_hello = on_hello
+        self._on_provision_request = on_provision_request
         self._sock: socket.socket | None = None
         self._running = False
 
@@ -25,16 +32,14 @@ class NodeDiscovery:
             data = json.loads(payload)
             msg_type = str(data.get("type", "HELLO")).upper()
             mac = str(data.get("mac", "")).strip().upper()
+            if msg_type == "PROVISION_AND_PAIR_REQUEST":
+                return {"type": msg_type, "mac": mac, "ip": src_ip}
             if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
-                return {"type": msg_type, "mac": mac}
+                device_serial = str(data.get("device_serial", "")).strip()
+                return {"type": msg_type, "mac": mac, "device_serial": device_serial}
             role_str = str(data.get("role", "")).upper()
             role = NodeRole.TX if role_str == "TX" else NodeRole.RX
-            return {
-                "type": msg_type,
-                "ip": src_ip,
-                "mac": mac,
-                "role": role,
-            }
+            return {"type": msg_type, "ip": src_ip, "mac": mac, "role": role}
         except (json.JSONDecodeError, TypeError, ValueError):
             return None
 
@@ -42,15 +47,31 @@ class NodeDiscovery:
         assert self._sock is not None
         while self._running:
             try:
-                data, (src_ip, _) = self._sock.recvfrom(256)
+                data, (src_ip, _) = self._sock.recvfrom(512)
                 payload = data.decode(errors="ignore").strip()
                 msg = self._parse(payload, src_ip)
                 if not msg:
                     continue
-                if msg["type"] in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
+
+                msg_type = msg["type"]
+
+                if msg_type == "PROVISION_AND_PAIR_REQUEST":
+                    logger.info("provision request: mac=%s ip=%s", msg["mac"], msg["ip"])
+                    if self._on_provision_request:
+                        self._on_provision_request(msg["mac"], msg["ip"])
+                    continue
+
+                if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
+                    ds = msg.get("device_serial", "")
+                    if ds and ds.lower() != DEVICE_SERIAL.lower():
+                        logger.debug(
+                            "button event ignored: device_serial mismatch (got=%s)", ds
+                        )
+                        continue
                     if self._on_pairing_signal:
                         self._on_pairing_signal(msg["mac"])
                     continue
+
                 ip = msg["ip"]
                 mac = msg["mac"]
                 role = msg["role"]
