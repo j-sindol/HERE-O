@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0.0",
+  "request_id": "req-test-0001",
+  "building_id": "bld-001",
+  "household_id": "hh-001",
+  "mode": "normal",
+  "window_start_ms": 1714944000000,
+  "window_end_ms": 1714944001000,
+  "frames": [
+    {
+      "schema_version": "1.0.0",
+      "building_id": "bld-001",
+      "household_id": "hh-001",
+      "node_id": 1,
+      "link_id": "1-2",
+      "timestamp_ms": 1714944000500,
+      "sequence_number": 1,
+      "subcarrier_count": 4,
+      "amplitude": [1.0, 2.0, 3.0, 4.0],
+      "phase": [0.1, 0.2, 0.3, 0.4],
+      "channel": 6,
+      "rssi_dbm": -50,
+      "antenna_index": 0,
+      "bandwidth_mhz": 20
+    }
+  ],
+  "gas_readings": [],
+  "ftm_readings": [],
+  "radar_readings": [],
+  "requested_models": ["m1", "m2", "m3"]
+}
