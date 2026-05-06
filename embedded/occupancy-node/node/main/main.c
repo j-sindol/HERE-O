@@ -13,6 +13,8 @@
 #include "nvs_flash.h"
 
 static const char *TAG = "main";
+static node_role_t s_runtime_role = NODE_ROLE_RX;
+static bool s_runtime_rx_onboarded_mode = false;
 
 static void log_network_config(node_role_t role)
 {
@@ -41,13 +43,61 @@ static void handle_csi_summary(const csi_measurement_summary_t *summary)
         return;
     }
 
-    // tx_mac and unix_ms come from role_control (updated on each SWITCH_ROLE).
     role_control_get_current_tx_mac(tx_mac);
     data_sender_send_csi_summary(
         summary,
         tx_mac,
         role_control_get_unix_ms()
     );
+}
+
+static esp_err_t start_rx_runtime(bool onboarded)
+{
+    s_runtime_rx_onboarded_mode = onboarded;
+    if (onboarded) {
+        wifi_frame_sync_reset();
+        ESP_ERROR_CHECK(baseline_storage_init());
+        ESP_ERROR_CHECK(data_sender_init());
+        return csi_measurement_start(handle_csi_summary);
+    }
+
+    return role_control_start_discovery_network();
+}
+
+static esp_err_t stop_rx_runtime(bool onboarded)
+{
+    (void)onboarded;
+    if (s_runtime_rx_onboarded_mode) {
+        ESP_ERROR_CHECK(data_sender_deinit());
+        return csi_measurement_stop();
+    }
+
+    return role_control_stop_discovery_network();
+}
+
+static esp_err_t apply_runtime_role(node_role_t new_role)
+{
+    bool onboarded = role_control_is_onboarded();
+
+    if (s_runtime_role == new_role) {
+        return ESP_OK;
+    }
+
+    if (s_runtime_role == NODE_ROLE_TX) {
+        ESP_ERROR_CHECK(signal_transmitter_stop());
+    } else {
+        ESP_ERROR_CHECK(stop_rx_runtime(onboarded));
+    }
+
+    if (new_role == NODE_ROLE_TX) {
+        ESP_ERROR_CHECK(signal_transmitter_start());
+    } else {
+        ESP_ERROR_CHECK(start_rx_runtime(onboarded));
+    }
+
+    s_runtime_role = new_role;
+    ESP_LOGI(TAG, "runtime role switched to %s", role_manager_role_name(new_role));
+    return ESP_OK;
 }
 
 static void initialize_nvs(void)
@@ -63,27 +113,33 @@ static void initialize_nvs(void)
 void app_main(void)
 {
     initialize_nvs();
+    ESP_ERROR_CHECK(esp_netif_init());
 
-    node_role_t role = role_manager_get();
-    ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
-    log_network_config(role);
-
-    if (role == NODE_ROLE_TX) {
-        // signal_transmitter_start owns its own netif + event loop + WiFi AP.
-        // It does NOT start autonomous broadcasting — waits for SWITCH_ROLE.
-        ESP_ERROR_CHECK(signal_transmitter_start());
-    } else {
-        ESP_ERROR_CHECK(esp_netif_init());
-        ESP_ERROR_CHECK(esp_event_loop_create_default());
-
-        wifi_frame_sync_reset();
-        ESP_ERROR_CHECK(baseline_storage_init());
-        ESP_ERROR_CHECK(data_sender_init());
-        ESP_ERROR_CHECK(csi_measurement_start(handle_csi_summary));
+    esp_err_t loop_err = esp_event_loop_create_default();
+    if (loop_err != ESP_OK && loop_err != ESP_ERR_INVALID_STATE) {
+        ESP_ERROR_CHECK(loop_err);
     }
 
-    // role_control binds the command socket and broadcasts HELLO with canonical MAC identity.
-    // First HELLO is sent immediately; subsequent ones every 10 s.
+    node_role_t role = role_manager_get();
+    node_role_t boot_override_role = NODE_ROLE_RX;
+    if (role_control_consume_boot_role_override(&boot_override_role)) {
+        role = boot_override_role;
+        ESP_LOGI(TAG, "boot role override applied: %s", role_manager_role_name(role));
+    }
+
+    bool onboarded = role_control_is_onboarded();
+    ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
+    ESP_LOGI(TAG, "onboarded=%s", onboarded ? "true" : "false");
+    log_network_config(role);
+
+    s_runtime_role = role;
+    if (role == NODE_ROLE_TX) {
+        ESP_ERROR_CHECK(signal_transmitter_start());
+    } else {
+        ESP_ERROR_CHECK(start_rx_runtime(onboarded));
+    }
+
+    role_control_set_role_change_callback(apply_runtime_role);
     role_control_start(role);
     role_control_resume_pending_state();
 }

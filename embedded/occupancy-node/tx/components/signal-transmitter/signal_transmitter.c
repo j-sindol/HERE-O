@@ -17,10 +17,32 @@
 #include "lwip/sockets.h"
 
 #include "node_config.h"
+#include "role_control.h"
 
 static const char *TAG = "signal_tx";
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
+static esp_netif_t *s_sta_netif = NULL;
+static bool s_wifi_started = false;
+
+static bool parse_mac_string_local(const char *text, uint8_t mac[6])
+{
+    unsigned int parts[6] = {0};
+    if (text == NULL || mac == NULL) {
+        return false;
+    }
+
+    if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x",
+               &parts[0], &parts[1], &parts[2],
+               &parts[3], &parts[4], &parts[5]) != 6) {
+        return false;
+    }
+
+    for (int i = 0; i < 6; i++) {
+        mac[i] = (uint8_t)parts[i];
+    }
+    return true;
+}
 
 static void set_debug_led_level(bool on)
 {
@@ -52,43 +74,79 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         return;
     }
 
-    if (id == WIFI_EVENT_AP_STACONNECTED) {
-        wifi_event_ap_staconnected_t *ev = (wifi_event_ap_staconnected_t *)data;
-        ESP_LOGI(TAG, "station joined: " MACSTR " aid=%d", MAC2STR(ev->mac), ev->aid);
-    } else if (id == WIFI_EVENT_AP_STADISCONNECTED) {
-        wifi_event_ap_stadisconnected_t *ev = (wifi_event_ap_stadisconnected_t *)data;
-        ESP_LOGI(TAG, "station left:   " MACSTR " aid=%d", MAC2STR(ev->mac), ev->aid);
+    if (id == WIFI_EVENT_STA_START) {
+        if (!s_wifi_started) {
+            return;
+        }
+        esp_err_t err = esp_wifi_connect();
+        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
+            ESP_LOGE(TAG, "TX connect failed on start: %s", esp_err_to_name(err));
+        }
+    } else if (id == WIFI_EVENT_STA_CONNECTED) {
+        wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)data;
+        ESP_LOGI(TAG, "TX connected: bssid=" MACSTR " ch=%u", MAC2STR(ev->bssid), ev->channel);
+    } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (!s_wifi_started) {
+            return;
+        }
+        ESP_LOGW(TAG, "TX disconnected, retrying");
+        esp_err_t err = esp_wifi_connect();
+        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
+            ESP_LOGE(TAG, "TX reconnect failed: %s", esp_err_to_name(err));
+        }
     }
 }
 
 esp_err_t signal_transmitter_start(void)
 {
-    const occupancy_ap_config_t *ap = node_config_get_ap_config();
+    const occupancy_sta_config_t *sta = node_config_get_sta_config();
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
     const occupancy_radio_config_t *radio = node_config_get_radio_config();
+    char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN] = {0};
+    char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN] = {0};
+    char bssid[18] = {0};
+    bool has_onboarding_wifi = role_control_get_onboarding_wifi(
+        ssid, sizeof(ssid),
+        password, sizeof(password),
+        bssid, sizeof(bssid)
+    );
 
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_create_default_wifi_ap();
+    esp_err_t err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+    if (s_sta_netif == NULL) {
+        s_sta_netif = esp_netif_create_default_wifi_sta();
+    }
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init));
+    err = esp_wifi_init(&init);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 
-    wifi_config_t cfg = {
-        .ap = {
-            .ssid_len = strlen(ap->ssid),
-            .channel = ap->channel,
-            .authmode = ap->authmode,
-            .max_connection = ap->max_connection,
-        },
-    };
-    strncpy((char *)cfg.ap.ssid, ap->ssid, sizeof(cfg.ap.ssid));
-    strncpy((char *)cfg.ap.password, ap->password, sizeof(cfg.ap.password));
+    wifi_config_t cfg = {.sta = {}};
+    strncpy((char *)cfg.sta.ssid, has_onboarding_wifi ? ssid : sta->ssid, sizeof(cfg.sta.ssid));
+    strncpy((char *)cfg.sta.password, has_onboarding_wifi ? password : sta->password, sizeof(cfg.sta.password));
+    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    if (has_onboarding_wifi) {
+        uint8_t bssid_bytes[6] = {0};
+        if (parse_mac_string_local(bssid, bssid_bytes)) {
+            memcpy(cfg.sta.bssid, bssid_bytes, sizeof(cfg.sta.bssid));
+            cfg.sta.bssid_set = 1;
+        }
+    }
 
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+    s_wifi_started = true;
     initialize_debug_led();
     set_debug_led_level(true);
 
@@ -109,8 +167,34 @@ esp_err_t signal_transmitter_start(void)
     s_dest.sin_port = htons(udp->uplink_port);
     s_dest.sin_addr.s_addr = htonl(INADDR_BROADCAST);
 
-    ESP_LOGI(TAG, "AP ready: ssid=%s ch=%u (waiting for SWITCH_ROLE)", ap->ssid, ap->channel);
+    ESP_LOGI(TAG, "TX ready on RPi AP: ssid=%s ch=%u", has_onboarding_wifi ? ssid : sta->ssid, sta->channel);
     vTaskDelay(pdMS_TO_TICKS(udp->startup_delay_ms));
+    return ESP_OK;
+}
+
+esp_err_t signal_transmitter_stop(void)
+{
+    if (s_sock >= 0) {
+        close(s_sock);
+        s_sock = -1;
+    }
+
+    set_debug_led_level(false);
+    esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler);
+
+    if (s_wifi_started) {
+        esp_wifi_stop();
+        s_wifi_started = false;
+    }
+    esp_wifi_deinit();
+
+    if (s_sta_netif != NULL) {
+        esp_netif_destroy(s_sta_netif);
+        s_sta_netif = NULL;
+    }
+
+    memset(&s_dest, 0, sizeof(s_dest));
+    ESP_LOGI(TAG, "TX runtime stopped");
     return ESP_OK;
 }
 
