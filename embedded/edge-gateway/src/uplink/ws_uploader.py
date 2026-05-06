@@ -39,7 +39,7 @@ class BaselineUploader:
                 return
 
     async def _session(self, url: str, hid: str, queue: asyncio.Queue):
-        async with websockets.connect(url, subprotocols=["hereo.baseline.v1"]) as ws:
+        async with websockets.connect(url) as ws:
             log.info("WS connected: %s", url)
 
             await ws.send(
@@ -78,6 +78,10 @@ class BaselineUploader:
                 log.warning("CSI queue timeout - ending session")
             finally:
                 recv_task.cancel()
+                try:
+                    await recv_task
+                except asyncio.CancelledError:
+                    pass
 
             await ws.send(
                 json.dumps(

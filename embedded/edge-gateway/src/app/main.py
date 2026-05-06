@@ -185,10 +185,5 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
     candidates = [node for node in nodes if node.esp_num is not None] or nodes
     tx_node = next((node for node in candidates if node.role == NodeRole.TX), candidates[0])
     rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
-    if tx_node.role == NodeRole.TX and all(
-        node.mac == tx_node.mac or node.role == NodeRole.RX for node in candidates
-    ):
-        log.info("role assignment skipped: current TX/RX layout already matches")
-        return tx_node, candidates
     role_controller.switch_role(tx_node.mac, rx_macs)
     return tx_node, candidates

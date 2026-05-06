@@ -43,6 +43,7 @@ class PairingManager:
                 len(saved),
             )
             if self._selected_initial_tx_mac:
+                self._registry.set_role(self._selected_initial_tx_mac, NodeRole.TX)
                 log.info(
                     "initial TX restored (%s -> %s)",
                     self._home_id,

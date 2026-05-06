@@ -61,6 +61,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
             return
 
         self._tracker.update(rx_esp)
+        log.info("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)  # 추가
+
         self._engine.push(tx_esp, rx_esp, csi)
 
         if self._frame_grouper is not None:
