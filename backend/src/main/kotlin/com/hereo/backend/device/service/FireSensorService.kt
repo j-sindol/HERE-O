@@ -31,7 +31,7 @@ class FireSensorService(
             throw BusinessException(DeviceErrorCode.FIRE_SENSOR_ALREADY_REGISTERED)
         }
 
-        val saved = fireSensorRepository.save(
+        val saved = fireSensorRepository.saveAndFlush(
             FireSensor(
                 serialNumber = request.serialNumber,
                 homeId = home.homeId,
