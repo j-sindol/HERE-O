@@ -30,6 +30,17 @@ lstm:
   hidden_size: 128
   num_layers: 2
   dropout: 0.3
-  lr: 0.001
+  lr: 0.0001              # 1e-4 (안정화: 1e-3 → 1e-4)
   epochs: 50
   batch_size: 32
+  torch_seed: 42          # 재현성 고정
+
+  scheduler:
+    name: ReduceLROnPlateau
+    mode: max
+    patience: 5
+    factor: 0.5
+
+  early_stopping:
+    patience: 10
+    monitor: val_acc
