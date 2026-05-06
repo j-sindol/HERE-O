@@ -5,20 +5,33 @@ import org.bson.types.ObjectId
 import org.springframework.data.mongodb.core.MongoTemplate
 import org.springframework.data.mongodb.core.query.Criteria
 import org.springframework.data.mongodb.core.query.Query
+import org.springframework.data.mongodb.core.query.Update
 import org.springframework.stereotype.Repository
 
 @Repository
 class FloorPlanMongoRepository(private val mongoTemplate: MongoTemplate) {
 
-    /** polygon JSON 을 floor_plans 컬렉션에 저장하고 생성된 _id 를 반환. */
+    /**
+     * polygon JSON 을 floor_plans 컬렉션에 upsert 하고 _id 를 반환.
+     * 재업로드(re-OCR) 시 동일 floorPlanId 문서를 덮어씀.
+     */
     fun insertPolygon(floorPlanId: Long, buildingId: Long, polygonJson: Any): String {
-        val doc = Document().apply {
-            put("floorPlanId", floorPlanId)
-            put("buildingId", buildingId)
-            put("polygonJson", polygonJson)
+        val query = Query(Criteria.where("floorPlanId").`is`(floorPlanId))
+        val update = Update()
+            .set("floorPlanId", floorPlanId)
+            .set("buildingId", buildingId)
+            .set("polygonJson", polygonJson)
+        val result = mongoTemplate.upsert(query, update, Document::class.java, COLLECTION)
+
+        // upsert 로 생성된 경우 upsertedId, 기존 문서 업데이트 시 직접 조회
+        val upsertedId = result.upsertedId
+        return if (upsertedId != null) {
+            upsertedId.asObjectId().value.toHexString()
+        } else {
+            mongoTemplate.findOne(query, Document::class.java, COLLECTION)
+                ?.getObjectId("_id")?.toHexString()
+                ?: throw IllegalStateException("upsert 후 _id 조회 실패: floorPlanId=$floorPlanId")
         }
-        mongoTemplate.insert(doc, COLLECTION)
-        return doc.getObjectId("_id").toHexString()
     }
 
     fun findPolygonByDocId(docId: String): Any? {

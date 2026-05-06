@@ -51,4 +51,14 @@ class RpiService(
             homeAssignmentPublished = published,
         )
     }
+
+    @Transactional
+    fun delete(homeId: String) {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(DeviceErrorCode.HOME_NOT_FOUND)
+        val rpi = rpiDeviceRepository.findByHomeId(home.homeId)
+            ?: throw BusinessException(DeviceErrorCode.RPI_NOT_FOUND)
+        rpiDeviceRepository.delete(rpi)
+        homeAssignmentPublisher.clearRetained(rpi.rpiDeviceId)
+    }
 }
