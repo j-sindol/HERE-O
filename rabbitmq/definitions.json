@@ -8,68 +8,28 @@
   "policies": [],
   "queues": [
     {
-      "name": "hereo.baseline.compute",
-      "vhost": "/",
-      "durable": true,
-      "auto_delete": false,
-      "arguments": {
-        "x-dead-letter-exchange": "hereo.dlx",
-        "x-dead-letter-routing-key": "baseline.compute.dlq"
-      }
-    },
-    {
-      "name": "hereo.baseline.result",
-      "vhost": "/",
-      "durable": true,
-      "auto_delete": false,
-      "arguments": {
-        "x-dead-letter-exchange": "hereo.dlx",
-        "x-dead-letter-routing-key": "baseline.result.dlq"
-      }
-    },
-    {
-      "name": "hereo.ocr.request",
-      "vhost": "/",
-      "durable": true,
-      "auto_delete": false,
-      "arguments": {
-        "x-dead-letter-exchange": "hereo.dlx",
-        "x-dead-letter-routing-key": "ocr.request.dlq"
-      }
-    },
-    {
-      "name": "hereo.ocr.result",
-      "vhost": "/",
-      "durable": true,
-      "auto_delete": false,
-      "arguments": {
-        "x-dead-letter-exchange": "hereo.dlx",
-        "x-dead-letter-routing-key": "ocr.result.dlq"
-      }
-    },
-    {
-      "name": "hereo.baseline.compute.dlq",
+      "name": "ocr.request.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
       "arguments": {}
     },
     {
-      "name": "hereo.baseline.result.dlq",
+      "name": "ocr.result.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
       "arguments": {}
     },
     {
-      "name": "hereo.ocr.request.dlq",
+      "name": "baseline.compute.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
       "arguments": {}
     },
     {
-      "name": "hereo.ocr.result.dlq",
+      "name": "baseline.result.dlq",
       "vhost": "/",
       "durable": true,
       "auto_delete": false,
@@ -98,57 +58,9 @@
   ],
   "bindings": [
     {
-      "source": "hereo.direct",
-      "vhost": "/",
-      "destination": "hereo.baseline.compute",
-      "destination_type": "queue",
-      "routing_key": "baseline.compute",
-      "arguments": {}
-    },
-    {
-      "source": "hereo.direct",
-      "vhost": "/",
-      "destination": "hereo.baseline.result",
-      "destination_type": "queue",
-      "routing_key": "baseline.result",
-      "arguments": {}
-    },
-    {
-      "source": "hereo.direct",
-      "vhost": "/",
-      "destination": "hereo.ocr.request",
-      "destination_type": "queue",
-      "routing_key": "ocr.request",
-      "arguments": {}
-    },
-    {
-      "source": "hereo.direct",
-      "vhost": "/",
-      "destination": "hereo.ocr.result",
-      "destination_type": "queue",
-      "routing_key": "ocr.result",
-      "arguments": {}
-    },
-    {
       "source": "hereo.dlx",
       "vhost": "/",
-      "destination": "hereo.baseline.compute.dlq",
-      "destination_type": "queue",
-      "routing_key": "baseline.compute.dlq",
-      "arguments": {}
-    },
-    {
-      "source": "hereo.dlx",
-      "vhost": "/",
-      "destination": "hereo.baseline.result.dlq",
-      "destination_type": "queue",
-      "routing_key": "baseline.result.dlq",
-      "arguments": {}
-    },
-    {
-      "source": "hereo.dlx",
-      "vhost": "/",
-      "destination": "hereo.ocr.request.dlq",
+      "destination": "ocr.request.dlq",
       "destination_type": "queue",
       "routing_key": "ocr.request.dlq",
       "arguments": {}
@@ -156,9 +68,25 @@
     {
       "source": "hereo.dlx",
       "vhost": "/",
-      "destination": "hereo.ocr.result.dlq",
+      "destination": "ocr.result.dlq",
       "destination_type": "queue",
       "routing_key": "ocr.result.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "hereo.dlx",
+      "vhost": "/",
+      "destination": "baseline.compute.dlq",
+      "destination_type": "queue",
+      "routing_key": "baseline.compute.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "hereo.dlx",
+      "vhost": "/",
+      "destination": "baseline.result.dlq",
+      "destination_type": "queue",
+      "routing_key": "baseline.result.dlq",
       "arguments": {}
     }
   ]

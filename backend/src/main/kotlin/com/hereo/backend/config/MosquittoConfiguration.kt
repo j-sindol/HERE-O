@@ -11,11 +11,9 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttException
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.context.annotation.Lazy
 
 @Configuration
 @EnableConfigurationProperties(MqttProperties::class)
@@ -23,8 +21,8 @@ class MosquittoConfiguration(private val props: MqttProperties) {
 
     private val log = LoggerFactory.getLogger(MosquittoConfiguration::class.java)
 
-    @Autowired @Lazy
-    private lateinit var managedClient: MqttClient
+    // @PreDestroy에서 참조하기 위해 직접 저장 (@Autowired @Lazy 순환 의존성 제거)
+    private var managedClient: MqttClient? = null
 
     @Bean
     fun mqttClient(): MqttClient {
@@ -46,6 +44,7 @@ class MosquittoConfiguration(private val props: MqttProperties) {
         } catch (e: MqttException) {
             log.warn("MQTT broker connection failed (auto-reconnect will retry): {}", e.message)
         }
+        managedClient = client
         return client
     }
 
@@ -58,11 +57,10 @@ class MosquittoConfiguration(private val props: MqttProperties) {
 
     @PreDestroy
     fun shutdown() {
+        val client = managedClient ?: return
         try {
-            if (managedClient.isConnected) {
-                managedClient.disconnect()
-            }
-            managedClient.close()
+            if (client.isConnected) client.disconnect()
+            client.close()
             log.info("MQTT broker disconnected on shutdown")
         } catch (e: MqttException) {
             log.warn("MQTT shutdown error: {}", e.message)
