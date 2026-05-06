@@ -71,12 +71,8 @@ SPA_COLORS: dict[int, tuple[int, int, int]] = {
 
 
 # 모델 weight default 경로 (Windows 사용자 SSAFY 기준 — CLI/생성자에서 override 가능)
-DEFAULT_STR_WEIGHT = Path(
-    "C:/Users/SSAFY/Downloads/건축 도면 데이터/AI모델/extracted/STR/STR_FP_test_model.pth"
-)
-DEFAULT_SPA_WEIGHT = Path(
-    "C:/Users/SSAFY/Downloads/건축 도면 데이터/AI모델/extracted/SPA/SPA_FP_test_model.pth"
-)
+DEFAULT_STR_WEIGHT = Path.home() / "data" / "models" / "STR_FP_test_model.pth"
+DEFAULT_SPA_WEIGHT = Path.home() / "data" / "models" / "SPA_FP_test_model.pth"
 
 
 def imread_unicode(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray | None:
