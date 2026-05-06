@@ -20,3 +20,4 @@ typedef struct {
 typedef void (*csi_measurement_callback_t)(const csi_measurement_summary_t *summary);
 
 esp_err_t csi_measurement_start(csi_measurement_callback_t callback);
+esp_err_t csi_measurement_stop(void);

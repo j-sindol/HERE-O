@@ -11,12 +11,34 @@
 #include "esp_wifi.h"
 
 #include "node_config.h"
+#include "role_control.h"
 #include "wifi_frame_sync.h"
 
 static const char *TAG = "csi_rx";
 static csi_measurement_callback_t s_callback = NULL;
+static esp_netif_t *s_sta_netif = NULL;
+static bool s_wifi_started = false;
 
 static void csi_cb(void *ctx, wifi_csi_info_t *data);
+
+static bool parse_mac_string_local(const char *text, uint8_t mac[6])
+{
+    unsigned int parts[6] = {0};
+    if (text == NULL || mac == NULL) {
+        return false;
+    }
+
+    if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x",
+               &parts[0], &parts[1], &parts[2],
+               &parts[3], &parts[4], &parts[5]) != 6) {
+        return false;
+    }
+
+    for (int i = 0; i < 6; i++) {
+        mac[i] = (uint8_t)parts[i];
+    }
+    return true;
+}
 
 static bool get_canonical_mac(uint8_t mac[6])
 {
@@ -129,7 +151,13 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     if (base != WIFI_EVENT) return;
 
     if (id == WIFI_EVENT_STA_START) {
-        ESP_ERROR_CHECK(esp_wifi_connect());
+        if (!s_wifi_started) {
+            return;
+        }
+        esp_err_t err = esp_wifi_connect();
+        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
+            ESP_LOGE(TAG, "RX connect failed on start: %s", esp_err_to_name(err));
+        }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
         // Lock CSI filter to the AP BSSID so only TX frames contribute.
@@ -142,9 +170,15 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         }
         enable_csi();
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (!s_wifi_started) {
+            return;
+        }
         ESP_LOGW(TAG, "disconnected, retrying");
         wifi_frame_sync_reset();
-        ESP_ERROR_CHECK(esp_wifi_connect());
+        esp_err_t err = esp_wifi_connect();
+        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
+            ESP_LOGE(TAG, "RX reconnect failed: %s", esp_err_to_name(err));
+        }
     }
 }
 
@@ -152,23 +186,74 @@ esp_err_t csi_measurement_start(csi_measurement_callback_t callback)
 {
     const occupancy_sta_config_t *sta = node_config_get_sta_config();
     s_callback = callback;
+    char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN] = {0};
+    char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN] = {0};
+    char bssid[18] = {0};
+    bool has_onboarding_wifi = role_control_get_onboarding_wifi(
+        ssid, sizeof(ssid),
+        password, sizeof(password),
+        bssid, sizeof(bssid)
+    );
 
-    esp_netif_create_default_wifi_sta();
+    esp_err_t err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+
+    if (s_sta_netif == NULL) {
+        s_sta_netif = esp_netif_create_default_wifi_sta();
+    }
 
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init));
+    err = esp_wifi_init(&init);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 
     wifi_config_t cfg = {.sta = {}};
-    strncpy((char *)cfg.sta.ssid,     sta->ssid,     sizeof(cfg.sta.ssid));
-    strncpy((char *)cfg.sta.password, sta->password, sizeof(cfg.sta.password));
+    strncpy((char *)cfg.sta.ssid, has_onboarding_wifi ? ssid : sta->ssid, sizeof(cfg.sta.ssid));
+    strncpy((char *)cfg.sta.password, has_onboarding_wifi ? password : sta->password, sizeof(cfg.sta.password));
     cfg.sta.scan_method         = WIFI_ALL_CHANNEL_SCAN;
     cfg.sta.threshold.authmode  = WIFI_AUTH_WPA2_PSK;
+    if (has_onboarding_wifi) {
+        uint8_t bssid_bytes[6] = {0};
+        if (parse_mac_string_local(bssid, bssid_bytes)) {
+            memcpy(cfg.sta.bssid, bssid_bytes, sizeof(cfg.sta.bssid));
+            cfg.sta.bssid_set = 1;
+        }
+    }
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+    s_wifi_started = true;
 
-    ESP_LOGI(TAG, "connecting to AP: ssid=%s ch=%u", sta->ssid, sta->channel);
+    ESP_LOGI(TAG, "connecting to AP: ssid=%s ch=%u", has_onboarding_wifi ? ssid : sta->ssid, sta->channel);
+    return ESP_OK;
+}
+
+esp_err_t csi_measurement_stop(void)
+{
+    s_wifi_started = false;
+    esp_wifi_set_csi(false);
+    esp_wifi_set_promiscuous(false);
+    esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler);
+
+    esp_wifi_stop();
+    esp_wifi_deinit();
+
+    if (s_sta_netif != NULL) {
+        esp_netif_destroy(s_sta_netif);
+        s_sta_netif = NULL;
+    }
+
+    s_callback = NULL;
+    wifi_frame_sync_reset();
+    ESP_LOGI(TAG, "RX runtime stopped");
     return ESP_OK;
 }
