@@ -12,10 +12,10 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 6.0.0
+    version: 5.5.4
 direct_dependencies:
 - espressif/mqtt
 - idf
 manifest_hash: 88cc9271e230222f9d1a23deea571109810cfdaf9a2f1dfc0345d72a6857eb4d
 target: esp32c3
-version: 3.0.0
+version: 2.0.0
