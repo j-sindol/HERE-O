@@ -3,6 +3,8 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 
+from core.config import NODE_TIMEOUT_SECS
+
 
 class NodeRole(Enum):
     TX = "TX"
@@ -87,12 +89,12 @@ class NodeRegistry:
         with self._lock:
             return list(self._by_mac.values())
 
-    def alive_nodes(self, stale_threshold_s: float = 60.0) -> list[Node]:
+    def alive_nodes(self, stale_threshold_s: float = NODE_TIMEOUT_SECS) -> list[Node]:
         cutoff = time.time() - stale_threshold_s
         with self._lock:
             return [node for node in self._by_mac.values() if node.last_seen >= cutoff]
 
-    def alive_esp_nums(self, stale_threshold_s: float = 60.0) -> list[int]:
+    def alive_esp_nums(self, stale_threshold_s: float = NODE_TIMEOUT_SECS) -> list[int]:
         return [
             node.esp_num
             for node in self.alive_nodes(stale_threshold_s)

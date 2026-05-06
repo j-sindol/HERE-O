@@ -125,11 +125,20 @@ async def main():
             await asyncio.sleep(OCCUPANCY_SECS)
             if state.is_scanning:
                 result = engine.detect(mqtt.baseline, mqtt.layout)
+                alive_nodes = registry.alive_esp_nums()
+                active_csi_nodes = node_tracker.alive_nodes()
+                log.info(
+                    "occupancy snapshot: alive_node=%s active_csi_node=%s status=%s person_count=%d",
+                    alive_nodes,
+                    active_csi_nodes,
+                    result["status"],
+                    result["person_count"],
+                )
                 mqtt.publish_occupancy(
                     person_count=result["person_count"],
                     status=result["status"],
                     location_zone=result["location_zone"],
-                    alive_node=node_tracker.alive_nodes(),
+                    alive_node=alive_nodes,
                 )
 
     async def tx_rotation_loop():
