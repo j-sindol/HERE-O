@@ -9,6 +9,7 @@ import org.springframework.amqp.core.Binding
 import org.springframework.amqp.core.BindingBuilder
 import org.springframework.amqp.core.DirectExchange
 import org.springframework.amqp.core.Queue
+import org.springframework.amqp.core.QueueBuilder
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory
 import org.springframework.amqp.rabbit.connection.ConnectionFactory
 import org.springframework.amqp.rabbit.core.RabbitTemplate
@@ -54,7 +55,15 @@ class RabbitMqConfiguration {
     fun hereoDirectExchange(): DirectExchange = DirectExchange(EXCHANGE, true, false)
 
     @Bean
-    fun baselineComputeQueue(): Queue = Queue(QUEUE_BASELINE_COMPUTE, true)
+    fun hereoDlxExchange(): DirectExchange = DirectExchange(DLX, true, false)
+
+    // ── 메인 큐 (DLQ 연결) ────────────────────────────────────────────────────
+
+    @Bean
+    fun baselineComputeQueue(): Queue = QueueBuilder.durable(QUEUE_BASELINE_COMPUTE)
+        .withArgument("x-dead-letter-exchange", DLX)
+        .withArgument("x-dead-letter-routing-key", "$QUEUE_BASELINE_COMPUTE.dlq")
+        .build()
 
     @Bean
     fun baselineComputeBinding(
@@ -63,7 +72,10 @@ class RabbitMqConfiguration {
     ): Binding = BindingBuilder.bind(baselineComputeQueue).to(hereoDirectExchange).with(RK_BASELINE_COMPUTE)
 
     @Bean
-    fun ocrRequestQueue(): Queue = Queue(QUEUE_OCR_REQUEST, true)
+    fun ocrRequestQueue(): Queue = QueueBuilder.durable(QUEUE_OCR_REQUEST)
+        .withArgument("x-dead-letter-exchange", DLX)
+        .withArgument("x-dead-letter-routing-key", "$QUEUE_OCR_REQUEST.dlq")
+        .build()
 
     @Bean
     fun ocrRequestBinding(
@@ -72,7 +84,10 @@ class RabbitMqConfiguration {
     ): Binding = BindingBuilder.bind(ocrRequestQueue).to(hereoDirectExchange).with(RK_OCR_REQUEST)
 
     @Bean
-    fun baselineResultQueue(): Queue = Queue(QUEUE_BASELINE_RESULT, true)
+    fun baselineResultQueue(): Queue = QueueBuilder.durable(QUEUE_BASELINE_RESULT)
+        .withArgument("x-dead-letter-exchange", DLX)
+        .withArgument("x-dead-letter-routing-key", "$QUEUE_BASELINE_RESULT.dlq")
+        .build()
 
     @Bean
     fun baselineResultBinding(
@@ -81,7 +96,10 @@ class RabbitMqConfiguration {
     ): Binding = BindingBuilder.bind(baselineResultQueue).to(hereoDirectExchange).with(RK_BASELINE_RESULT)
 
     @Bean
-    fun ocrResultQueue(): Queue = Queue(QUEUE_OCR_RESULT, true)
+    fun ocrResultQueue(): Queue = QueueBuilder.durable(QUEUE_OCR_RESULT)
+        .withArgument("x-dead-letter-exchange", DLX)
+        .withArgument("x-dead-letter-routing-key", "$QUEUE_OCR_RESULT.dlq")
+        .build()
 
     @Bean
     fun ocrResultBinding(
@@ -100,6 +118,7 @@ class RabbitMqConfiguration {
 
     companion object {
         private const val EXCHANGE = "hereo.direct"
+        private const val DLX = "hereo.dlx"
         private const val QUEUE_BASELINE_COMPUTE = "baseline.compute"
         private const val RK_BASELINE_COMPUTE = "baseline.compute"
         private const val QUEUE_OCR_REQUEST = "ocr.request"
