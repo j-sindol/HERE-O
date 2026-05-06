@@ -31,7 +31,7 @@ class RpiService(
             throw BusinessException(DeviceErrorCode.RPI_ALREADY_REGISTERED)
         }
 
-        val saved = rpiDeviceRepository.save(
+        val saved = rpiDeviceRepository.saveAndFlush(
             RpiDevice(
                 rpiDeviceId = request.rpiDeviceId,
                 homeId = home.homeId,

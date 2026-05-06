@@ -14,7 +14,7 @@ data class OcrResultMessage(
     val polygonJson: Any? = null,
     val errorCode: String? = null,
     val errorMessage: String? = null,
-    val computedAt: OffsetDateTime,
+    val computedAt: OffsetDateTime? = null,
 ) {
     enum class Status { SUCCESS, FAILED }
 }
