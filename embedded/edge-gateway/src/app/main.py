@@ -2,7 +2,20 @@ import asyncio
 import logging
 import os
 import subprocess
+import sys
 from pathlib import Path
+
+# M2: ai/ 패키지를 in-process로 임포트 (monorepo 구조)
+_AI_DIR = Path(__file__).resolve().parents[4] / "ai"
+if str(_AI_DIR) not in sys.path:
+    sys.path.insert(0, str(_AI_DIR))
+
+try:
+    from serve.breathing_engine import BreathingEngine as _BreathingEngine
+    _BREATHING_AVAILABLE = True
+except Exception as _be_exc:
+    _BreathingEngine = None  # type: ignore[assignment,misc]
+    _BREATHING_AVAILABLE = False
 
 from core.config import (
     HEALTHCHECK_SECS,
@@ -78,6 +91,18 @@ async def main():
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+
+    breathing_engine = None
+    breathing_queue: asyncio.Queue | None = None
+    if _BREATHING_AVAILABLE:
+        try:
+            breathing_engine = _BreathingEngine()
+            breathing_queue = asyncio.Queue(maxsize=10)
+            log.info("BreathingEngine loaded")
+        except Exception as exc:
+            log.warning("BreathingEngine init failed — breathing detection disabled: %s", exc)
+    else:
+        log.info("BreathingEngine unavailable — breathing detection disabled")
 
     if saved_hid := load_home_id():
         state.set_home_id(saved_hid)
@@ -162,6 +187,21 @@ async def main():
             )
             resynced = True
 
+    async def breathing_publish_loop():
+        if breathing_queue is None:
+            return
+        while True:
+            result = await breathing_queue.get()
+            if state.is_scanning:
+                mqtt.publish_breathing(result)
+                log.info(
+                    "M2 breathing: detected=%s bpm=%s conf=%.3f latency=%.1fms",
+                    result.breathing_detected,
+                    result.estimated_bpm,
+                    result.confidence,
+                    result.inference_latency_ms,
+                )
+
     async def occupancy_loop():
         while True:
             await asyncio.sleep(OCCUPANCY_SECS)
@@ -195,7 +235,11 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, frame_grouper)
+    await start_csi_receiver(
+        node_tracker, registry, engine, state, ws_queue, frame_grouper,
+        breathing_engine=breathing_engine,
+        breathing_queue=breathing_queue,
+    )
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -204,6 +248,7 @@ async def main():
             healthcheck_loop(),
             occupancy_loop(),
             tx_rotation_loop(),
+            breathing_publish_loop(),
         )
     except asyncio.CancelledError:
         pass

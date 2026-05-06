@@ -20,6 +20,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         state: State,
         ws_queue: asyncio.Queue,
         frame_grouper=None,
+        breathing_engine=None,
+        breathing_queue: asyncio.Queue | None = None,
     ):
         self._tracker = node_tracker
         self._registry = registry
@@ -27,6 +29,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._state = state
         self._ws_queue = ws_queue
         self._frame_grouper = frame_grouper
+        self._breathing_engine = breathing_engine
+        self._breathing_queue = breathing_queue
         self._received_frames = 0
 
     def datagram_received(self, data: bytes, addr):
@@ -62,6 +66,17 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         log.debug("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)
 
         self._engine.push(tx_esp, rx_esp, csi)
+
+        if self._breathing_engine is not None:
+            try:
+                br = self._breathing_engine.push(frame)
+                if br is not None and self._breathing_queue is not None:
+                    try:
+                        self._breathing_queue.put_nowait(br)
+                    except asyncio.QueueFull:
+                        log.debug("breathing_queue full - result dropped")
+            except Exception as exc:
+                log.warning("BreathingEngine.push error: %s", exc)
 
         if self._frame_grouper is not None:
             self._frame_grouper.push(tx, rx, int(sequence))
@@ -108,11 +123,14 @@ async def start_csi_receiver(
     state: State,
     ws_queue: asyncio.Queue,
     frame_grouper=None,
+    breathing_engine=None,
+    breathing_queue: asyncio.Queue | None = None,
 ):
     loop = asyncio.get_running_loop()
     _, protocol = await loop.create_datagram_endpoint(
         lambda: _CsiProtocol(
-            node_tracker, registry, engine, state, ws_queue, frame_grouper
+            node_tracker, registry, engine, state, ws_queue, frame_grouper,
+            breathing_engine, breathing_queue,
         ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
     )
