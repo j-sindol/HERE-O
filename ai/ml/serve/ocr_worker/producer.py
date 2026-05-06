@@ -32,11 +32,14 @@ def _import_stomp():
 
 
 def _make_wss_connection(settings: WssSettings):
+    """heartbeats=(60000, 60000) 는 stomp.py 8.x Connection 생성자의 정식 kwarg —
+    connect() 에 넘기면 무효. idle disconnect 회피."""
     WSStompConnection = _import_stomp()
     conn = WSStompConnection(
         host_and_ports=[(settings.host, settings.port)],
         ws_path=settings.path,
         vhost=settings.vhost,
+        heartbeats=(60000, 60000),
     )
     if settings.use_ssl:
         conn.set_ssl(for_hosts=[(settings.host, settings.port)])
@@ -58,13 +61,12 @@ class OcrResultProducer:
         if self._connection is not None:
             return self._connection
         conn = _make_wss_connection(self.settings)
-        # heartbeats=(60000, 60000): RabbitMQ Web-STOMP idle disconnect 회피
+        # (heartbeats 는 _make_wss_connection 의 Connection 생성자에 설정됨)
         conn.connect(
             self.settings.user,
             self.settings.password,
             wait=True,
             host=self.settings.vhost,
-            heartbeats=(60000, 60000),
         )
         self._connection = conn
         return self._connection

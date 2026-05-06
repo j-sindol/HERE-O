@@ -70,12 +70,18 @@ def _import_stomp():
 
 
 def _make_wss_connection(settings: WssSettings):
-    """stomp.WSStompConnection 생성 (CONNECT 미수행, 호출자가 connect)."""
+    """stomp.WSStompConnection 생성 (CONNECT 미수행, 호출자가 connect).
+
+    heartbeats=(60000, 60000): RabbitMQ Web-STOMP 1분 idle disconnect 회피.
+    stomp.py 8.x 에서 heartbeats 는 Connection 생성자의 정식 kwarg —
+    connect() 에 넘기면 STOMP CONNECT frame 의 keyword header 가 되어 무효.
+    """
     _, WSStompConnection = _import_stomp()
     conn = WSStompConnection(
         host_and_ports=[(settings.host, settings.port)],
         ws_path=settings.path,
         vhost=settings.vhost,
+        heartbeats=(60000, 60000),
     )
     if settings.use_ssl:
         conn.set_ssl(for_hosts=[(settings.host, settings.port)])
@@ -193,13 +199,12 @@ class OcrRequestConsumer:
         conn.set_listener("ocr.request", listener)
 
         # CONNECT — RabbitMQ Web-STOMP 는 user/pass 필수
-        # heartbeats=(60000, 60000): RabbitMQ Web-STOMP idle disconnect (1분) 회피
+        # (heartbeats 는 _make_wss_connection 의 Connection 생성자에 설정됨)
         conn.connect(
             self.settings.user,
             self.settings.password,
             wait=True,
             host=self.settings.vhost,
-            heartbeats=(60000, 60000),
         )
 
         # SUBSCRIBE — ack=client (수동 ack), prefetch 는 STOMP `prefetch-count` header
