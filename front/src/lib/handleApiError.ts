@@ -20,6 +20,22 @@ export function handleApiError(
   fallback = '요청 처리 중 오류가 발생했습니다.',
 ): ApiError {
   const apiError = toApiError(err)
+
+  // apiClient 인터셉터에서 이미 토스트를 표시한 경우 중복 방지
+  if (apiError.code === '__INTERCEPTED__') return apiError
+
+  // 네트워크 단절 / 타임아웃 (인터셉터 미처리 경로)
+  if (apiError.status === 0) {
+    toast.error('네트워크 연결을 확인해 주세요. 잠시 후 다시 시도해 주세요.')
+    return apiError
+  }
+
+  // 5xx 서버 오류 (인터셉터 미처리 경로)
+  if (apiError.status >= 500) {
+    toast.error('서버 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.')
+    return apiError
+  }
+
   const message = MESSAGE_BY_CODE[apiError.code] ?? apiError.message ?? fallback
   toast.error(message)
   return apiError

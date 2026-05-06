@@ -3,9 +3,10 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-// Initialises the WiFi AP and UDP socket. Does NOT start autonomous broadcasting.
+// Initialises the STA connection to the owning RPi AP and the UDP socket.
 // TX only sends on explicit RPi SWITCH_ROLE command (Leader-Follower principle).
 esp_err_t signal_transmitter_start(void);
+esp_err_t signal_transmitter_stop(void);
 
 // Sends exactly `packet_count` UDP frames spaced `interval_ms` ms apart.
 // Called by role_control after guard_time_ms delay following a SWITCH_ROLE command.
