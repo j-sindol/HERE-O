@@ -37,10 +37,14 @@ class LSTMDetector:
         hidden_size: int = 128,
         num_layers: int = 2,
         dropout: float = 0.3,
-        lr: float = 1e-3,
+        lr: float = 1e-4,
         epochs: int = 50,
         batch_size: int = 32,
         device: str | None = None,
+        torch_seed: int = 42,
+        scheduler_patience: int = 5,
+        scheduler_factor: float = 0.5,
+        early_stopping_patience: int = 10,
     ):
         self.input_size = input_size
         self.hidden_size = hidden_size
@@ -49,9 +53,13 @@ class LSTMDetector:
         self.lr = lr
         self.epochs = epochs
         self.batch_size = batch_size
+        self.torch_seed = torch_seed
+        self.scheduler_patience = scheduler_patience
+        self.scheduler_factor = scheduler_factor
+        self.early_stopping_patience = early_stopping_patience
         self.model_ = None
         self.device_ = None
-        self._device_str = device  # 나중에 fit()에서 설정
+        self._device_str = device
 
     # ---------- 학습 ----------
 
@@ -66,17 +74,17 @@ class LSTMDetector:
         import torch.nn as nn
         from torch.utils.data import DataLoader, TensorDataset
 
+        torch.manual_seed(self.torch_seed)
+
         device = self._get_device()
         self.device_ = device
 
-        # 데이터 변환
         X = self._sessions_to_tensor(sessions)   # (N, T, 128)
         y = torch.tensor(labels, dtype=torch.long)
 
         dataset = TensorDataset(X, y)
         loader = DataLoader(dataset, batch_size=self.batch_size, shuffle=True)
 
-        # 모델 초기화
         self.model_ = _LSTMNet(
             input_size=self.input_size,
             hidden_size=self.hidden_size,
@@ -86,8 +94,22 @@ class LSTMDetector:
 
         optimizer = torch.optim.Adam(self.model_.parameters(), lr=self.lr)
         criterion = nn.CrossEntropyLoss()
+        scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode="max",
+            patience=self.scheduler_patience,
+            factor=self.scheduler_factor,
+        )
 
-        print(f"[LSTM] 학습 시작 (epochs={self.epochs}, device={device})")
+        print(
+            f"[LSTM] 학습 시작 "
+            f"(epochs={self.epochs}, lr={self.lr:.0e}, "
+            f"sched_patience={self.scheduler_patience}, "
+            f"es_patience={self.early_stopping_patience}, device={device})"
+        )
+
+        best_val_acc = -1.0
+        es_counter   = 0
+        best_state   = None
 
         for epoch in range(self.epochs):
             self.model_.train()
@@ -105,16 +127,38 @@ class LSTMDetector:
                 correct += (logits.argmax(1) == yb).sum().item()
                 total += len(yb)
 
-            if (epoch + 1) % 10 == 0:
-                train_acc = correct / total
-                log = f"  epoch {epoch+1:3d}/{self.epochs} | loss={total_loss/total:.4f} | acc={train_acc:.4f}"
+            train_acc  = correct / total
+            current_lr = optimizer.param_groups[0]["lr"]
+            log = (
+                f"  epoch {epoch+1:3d}/{self.epochs} | "
+                f"loss={total_loss/total:.4f} | acc={train_acc:.4f} | "
+                f"lr={current_lr:.2e}"
+            )
 
-                # 검증
-                if val_sessions and val_labels:
-                    val_acc = self._eval_accuracy(val_sessions, val_labels)
-                    log += f" | val_acc={val_acc:.4f}"
+            if val_sessions and val_labels:
+                val_acc = self._eval_accuracy(val_sessions, val_labels)
+                log += f" | val_acc={val_acc:.4f}"
+                scheduler.step(val_acc)
 
-                print(log)
+                if val_acc > best_val_acc:
+                    best_val_acc = val_acc
+                    es_counter   = 0
+                    best_state   = {k: v.clone() for k, v in self.model_.state_dict().items()}
+                else:
+                    es_counter += 1
+
+            print(log)
+
+            if val_sessions and val_labels and es_counter >= self.early_stopping_patience:
+                print(
+                    f"  [EarlyStopping] {epoch+1}epoch에서 조기 종료 "
+                    f"(best val_acc={best_val_acc:.4f})"
+                )
+                break
+
+        if best_state is not None:
+            self.model_.load_state_dict(best_state)
+            print(f"  [Restored] best val_acc={best_val_acc:.4f} 가중치 복원")
 
         return self
 

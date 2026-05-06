@@ -29,6 +29,7 @@ from sklearn.model_selection import train_test_split
 sys.path.insert(0, str(Path(__file__).parents[2]))
 
 from ml.datasets.mock_breathing import generate_dataset
+from ml.datasets.intel_dat_loader import load_real_data, load_labeled_real_data
 from ml.models.m2_breathing.fft_rule import FFTRuleDetector
 from ml.models.m2_breathing.sklearn_models import SVMDetector, RandomForestDetector
 from ml.models.m2_breathing.lstm_model import LSTMDetector
@@ -76,8 +77,9 @@ def run_experiment(
     train_sessions, train_labels,
     val_sessions, val_labels,
     extra_params: dict,
+    run_name: str | None = None,
 ) -> dict:
-    with mlflow.start_run(run_name=model_name):
+    with mlflow.start_run(run_name=run_name or model_name):
         # 파라미터 로깅
         mlflow.log_params({
             "model": model_name,
@@ -124,9 +126,67 @@ def run_experiment(
         return {"model": model_name, **val_m, "train_time_sec": train_sec}
 
 
+# ---------- 실제 데이터 예측 ----------
+
+def run_real_data_eval(fft_model: FFTRuleDetector, config: dict) -> None:
+    """목업 데이터로 학습된 FFT Rule 모델로 실제 데이터 예측."""
+    real_data_dir = Path(__file__).parents[2] / "data" / "raw" / "real"
+
+    print("\n" + "=" * 50)
+    print("[RealData] 실제 데이터 FFT Rule 예측")
+    print("=" * 50)
+
+    try:
+        link_frames = load_real_data(
+            jsonl_path=real_data_dir / "frames_all.jsonl",
+            baseline_path=real_data_dir / "baseline.json",
+        )
+    except FileNotFoundError as exc:
+        print(f"[RealData] 데이터 파일 없음: {exc}")
+        return
+
+    if not link_frames:
+        print("[RealData] 로드된 프레임 없음")
+        return
+
+    window_frames = config["data"]["window_frames"]
+
+    for link_id, frames in sorted(link_frames.items()):
+        n = len(frames)
+        if n < 2:
+            print(f"  {link_id}: {n}프레임 — 예측 불가 (최소 2개 필요)")
+            continue
+
+        # window_frames보다 적으면 전체를 단일 윈도우로 처리
+        if n < window_frames:
+            windows = [frames]
+        else:
+            step = max(1, window_frames // 2)
+            windows = [
+                frames[i : i + window_frames]
+                for i in range(0, n - window_frames + 1, step)
+            ]
+
+        results = [fft_model.predict(w) for w in windows]
+        detected = sum(r.breathing_detected for r in results)
+        avg_bpm   = np.mean([r.estimated_bpm for r in results if r.estimated_bpm])
+        bpm_str   = f"  avg_bpm={avg_bpm:.1f}" if detected else ""
+        print(
+            f"  {link_id}: {n}프레임 / {len(windows)}윈도우 → "
+            f"호흡감지 {detected}/{len(windows)} "
+            f"({detected / len(windows):.0%}){bpm_str}"
+        )
+
+    print("=" * 50)
+
+
 # ---------- 메인 ----------
 
-def compare(config: dict | None = None) -> None:
+def compare(
+    config: dict | None = None,
+    real_data_path: str | None = None,
+    step_frames: int | None = None,
+) -> None:
     if config is None:
         config = load_config()
 
@@ -137,14 +197,29 @@ def compare(config: dict | None = None) -> None:
     mlflow.set_tracking_uri(cfg_mlf["tracking_uri"])
     mlflow.set_experiment(cfg_mlf["experiment_name"])
 
-    # 데이터 생성
+    # 데이터 준비
     print("=" * 50)
-    print("[1/2] 목업 데이터 생성 중...")
-    sessions, labels = generate_dataset(
-        n_sessions_per_class=cfg_data["n_sessions_per_class"],
-        n_frames=cfg_data["window_frames"],
-        seed=cfg_data["seed"],
-    )
+    if real_data_path:
+        print(f"[1/2] 실제 데이터 로드 중... ({real_data_path})")
+        _step = step_frames if step_frames is not None else cfg_data["window_frames"] // 2
+        sessions, labels = load_labeled_real_data(
+            real_data_path,
+            window_frames=cfg_data["window_frames"],
+            step_frames=_step,
+        )
+        data_source = "real"
+    else:
+        print("[1/2] 목업 데이터 생성 중...")
+        sessions, labels = generate_dataset(
+            n_sessions_per_class=cfg_data["n_sessions_per_class"],
+            n_frames=cfg_data["window_frames"],
+            seed=cfg_data["seed"],
+        )
+        data_source = "mock"
+
+    if not sessions:
+        print("[오류] 세션 생성 실패 — 프레임 수가 window_frames보다 적습니다.")
+        return
 
     train_idx, val_idx = train_test_split(
         range(len(sessions)),
@@ -157,7 +232,7 @@ def compare(config: dict | None = None) -> None:
     val_s   = [sessions[i] for i in val_idx]
     val_l   = [labels[i]   for i in val_idx]
 
-    print(f"  train={len(train_s)} val={len(val_s)}")
+    print(f"  데이터: {data_source}  |  train={len(train_s)} val={len(val_s)}")
 
     # 모델 정의
     models = [
@@ -180,12 +255,20 @@ def compare(config: dict | None = None) -> None:
             lr=cfg_lstm["lr"],
             epochs=cfg_lstm["epochs"],
             batch_size=cfg_lstm["batch_size"],
+            torch_seed=cfg_lstm.get("torch_seed", 42),
+            scheduler_patience=cfg_lstm.get("scheduler", {}).get("patience", 5),
+            scheduler_factor=cfg_lstm.get("scheduler", {}).get("factor", 0.5),
+            early_stopping_patience=cfg_lstm.get("early_stopping", {}).get("patience", 10),
         ), {
-            "hidden_size": cfg_lstm["hidden_size"],
-            "num_layers":  cfg_lstm["num_layers"],
-            "dropout":     cfg_lstm["dropout"],
-            "lr":          cfg_lstm["lr"],
-            "epochs":      cfg_lstm["epochs"],
+            "hidden_size":             cfg_lstm["hidden_size"],
+            "num_layers":              cfg_lstm["num_layers"],
+            "dropout":                 cfg_lstm["dropout"],
+            "lr":                      cfg_lstm["lr"],
+            "epochs":                  cfg_lstm["epochs"],
+            "torch_seed":              cfg_lstm.get("torch_seed", 42),
+            "scheduler_patience":      cfg_lstm.get("scheduler", {}).get("patience", 5),
+            "scheduler_factor":        cfg_lstm.get("scheduler", {}).get("factor", 0.5),
+            "early_stopping_patience": cfg_lstm.get("early_stopping", {}).get("patience", 10),
         }),
     ]
 
@@ -193,12 +276,14 @@ def compare(config: dict | None = None) -> None:
     print("\n[2/2] 모델 비교 실험 시작...")
     print("=" * 50)
     results = []
+    run_suffix = "_real_data" if data_source == "real" else ""
     for model_name, model, params in models:
         result = run_experiment(
             model_name, model,
             train_s, train_l,
             val_s, val_l,
             params,
+            run_name=f"{model_name}{run_suffix}",
         )
         results.append(result)
 
@@ -222,8 +307,23 @@ def compare(config: dict | None = None) -> None:
     # 최고 모델 추천
     best = max(results, key=lambda x: x["f1"])
     print(f"\n[Best] 추천 모델: {best['model']} (F1={best['f1']:.4f})")
-    print("   (실제 데이터로 재실험 후 최종 선정 필요)")
+    if data_source == "mock":
+        print("   (실제 데이터로 재실험 후 최종 선정 필요)")
+        fft_model = next(m for name, m, _ in models if name == "FFT_Rule")
+        run_real_data_eval(fft_model, config)
 
 
 if __name__ == "__main__":
-    compare()
+    import argparse
+
+    ap = argparse.ArgumentParser(description="M2 호흡 감지 모델 비교")
+    ap.add_argument(
+        "--real-data", metavar="JSONL_PATH", default=None,
+        help="라벨링된 실제 데이터 경로 (없으면 목업 데이터 사용)",
+    )
+    ap.add_argument(
+        "--step", metavar="FRAMES", type=int, default=None,
+        help="슬라이딩 윈도우 step (기본: window_frames // 2)",
+    )
+    args = ap.parse_args()
+    compare(real_data_path=args.real_data, step_frames=args.step)
