@@ -14,9 +14,12 @@ const topicHandlers = new Map<string, Set<SubscriptionHandler>>()
 // topic → active STOMP subscription (invalidated on disconnect)
 const activeStompSubs = new Map<string, StompSubscription>()
 
+// SockJS requires http(s):// — convert wss/ws scheme automatically
+const sockjsUrl = env.wsUrl.replace(/^wss:\/\//, 'https://').replace(/^ws:\/\//, 'http://')
+
 // Only activate real STOMP client when not in mock mode
 const stompClient = new Client({
-  webSocketFactory: () => new SockJS(env.wsUrl) as unknown as WebSocket,
+  webSocketFactory: () => new SockJS(sockjsUrl) as unknown as WebSocket,
   reconnectDelay: 5000,
   onConnect: () => {
     stompClient.reconnectDelay = 5000 + Math.trunc(Math.random() * 1500)
