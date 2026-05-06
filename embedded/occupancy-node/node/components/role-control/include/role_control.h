@@ -2,10 +2,20 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "esp_err.h"
 #include "role_manager.h"
 
 // Starts the SWITCH_ROLE command listener (port 5002) and periodic HELLO broadcaster (port 9000).
 void role_control_start(node_role_t current_role);
+
+// Returns true when provisioning/onboarding information is already stored in NVS.
+bool role_control_is_onboarded(void);
+
+// Consumes a one-shot boot role override staged before reboot. Returns true if an override was applied.
+bool role_control_consume_boot_role_override(node_role_t *out_role);
+
+// Starts a minimal STA connection path for discovery/onboarding without enabling CSI capture.
+esp_err_t role_control_start_discovery_network(void);
 
 // Applies any persisted TX burst that was staged before an intentional role-switch reboot.
 void role_control_resume_pending_state(void);

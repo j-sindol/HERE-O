@@ -1,6 +1,7 @@
 #include "role_control.h"
 
 #include <stdbool.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,9 +13,12 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
+#include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_netif.h"
 #include "esp_system.h"
+#include "esp_wifi.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
 
@@ -26,6 +30,7 @@
 #define BUTTON_EVENT_REPEAT_COUNT 3
 #define BUTTON_EVENT_REPEAT_INTERVAL_MS 120
 #define PAIRING_POLL_MS 50
+#define PAIRING_DEBOUNCE_MS 80
 #define PAIRING_LONG_PRESS_MS 3000
 #define CMD_BUF_SIZE 512
 
@@ -36,9 +41,18 @@
 #define KEY_PENDING_INTERVAL_MS "int_ms"
 #define KEY_PENDING_GUARD_MS "guard_ms"
 #define KEY_PAIRING_TX "pair_tx"
+#define KEY_BOOT_ROLE_VALID "boot_role_valid"
+#define KEY_BOOT_ROLE "boot_role"
+#define KEY_ONBOARD_STATE "ob_state"
+#define KEY_ONBOARD_SSID "ssid"
+#define KEY_ONBOARD_PASS "password"
+#define KEY_ONBOARD_BSSID "bssid"
+#define KEY_ONBOARD_SERIAL "device_serial"
+#define KEY_ONBOARD_ESP_NUM "esp_num"
 
 static const char *TAG = "role_ctrl";
 static node_role_t s_role;
+static bool s_discovery_network_started = false;
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -51,6 +65,20 @@ typedef struct {
     uint32_t interval_ms;
     uint32_t guard_time_ms;
 } burst_args_t;
+
+typedef enum {
+    ONBOARDING_STATE_UNPROVISIONED = 0,
+    ONBOARDING_STATE_PAIRED_RX = 1,
+    ONBOARDING_STATE_INITIAL_TX = 2,
+} onboarding_state_t;
+
+typedef struct {
+    char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN];
+    char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN];
+    char bssid[18];
+    char device_serial[32];
+    uint32_t esp_num;
+} onboarding_record_t;
 
 static bool get_canonical_mac(uint8_t mac[6])
 {
@@ -81,9 +109,251 @@ static bool mac_equals(const uint8_t a[6], const uint8_t b[6])
     return memcmp(a, b, 6) == 0;
 }
 
+static void lowercase_copy(char *dst, size_t dst_size, const char *src)
+{
+    if (dst == NULL || dst_size == 0) {
+        return;
+    }
+
+    size_t i = 0;
+    if (src != NULL) {
+        for (; i + 1 < dst_size && src[i] != '\0'; i++) {
+            dst[i] = (char)tolower((unsigned char)src[i]);
+        }
+    }
+    dst[i] = '\0';
+}
+
 static void format_mac_string(const uint8_t mac[6], char out[18])
 {
     snprintf(out, 18, MACSTR, MAC2STR(mac));
+}
+
+static const char *onboarding_state_name(onboarding_state_t state)
+{
+    switch (state) {
+        case ONBOARDING_STATE_PAIRED_RX:
+            return "PAIRED_RX";
+        case ONBOARDING_STATE_INITIAL_TX:
+            return "INITIAL_TX";
+        case ONBOARDING_STATE_UNPROVISIONED:
+        default:
+            return "UNPROVISIONED";
+    }
+}
+
+static int open_broadcast_socket(void)
+{
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        ESP_LOGE(TAG, "broadcast socket creation failed");
+        return -1;
+    }
+
+    int enabled = 1;
+    if (setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &enabled, sizeof(enabled)) < 0) {
+        ESP_LOGE(TAG, "failed to enable SO_BROADCAST");
+        close(sock);
+        return -1;
+    }
+
+    return sock;
+}
+
+static void log_task_create_failure(const char *task_name)
+{
+    ESP_LOGE(TAG, "failed to create task: %s", task_name);
+}
+
+static esp_err_t stage_boot_role_override(node_role_t role)
+{
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = nvs_set_u8(handle, KEY_BOOT_ROLE_VALID, 1);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_u8(handle, KEY_BOOT_ROLE, (uint8_t)role);
+    if (err != ESP_OK) goto exit;
+    err = nvs_commit(handle);
+
+exit:
+    nvs_close(handle);
+    return err;
+}
+
+bool role_control_consume_boot_role_override(node_role_t *out_role)
+{
+    if (out_role == NULL) {
+        return false;
+    }
+
+    nvs_handle_t handle;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK) {
+        return false;
+    }
+
+    uint8_t valid = 0;
+    uint8_t role = 0;
+    bool found =
+        nvs_get_u8(handle, KEY_BOOT_ROLE_VALID, &valid) == ESP_OK &&
+        valid == 1 &&
+        nvs_get_u8(handle, KEY_BOOT_ROLE, &role) == ESP_OK;
+
+    if (found) {
+        *out_role = (node_role_t)role;
+        nvs_erase_key(handle, KEY_BOOT_ROLE_VALID);
+        nvs_erase_key(handle, KEY_BOOT_ROLE);
+        nvs_commit(handle);
+    }
+
+    nvs_close(handle);
+    return found;
+}
+
+static onboarding_state_t load_onboarding_state(void)
+{
+    nvs_handle_t handle;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return ONBOARDING_STATE_UNPROVISIONED;
+    }
+
+    uint8_t value = (uint8_t)ONBOARDING_STATE_UNPROVISIONED;
+    esp_err_t err = nvs_get_u8(handle, KEY_ONBOARD_STATE, &value);
+    nvs_close(handle);
+    if (err != ESP_OK || value > (uint8_t)ONBOARDING_STATE_INITIAL_TX) {
+        return ONBOARDING_STATE_UNPROVISIONED;
+    }
+
+    return (onboarding_state_t)value;
+}
+
+static esp_err_t save_onboarding_record(const onboarding_record_t *record)
+{
+    if (record == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(ROLE_CTRL_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    err = nvs_set_str(handle, KEY_ONBOARD_SSID, record->ssid);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_str(handle, KEY_ONBOARD_PASS, record->password);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_str(handle, KEY_ONBOARD_BSSID, record->bssid);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_str(handle, KEY_ONBOARD_SERIAL, record->device_serial);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_u32(handle, KEY_ONBOARD_ESP_NUM, record->esp_num);
+    if (err != ESP_OK) goto exit;
+    err = nvs_set_u8(handle, KEY_ONBOARD_STATE, (uint8_t)ONBOARDING_STATE_PAIRED_RX);
+    if (err != ESP_OK) goto exit;
+    err = nvs_commit(handle);
+
+exit:
+    nvs_close(handle);
+    return err;
+}
+
+static bool load_onboarding_record(onboarding_record_t *out_record)
+{
+    if (out_record == NULL) {
+        return false;
+    }
+
+    nvs_handle_t handle;
+    if (nvs_open(ROLE_CTRL_NAMESPACE, NVS_READONLY, &handle) != ESP_OK) {
+        return false;
+    }
+
+    size_t ssid_len = sizeof(out_record->ssid);
+    size_t password_len = sizeof(out_record->password);
+    size_t bssid_len = sizeof(out_record->bssid);
+    size_t serial_len = sizeof(out_record->device_serial);
+
+    bool ok =
+        nvs_get_str(handle, KEY_ONBOARD_SSID, out_record->ssid, &ssid_len) == ESP_OK &&
+        nvs_get_str(handle, KEY_ONBOARD_PASS, out_record->password, &password_len) == ESP_OK &&
+        nvs_get_str(handle, KEY_ONBOARD_BSSID, out_record->bssid, &bssid_len) == ESP_OK &&
+        nvs_get_str(handle, KEY_ONBOARD_SERIAL, out_record->device_serial, &serial_len) == ESP_OK &&
+        nvs_get_u32(handle, KEY_ONBOARD_ESP_NUM, &out_record->esp_num) == ESP_OK;
+
+    nvs_close(handle);
+    return ok;
+}
+
+static void log_onboarding_record(const onboarding_record_t *record)
+{
+    if (record == NULL) {
+        return;
+    }
+
+    ESP_LOGI(
+        TAG,
+        "onboarding saved: ssid=%s bssid=%s device_serial=%s esp_num=%lu",
+        record->ssid,
+        record->bssid,
+        record->device_serial,
+        (unsigned long)record->esp_num
+    );
+}
+
+bool role_control_is_onboarded(void)
+{
+    return load_onboarding_state() != ONBOARDING_STATE_UNPROVISIONED;
+}
+
+static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_data)
+{
+    (void)arg;
+    (void)event_data;
+
+    if (base != WIFI_EVENT) {
+        return;
+    }
+
+    if (id == WIFI_EVENT_STA_START) {
+        ESP_ERROR_CHECK(esp_wifi_connect());
+    } else if (id == WIFI_EVENT_STA_CONNECTED) {
+        ESP_LOGI(TAG, "discovery network connected");
+    } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
+        ESP_LOGW(TAG, "discovery network disconnected, retrying");
+        ESP_ERROR_CHECK(esp_wifi_connect());
+    }
+}
+
+esp_err_t role_control_start_discovery_network(void)
+{
+    if (s_discovery_network_started) {
+        return ESP_OK;
+    }
+
+    const occupancy_sta_config_t *sta = node_config_get_sta_config();
+    esp_netif_create_default_wifi_sta();
+
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&init));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+
+    wifi_config_t cfg = {.sta = {}};
+    strncpy((char *)cfg.sta.ssid, sta->ssid, sizeof(cfg.sta.ssid));
+    strncpy((char *)cfg.sta.password, sta->password, sizeof(cfg.sta.password));
+    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+    s_discovery_network_started = true;
+
+    ESP_LOGI(TAG, "discovery network connecting to AP: ssid=%s ch=%u", sta->ssid, sta->channel);
+    return ESP_OK;
 }
 
 static void sync_server_time(int64_t server_time_ms)
@@ -140,6 +410,7 @@ static void clear_pending_tx_burst(void)
 }
 
 static void send_button_event(void);
+static void send_onboarding_request(void);
 
 static void clear_role_control_state(void)
 {
@@ -153,6 +424,14 @@ static void clear_role_control_state(void)
     nvs_erase_key(h, KEY_PENDING_INTERVAL_MS);
     nvs_erase_key(h, KEY_PENDING_GUARD_MS);
     nvs_erase_key(h, KEY_PAIRING_TX);
+    nvs_erase_key(h, KEY_BOOT_ROLE_VALID);
+    nvs_erase_key(h, KEY_BOOT_ROLE);
+    nvs_erase_key(h, KEY_ONBOARD_STATE);
+    nvs_erase_key(h, KEY_ONBOARD_SSID);
+    nvs_erase_key(h, KEY_ONBOARD_PASS);
+    nvs_erase_key(h, KEY_ONBOARD_BSSID);
+    nvs_erase_key(h, KEY_ONBOARD_SERIAL);
+    nvs_erase_key(h, KEY_ONBOARD_ESP_NUM);
     nvs_commit(h);
     nvs_close(h);
     ESP_LOGI(TAG, "role control state cleared from NVS");
@@ -262,6 +541,8 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
 
     if (persist_role) {
         role_manager_set(new_role);
+    } else {
+        ESP_ERROR_CHECK(stage_boot_role_override(new_role));
     }
     s_role = new_role;
     ESP_LOGI(TAG, "restarting to apply role=%s (persist=%s)",
@@ -302,13 +583,10 @@ static void send_hello(void)
         return;
     }
 
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    int sock = open_broadcast_socket();
     if (sock < 0) {
         return;
     }
-
-    int bc = 1;
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
 
     struct sockaddr_in dest = {
         .sin_family = AF_INET,
@@ -325,7 +603,12 @@ static void send_hello(void)
         MAC2STR(mac)
     );
 
-    sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
+    if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
+        ESP_LOGE(TAG, "HELLO broadcast failed on port %u", udp->discovery_port);
+        close(sock);
+        return;
+    }
+
     close(sock);
     ESP_LOGI(TAG, "HELLO: %s", msg);
 }
@@ -338,13 +621,10 @@ static void send_button_event(void)
         return;
     }
 
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    int sock = open_broadcast_socket();
     if (sock < 0) {
         return;
     }
-
-    int bc = 1;
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
 
     struct sockaddr_in dest = {
         .sin_family = AF_INET,
@@ -361,7 +641,10 @@ static void send_button_event(void)
     );
 
     for (int i = 0; i < BUTTON_EVENT_REPEAT_COUNT; i++) {
-        sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
+        if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
+            ESP_LOGE(TAG, "BUTTON_EVENT broadcast failed on port %u", udp->discovery_port);
+            break;
+        }
         vTaskDelay(pdMS_TO_TICKS(BUTTON_EVENT_REPEAT_INTERVAL_MS));
     }
 
@@ -369,8 +652,95 @@ static void send_button_event(void)
     ESP_LOGI(TAG, "BUTTON_EVENT: %s", msg);
 }
 
+static void send_onboarding_request(void)
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint8_t mac[6] = {0};
+    if (!get_canonical_mac(mac)) {
+        ESP_LOGE(TAG, "failed to read MAC for onboarding request");
+        return;
+    }
+
+    int sock = open_broadcast_socket();
+    if (sock < 0) {
+        return;
+    }
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+
+    char msg[112];
+    int len = snprintf(
+        msg,
+        sizeof(msg),
+        "{\"type\":\"PROVISION_AND_PAIR_REQUEST\",\"mac\":\"" MACSTR "\"}",
+        MAC2STR(mac)
+    );
+
+    if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
+        ESP_LOGE(TAG, "onboarding request broadcast failed on port %u", udp->discovery_port);
+        close(sock);
+        return;
+    }
+
+    close(sock);
+    ESP_LOGI(TAG, "PROVISION_AND_PAIR_REQUEST: %s", msg);
+}
+
+static void handle_provision_and_pair_response(const cJSON *root)
+{
+    cJSON *j_ssid = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+    cJSON *j_password = cJSON_GetObjectItemCaseSensitive(root, "password");
+    cJSON *j_bssid = cJSON_GetObjectItemCaseSensitive(root, "bssid");
+    cJSON *j_device_serial = cJSON_GetObjectItemCaseSensitive(root, "device_serial");
+    cJSON *j_esp_num = cJSON_GetObjectItemCaseSensitive(root, "esp_num");
+
+    if (!cJSON_IsString(j_ssid) || !cJSON_IsString(j_password) ||
+        !cJSON_IsString(j_bssid) || !cJSON_IsString(j_device_serial) ||
+        !cJSON_IsNumber(j_esp_num)) {
+        ESP_LOGW(TAG, "PROVISION_AND_PAIR_RESPONSE: missing fields");
+        return;
+    }
+
+    onboarding_record_t record = {0};
+    strncpy(record.ssid, j_ssid->valuestring, sizeof(record.ssid) - 1);
+    strncpy(record.password, j_password->valuestring, sizeof(record.password) - 1);
+    lowercase_copy(record.bssid, sizeof(record.bssid), j_bssid->valuestring);
+    lowercase_copy(record.device_serial, sizeof(record.device_serial), j_device_serial->valuestring);
+    record.esp_num = (uint32_t)j_esp_num->valueint;
+
+    esp_err_t err = save_onboarding_record(&record);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "failed to save onboarding response: %d", (int)err);
+        return;
+    }
+
+    log_onboarding_record(&record);
+    ESP_LOGI(TAG, "onboarding state -> %s", onboarding_state_name(load_onboarding_state()));
+}
+
+static bool is_button_pressed(const occupancy_pairing_button_config_t *cfg, int level)
+{
+    return cfg->active_low ? (level == 0) : (level == 1);
+}
+
+static bool confirm_button_level(const occupancy_pairing_button_config_t *cfg, int expected_level)
+{
+    vTaskDelay(pdMS_TO_TICKS(PAIRING_DEBOUNCE_MS));
+    return gpio_get_level(cfg->gpio_num) == expected_level;
+}
+
 static void activate_tx_locally(void)
 {
+    if (load_onboarding_state() == ONBOARDING_STATE_UNPROVISIONED) {
+        ESP_LOGI(TAG, "button press: unprovisioned -> sending onboarding request");
+        send_onboarding_request();
+        return;
+    }
+
     if (s_role == NODE_ROLE_TX) {
         ESP_LOGI(TAG, "button press ignored - already TX");
         return;
@@ -379,7 +749,7 @@ static void activate_tx_locally(void)
     send_button_event();
     set_pairing_tx_flag();
     ESP_LOGI(TAG, "button press: switching RX -> TX for pairing/selection");
-    restart_with_role(NODE_ROLE_TX, NULL, true);
+    restart_with_role(NODE_ROLE_TX, NULL, false);
 }
 
 static void reset_role_to_rx_locally(void)
@@ -400,6 +770,57 @@ static void hello_task(void *pv)
     while (1) {
         send_hello();
         vTaskDelay(pdMS_TO_TICKS(HELLO_INTERVAL_MS));
+    }
+}
+
+static void discovery_listener_task(void *pv)
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        ESP_LOGE(TAG, "discovery socket failed");
+        vTaskDelete(NULL);
+        return;
+    }
+
+    int reuse = 1;
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+    struct sockaddr_in bind_addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_ANY),
+    };
+    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
+        ESP_LOGE(TAG, "discovery bind failed on port %u", udp->discovery_port);
+        close(sock);
+        vTaskDelete(NULL);
+        return;
+    }
+
+    ESP_LOGI(TAG, "discovery listener on port %u", udp->discovery_port);
+
+    static char buf[CMD_BUF_SIZE];
+    while (1) {
+        int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, NULL, NULL);
+        if (n <= 0) {
+            continue;
+        }
+        buf[n] = '\0';
+
+        cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
+        if (!root) {
+            continue;
+        }
+
+        cJSON *j_type = cJSON_GetObjectItemCaseSensitive(root, "type");
+        if (cJSON_IsString(j_type) &&
+            strcmp(j_type->valuestring, "PROVISION_AND_PAIR_RESPONSE") == 0) {
+            handle_provision_and_pair_response(root);
+        }
+
+        cJSON_Delete(root);
     }
 }
 
@@ -425,11 +846,17 @@ static void pairing_button_task(void *pv)
     bool long_press_handled = false;
     while (1) {
         int level = gpio_get_level(cfg->gpio_num);
-        bool pressed = cfg->active_low ? (level == 0) : (level == 1);
-        bool was_pressed = cfg->active_low ? (last_level == 0) : (last_level == 1);
+        bool pressed = is_button_pressed(cfg, level);
+        bool was_pressed = is_button_pressed(cfg, last_level);
         if (pressed && !was_pressed) {
+            if (!confirm_button_level(cfg, level)) {
+                last_level = gpio_get_level(cfg->gpio_num);
+                vTaskDelay(pdMS_TO_TICKS(PAIRING_POLL_MS));
+                continue;
+            }
             press_started = xTaskGetTickCount();
             long_press_handled = false;
+            ESP_LOGI(TAG, "pair button pressed");
         }
         if (pressed) {
             TickType_t held_ms = (xTaskGetTickCount() - press_started) * portTICK_PERIOD_MS;
@@ -439,8 +866,14 @@ static void pairing_button_task(void *pv)
             }
         }
         if (!pressed && was_pressed) {
+            if (!confirm_button_level(cfg, level)) {
+                last_level = gpio_get_level(cfg->gpio_num);
+                vTaskDelay(pdMS_TO_TICKS(PAIRING_POLL_MS));
+                continue;
+            }
             TickType_t held_ms = (xTaskGetTickCount() - press_started) * portTICK_PERIOD_MS;
             if (!long_press_handled && held_ms < PAIRING_LONG_PRESS_MS) {
+                ESP_LOGI(TAG, "pair button released after %lu ms", (unsigned long)held_ms);
                 activate_tx_locally();
             }
         }
@@ -629,11 +1062,29 @@ static void command_listener_task(void *pv)
 void role_control_start(node_role_t current_role)
 {
     s_role = current_role;
-    xTaskCreate(command_listener_task, "role_cmd", 4096, NULL, 4, NULL);
-    xTaskCreate(hello_task, "role_hello", 2048, NULL, 3, NULL);
-    xTaskCreate(pairing_button_task, "pair_button", 3072, NULL, 3, NULL);
+    onboarding_record_t record = {0};
+    if (load_onboarding_record(&record)) {
+        log_onboarding_record(&record);
+    } else {
+        ESP_LOGI(TAG, "onboarding state -> %s", onboarding_state_name(load_onboarding_state()));
+    }
+
+    if (xTaskCreate(command_listener_task, "role_cmd", 4096, NULL, 4, NULL) != pdPASS) {
+        log_task_create_failure("role_cmd");
+    }
+    if (xTaskCreate(discovery_listener_task, "role_disc", 4096, NULL, 4, NULL) != pdPASS) {
+        log_task_create_failure("role_disc");
+    }
+    if (xTaskCreate(hello_task, "role_hello", 2048, NULL, 3, NULL) != pdPASS) {
+        log_task_create_failure("role_hello");
+    }
+    if (xTaskCreate(pairing_button_task, "pair_button", 3072, NULL, 3, NULL) != pdPASS) {
+        log_task_create_failure("pair_button");
+    }
     if (current_role == NODE_ROLE_TX && consume_pairing_tx_flag()) {
-        xTaskCreate(pairing_announce_task, "pair_ann", 2048, NULL, 3, NULL);
+        if (xTaskCreate(pairing_announce_task, "pair_ann", 2048, NULL, 3, NULL) != pdPASS) {
+            log_task_create_failure("pair_ann");
+        }
     }
 }
 

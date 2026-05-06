@@ -65,7 +65,14 @@ void app_main(void)
     initialize_nvs();
 
     node_role_t role = role_manager_get();
+    node_role_t boot_override_role = NODE_ROLE_RX;
+    if (role_control_consume_boot_role_override(&boot_override_role)) {
+        role = boot_override_role;
+        ESP_LOGI(TAG, "boot role override applied: %s", role_manager_role_name(role));
+    }
+    bool onboarded = role_control_is_onboarded();
     ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
+    ESP_LOGI(TAG, "onboarded=%s", onboarded ? "true" : "false");
     log_network_config(role);
 
     if (role == NODE_ROLE_TX) {
@@ -76,10 +83,14 @@ void app_main(void)
         ESP_ERROR_CHECK(esp_netif_init());
         ESP_ERROR_CHECK(esp_event_loop_create_default());
 
-        wifi_frame_sync_reset();
-        ESP_ERROR_CHECK(baseline_storage_init());
-        ESP_ERROR_CHECK(data_sender_init());
-        ESP_ERROR_CHECK(csi_measurement_start(handle_csi_summary));
+        if (onboarded) {
+            wifi_frame_sync_reset();
+            ESP_ERROR_CHECK(baseline_storage_init());
+            ESP_ERROR_CHECK(data_sender_init());
+            ESP_ERROR_CHECK(csi_measurement_start(handle_csi_summary));
+        } else {
+            ESP_ERROR_CHECK(role_control_start_discovery_network());
+        }
     }
 
     // role_control binds the command socket and broadcasts HELLO with canonical MAC identity.
