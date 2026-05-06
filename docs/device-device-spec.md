@@ -1,125 +1,84 @@
-# Device-Device Spec
+# HERE:O Device-Device 통신 명세
 
-## 1. 목적
+본 문서는 **ESP occupancy node ↔ RPi edge gateway** 사이의 최종 통신 명세를 정의한다.  
+기준은 **occupancy v2 방향**이며, payload 필드명은 기존 구현에서 이미 사용 중인 형식을 최대한 유지한다.
 
-본 문서는 occupancy sensing 스택에서 ESP 노드와 RPi edge gateway 사이의 최종 통신 명세를 정의한다.
+---
 
-본 문서는 다음을 다룬다.
+## [0] 공통 규칙
 
-- provisioning / onboarding
-- discovery
-- pairing
-- role control
-- TX burst control
-- CSI uplink
+### 0.1 기본 원칙
 
-본 문서는 구현 메모가 아니라 최종 프로토콜 명세이다.
-따라서 payload 구조와 필드 의미는 이 문서를 기준으로 합의한다.
+- **Payload 형식**: 모든 D2D 메시지는 UTF-8 JSON을 사용한다.
+- **필드 네이밍**: JSON 필드는 `snake_case` 를 사용한다.
+- **시간 표기**:
+  - 사용자/기록용 timestamp: **ISO 8601 UTC**
+  - 동기화용 timestamp: **Unix milliseconds**
+- **역할 구조**:
+  - RPi는 고정 AP 및 제어/수집 anchor 이다.
+  - ESP의 `TX` / `RX` 는 **AP 역할이 아니라 sensing 역할**이다.
 
-## 2. 식별자 모델
+### 0.2 식별자 규칙
 
-시스템에는 서로 역할이 다른 식별자가 존재한다.
+| 구분 | 형식 | 설명 |
+|---|---|---|
+| ESP 물리 식별자 | `aa:bb:cc:dd:ee:ff` | canonical ESP MAC |
+| 논리 식별자 | `esp_num` | pairing 시 RPi가 할당 |
+| RPi 소유 식별자 | `RPI-MAC-{lowercase mac}` | 예: `RPI-MAC-aa:bb:cc:dd:ee:ff` |
+| ESP 저장용 식별자 | `ESP-MAC-{lowercase mac}` | 예: `ESP-MAC-1c:db:d4:9d:91:5c` |
 
-### 2.1 물리 식별자
+추가 규칙:
 
-물리 식별자는 canonical ESP MAC 주소이다.
-
-규칙:
-
-- 모든 ESP는 자신의 canonical MAC 주소를 기준으로 식별된다.
-- TX/RX 역할이 변경되어도 제어 및 식별에 사용하는 MAC 주소는 바뀌지 않는다.
-- 재부팅 이후에도 동일한 canonical MAC 주소를 유지해야 한다.
-
-### 2.2 논리 식별자
-
-논리 배치 식별자는 `esp_num` 이다.
-
-규칙:
-
-- `esp_num` 은 pairing 과정에서 RPi가 할당한다.
-- `esp_num` 은 FE, layout, inference, reporting 에서 사용하는 논리 노드 번호이다.
-- ESP 펌웨어는 별도의 수동 `node_id` 를 요구하지 않는다.
-
-### 2.3 게이트웨이 소유 식별자
-
-게이트웨이 소유 식별자는 `device_serial` 이다.
-
-규칙:
-
-- `device_serial` 포맷은 `RPI-MAC-{lowercase mac}` 이다.
-- 예시: `RPI-MAC-aa:bb:cc:dd:ee:ff`
 - RPi는 `device_serial` 비교 시 대소문자를 구분하지 않는다.
-- 내부 저장 및 비교 시 lowercase normalize 기준으로 처리한다.
+- ESP 저장용 식별자도 lowercase normalize 기준으로 저장/비교한다.
+- **단, on-wire D2D payload 의 `mac` 계열 필드는 항상 순수 MAC 문자열**을 사용한다.
 
-### 2.4 저장용 ESP 식별자
+적용 대상 예시:
 
-ESP 측 저장용 파생 식별자는 `ESP-MAC-{lowercase mac}` 포맷을 사용할 수 있다.
+- `mac`
+- `target_mac`
+- `current_tx_mac`
+- `current_rx_macs`
+- `rx_mac`
+- `tx_mac`
 
-규칙:
+### 0.3 포트 규칙
 
-- 예시: `ESP-MAC-1c:db:d4:9d:91:5c`
-- 저장 및 비교는 lowercase normalize 기준으로 처리한다.
-- 단, D2D payload 에서는 이 포맷을 사용하지 않는다.
+| 용도 | Transport | Port |
+|---|---|---|
+| provisioning / discovery / pairing 이벤트 | UDP broadcast | `9000` |
+| CSI uplink | UDP broadcast | `5001` |
+| role control | UDP broadcast | `5002` |
 
-### 2.5 D2D payload 의 MAC 표기 규칙
+### 0.4 네트워크 규칙
 
-규칙:
+- RPi `wlan0` 는 ESP 전용 **고정 AP** 이다.
+- 모든 ESP는 onboarding 완료 후 저장된 **SSID + BSSID** 기준으로 해당 AP에만 연결한다.
+- `device_serial` 은 **소유 게이트웨이 식별자** 이다.
+- CSI source 판별은 AP BSSID 가 아니라 **`current_tx_mac` 기준**으로 수행한다.
 
-- D2D payload 의 `mac` 계열 필드는 모두 순수 MAC 문자열을 사용한다.
-- 포맷은 `aa:bb:cc:dd:ee:ff` 이다.
-- 적용 대상 예시:
-  - `mac`
-  - `target_mac`
-  - `current_tx_mac`
-  - `current_rx_macs`
-  - `rx_mac`
-  - `tx_mac`
+---
 
-## 3. 네트워크 역할
+# [1] UDP 통신 명세
 
-### 3.1 RPi
+## 1.1 Provisioning / Onboarding
 
-- `eth0`
-  - MQTT / server / 외부 네트워크
-- `wlan0`
-  - ESP 전용 고정 AP 네트워크
-  - RPi가 AP를 열고 유지한다.
+신규 ESP는 provisioning 과 pairing 을 하나의 onboarding 단계로 수행한다.
 
-### 3.2 ESP
+### 1.1.1 [Up] `PROVISION_AND_PAIR_REQUEST`
 
-- 기본 부팅 역할은 `RX` 이다.
-- 모든 ESP는 RPi가 유지하는 고정 AP에 접속한다.
-- TX/RX 는 AP 소유 역할이 아니라 sensing 역할이다.
-- 한 시점에 1개의 ESP가 current TX 가 될 수 있다.
-- 나머지 alive ESP는 RX 역할을 수행한다.
+- **Transport**: UDP broadcast
+- **Port**: `9000`
+- **송신 주체**: Unprovisioned ESP
 
-## 4. 전송 규칙
+### Payload
 
-### 4.1 공통 규칙
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `type` | string | O | 항상 `PROVISION_AND_PAIR_REQUEST` | `"PROVISION_AND_PAIR_REQUEST"` |
+| `mac` | string | O | 요청 ESP의 canonical MAC | `"1c:db:d4:9d:91:5c"` |
 
-- discovery / provisioning / pairing 이벤트는 UDP broadcast 기반으로 송수신한다.
-- role control 은 UDP broadcast 기반으로 송수신한다.
-- CSI uplink 는 UDP broadcast 기반으로 송신한다.
-- 모든 JSON payload 는 UTF-8 인코딩을 사용한다.
-- timestamp 필드는 ISO 8601 UTC 문자열을 사용한다.
-- 서버 시간 동기용 필드는 Unix milliseconds 를 사용한다.
-
-### 4.2 포트 규칙
-
-- discovery / provisioning / pairing: `9000`
-- CSI uplink: `5001`
-- role control: `5002`
-
-## 5. Provisioning / Onboarding
-
-신규 ESP는 provisioning 과 pairing 을 하나의 onboarding 단계로 처리한다.
-
-### 5.1 PROVISION_AND_PAIR_REQUEST
-
-- Transport: UDP broadcast
-- Port: `9000`
-
-Payload:
+### 예시
 
 ```json
 {
@@ -128,25 +87,33 @@ Payload:
 }
 ```
 
-필드:
-
-- `type`
-  - 항상 `PROVISION_AND_PAIR_REQUEST`
-- `mac`
-  - 신규 ESP의 canonical MAC
-
-규칙:
+### 규칙
 
 - unprovisioned ESP만 전송한다.
 - 유효한 응답을 받을 때까지 재전송할 수 있다.
-- RPi는 요청을 수신하면 다음 사용 가능한 `esp_num` 을 할당한다.
+- RPi는 수신 시 다음 사용 가능한 `esp_num` 을 할당한다.
 
-### 5.2 PROVISION_AND_PAIR_RESPONSE
+---
 
-- Transport: UDP broadcast
-- Port: `9000`
+### 1.1.2 [Down] `PROVISION_AND_PAIR_RESPONSE`
 
-Payload:
+- **Transport**: UDP broadcast
+- **Port**: `9000`
+- **송신 주체**: RPi
+
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `type` | string | O | 항상 `PROVISION_AND_PAIR_RESPONSE` | `"PROVISION_AND_PAIR_RESPONSE"` |
+| `mac` | string | O | 응답 대상 ESP MAC | `"1c:db:d4:9d:91:5c"` |
+| `ssid` | string | O | RPi 고정 AP SSID | `"CSI_TEST_AP"` |
+| `password` | string | O | RPi 고정 AP password | `"12345678"` |
+| `bssid` | string | O | RPi AP BSSID | `"aa:bb:cc:dd:ee:ff"` |
+| `device_serial` | string | O | 소유 게이트웨이 식별자 | `"RPI-MAC-aa:bb:cc:dd:ee:ff"` |
+| `esp_num` | integer | O | 할당된 논리 노드 번호 | `3` |
+
+### 예시
 
 ```json
 {
@@ -160,39 +127,30 @@ Payload:
 }
 ```
 
-필드:
+### 규칙
 
-- `type`
-  - 항상 `PROVISION_AND_PAIR_RESPONSE`
-- `mac`
-  - 응답 대상 ESP의 canonical MAC
-- `ssid`
-  - RPi 고정 AP SSID
-- `password`
-  - RPi 고정 AP password
-- `bssid`
-  - RPi AP BSSID
-- `device_serial`
-  - 소유 게이트웨이 식별자
-- `esp_num`
-  - RPi가 할당한 논리 노드 번호
-
-규칙:
-
-- ESP는 `mac` 가 자기 자신과 일치하는 응답만 수용한다.
+- ESP는 자신의 `mac` 와 일치하는 응답만 수용한다.
 - ESP는 `ssid`, `password`, `bssid`, `device_serial`, `esp_num` 을 저장한다.
-- onboarding 완료 후 ESP는 `HELLO(role=RX, mac)` 를 송신한다.
+- onboarding 완료 후 ESP는 `HELLO(role=RX, mac)` 를 전송한다.
 
-## 6. Discovery
+---
 
-ESP 노드는 자신의 상태를 RPi에 주기적으로 광고한다.
+## 1.2 [Up] HELLO
 
-### 6.1 HELLO
+ESP가 자신의 현재 sensing role 상태를 광고한다.
 
-- Transport: UDP broadcast
-- Port: `9000`
+- **Transport**: UDP broadcast
+- **Port**: `9000`
 
-Payload:
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `type` | string | O | 항상 `HELLO` | `"HELLO"` |
+| `role` | string enum | O | `TX` 또는 `RX` | `"RX"` |
+| `mac` | string | O | canonical ESP MAC | `"1c:db:d4:9d:91:5c"` |
+
+### 예시
 
 ```json
 {
@@ -202,31 +160,31 @@ Payload:
 }
 ```
 
-필드:
-
-- `type`
-  - 항상 `HELLO`
-- `role`
-  - `TX` 또는 `RX`
-- `mac`
-  - canonical ESP MAC
-
-규칙:
+### 규칙
 
 - `HELLO` 는 상태 광고용 메시지이다.
 - `HELLO` 단독으로는 pairing 의 사용자 의도를 증명하지 않는다.
-- onboarding 완료 후 RPi는 소유되지 않은 ESP의 `HELLO` 를 제어 대상으로 사용하지 않는다.
+- onboarding 완료 후 RPi는 자신이 소유하지 않은 ESP의 `HELLO` 를 제어 대상으로 사용하지 않는다.
 
-## 7. Pairing 이벤트
+---
 
-사용자가 BOOT 버튼을 누르면 ESP는 pairing / TX 선택 의도를 알리는 이벤트를 송신한다.
+## 1.3 [Up] BUTTON_EVENT
 
-### 7.1 BUTTON_EVENT
+사용자가 BOOT 버튼을 누르면 ESP가 pairing / TX 선택 의도를 전달한다.
 
-- Transport: UDP broadcast
-- Port: `9000`
+- **Transport**: UDP broadcast
+- **Port**: `9000`
 
-Payload:
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `type` | string | O | 항상 `BUTTON_EVENT` | `"BUTTON_EVENT"` |
+| `mac` | string | O | canonical ESP MAC | `"1c:db:d4:9d:91:5c"` |
+| `device_serial` | string | △ | onboarding 이후 포함 | `"RPI-MAC-aa:bb:cc:dd:ee:ff"` |
+| `action` | string | O | 현재는 `PAIR_OR_SELECT_TX` | `"PAIR_OR_SELECT_TX"` |
+
+### 예시
 
 ```json
 {
@@ -237,72 +195,64 @@ Payload:
 }
 ```
 
-필드:
-
-- `type`
-  - 항상 `BUTTON_EVENT`
-- `mac`
-  - canonical ESP MAC
-- `device_serial`
-  - 소유 게이트웨이 식별자
-- `action`
-  - 현재는 `PAIR_OR_SELECT_TX`
-
-규칙:
+### 규칙
 
 - `BUTTON_EVENT` 는 사용자 의도를 전달한다.
-- RPi는 `BUTTON_EVENT(mac)` 와 직후의 `HELLO(role=TX, mac)` 를 함께 확인한 뒤 pairing 또는 initial TX selection 으로 처리한다.
-- ESP는 버튼 입력을 debounce 처리해야 한다.
+- RPi는 반드시 아래 두 이벤트를 함께 확인해야 한다.
+  - `BUTTON_EVENT(mac)`
+  - 직후의 `HELLO(role=TX, mac)`
 - onboarding 이전에는 `device_serial` 이 비어 있거나 생략될 수 있다.
 - onboarding 이후에는 저장된 `device_serial` 을 포함해야 한다.
+- `PAIRING_SIGNAL` 은 legacy 호환 대상일 뿐, 표준 pairing 이벤트는 `BUTTON_EVENT` 이다.
 
-## 8. Pairing Flow
+---
 
-pairing 은 순차적이고 버튼 기반으로 동작한다.
+## 1.4 Pairing Flow
 
-### 8.1 가정
+### 1.4.1 신규 보드 onboarding + pairing
 
-- 모든 ESP는 기본적으로 `RX` 로 시작한다.
-- pairing 이전에 layout 이 필수는 아니다.
-- RPi는 pairing 순서대로 `esp_num = 1, 2, 3, ...` 을 할당한다.
+1. ESP가 `UNPROVISIONED` 상태로 부팅
+2. 사용자가 BOOT 버튼 입력
+3. ESP가 `PROVISION_AND_PAIR_REQUEST(mac)` 전송
+4. RPi가 `PROVISION_AND_PAIR_RESPONSE(...)` 응답
+5. ESP가 provisioning 정보 저장
+6. ESP가 `HELLO(role=RX, mac)` 전송
+7. RPi가 `esp_num <-> mac` 매핑 저장
 
-### 8.2 신규 보드 onboarding + pairing
+### 1.4.2 이미 onboarding 된 보드 pairing
 
-1. ESP가 `UNPROVISIONED` 상태로 부팅한다.
-2. 사용자가 BOOT 버튼을 누른다.
-3. ESP가 `PROVISION_AND_PAIR_REQUEST(mac)` 를 전송한다.
-4. RPi가 `PROVISION_AND_PAIR_RESPONSE(...)` 를 반환한다.
-5. ESP가 응답 내용을 저장한다.
-6. ESP가 `HELLO(role=RX, mac)` 를 전송한다.
-7. RPi가 `esp_num <-> mac` 매핑을 저장한다.
+1. 사용자가 새 ESP의 BOOT 버튼 입력
+2. ESP가 `BUTTON_EVENT(mac)` 전송
+3. ESP가 `HELLO(role=TX, mac)` 전송
+4. RPi가 새 MAC 으로 판단하면 다음 `esp_num` 할당
+5. RPi가 `SET_ROLE(target_mac, RX, persist=true)` 전송
+6. ESP가 `RX` 로 복귀
 
-### 8.3 이미 onboarding 된 보드 pairing
+### 1.4.3 Initial TX selection
 
-1. 사용자가 새 ESP의 BOOT 버튼을 누른다.
-2. ESP가 `BUTTON_EVENT(mac)` 를 전송한다.
-3. ESP가 `HELLO(role=TX, mac)` 를 전송한다.
-4. RPi가 새 MAC 으로 판단하면 다음 `esp_num` 을 할당한다.
-5. RPi가 `SET_ROLE(target_mac, RX, persist=true)` 를 전송한다.
-6. ESP는 `RX` 로 복귀한다.
+1. 사용자가 이미 paired 된 ESP의 BOOT 버튼 입력
+2. ESP가 `BUTTON_EVENT(mac)` 전송
+3. ESP가 `HELLO(role=TX, mac)` 전송
+4. RPi가 해당 MAC 을 initial TX 로 확정
+5. 이후 baseline / scan cycle 에서 시작 TX 로 사용 가능
 
-### 8.4 Initial TX selection
+---
 
-1. 사용자가 이미 paired 된 ESP의 BOOT 버튼을 누른다.
-2. ESP가 `BUTTON_EVENT(mac)` 를 전송한다.
-3. ESP가 `HELLO(role=TX, mac)` 를 전송한다.
-4. RPi가 해당 MAC 을 initial TX 로 확정한다.
-5. 이후 baseline / scan cycle 에서 해당 노드를 시작 TX 로 사용할 수 있다.
+## 1.5 [Down] SET_ROLE
 
-## 9. Role Control
+- **Transport**: UDP broadcast
+- **Port**: `5002`
 
-RPi는 UDP broadcast 로 ESP의 sensing role 을 제어한다.
+### Payload
 
-### 9.1 SET_ROLE
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `cmd` | string | O | 항상 `SET_ROLE` | `"SET_ROLE"` |
+| `target_mac` | string | O | 대상 ESP MAC | `"1c:db:d4:9d:91:5c"` |
+| `role` | string enum | O | `TX` 또는 `RX` | `"RX"` |
+| `persist` | boolean | O | 저장 여부 | `true` |
 
-- Transport: UDP broadcast
-- Port: `5002`
-
-Payload:
+### 예시
 
 ```json
 {
@@ -313,29 +263,32 @@ Payload:
 }
 ```
 
-필드:
+### 규칙
 
-- `cmd`
-  - 항상 `SET_ROLE`
-- `target_mac`
-  - 대상 ESP의 canonical MAC
-- `role`
-  - `TX` 또는 `RX`
-- `persist`
-  - 저장 여부
-
-규칙:
-
-- ESP는 `target_mac` 이 자기 MAC 과 일치할 때만 적용한다.
+- ESP는 `target_mac` 이 자신의 MAC 과 일치할 때만 적용한다.
 - 일시적인 `RX -> TX` 승격은 `persist=false` 를 사용한다.
-- initial TX selection 과 일반 운용 role 변경은 `persist=true` 를 사용한다.
+- initial TX selection 및 일반 운영 role 변경은 `persist=true` 를 사용한다.
 
-### 9.2 SWITCH_ROLE
+---
 
-- Transport: UDP broadcast
-- Port: `5002`
+## 1.6 [Down] SWITCH_ROLE
 
-Payload:
+- **Transport**: UDP broadcast
+- **Port**: `5002`
+
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `cmd` | string | O | 항상 `SWITCH_ROLE` | `"SWITCH_ROLE"` |
+| `current_tx_mac` | string | O | 현재 CSI cycle 의 TX MAC | `"1c:db:d4:9d:90:58"` |
+| `current_rx_macs` | array<string> | O | 참여 RX MAC 목록 | `["1c:db:d4:9d:91:5c"]` |
+| `packet_count` | integer | O | TX burst packet 수 | `100` |
+| `interval_ms` | integer | O | burst 간격 | `10` |
+| `guard_time_ms` | integer | O | burst 시작 전 guard time | `3` |
+| `server_time_ms` | integer | O | RPi 기준 Unix ms | `1714360000000` |
+
+### 예시
 
 ```json
 {
@@ -352,36 +305,36 @@ Payload:
 }
 ```
 
-필드:
+### 규칙
 
-- `cmd`
-  - 항상 `SWITCH_ROLE`
-- `current_tx_mac`
-  - 현재 CSI cycle 의 TX MAC
-- `current_rx_macs`
-  - 같은 cycle 에 참여하는 RX MAC 목록
-- `packet_count`
-  - TX burst 전송 패킷 수
-- `interval_ms`
-  - burst 전송 간격
-- `guard_time_ms`
-  - burst 시작 전 guard time
-- `server_time_ms`
-  - RPi 기준 Unix milliseconds
-
-규칙:
-
-- 자기 MAC 이 `current_tx_mac` 이면 TX 역할을 수행한다.
-- 자기 MAC 이 `current_rx_macs` 에 포함되면 RX 역할을 수행한다.
+- 자신의 MAC 이 `current_tx_mac` 이면 TX 역할을 수행한다.
+- 자신의 MAC 이 `current_rx_macs` 에 포함되면 RX 역할을 수행한다.
 - `server_time_ms` 는 CSI timestamp 정렬 기준으로 사용한다.
 - CSI grouping key 는 `current_tx_mac + sequence` 이다.
 
-### 9.3 STOP
+### TX burst timing
 
-- Transport: UDP broadcast
-- Port: `5002`
+```text
+burst_window_ms = guard_time_ms + (packet_count * interval_ms) + cooldown_ms
+```
 
-Payload:
+- `cooldown_ms` 는 구현에서 명시적으로 고정해야 한다.
+- RPi는 위 값을 기준으로 grouping timeout 을 계산한다.
+
+---
+
+## 1.7 [Down] STOP
+
+- **Transport**: UDP broadcast
+- **Port**: `5002`
+
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `cmd` | string | O | 항상 `STOP` | `"STOP"` |
+
+### 예시
 
 ```json
 {
@@ -389,71 +342,216 @@ Payload:
 }
 ```
 
-규칙:
+### 규칙
 
 - `STOP` 은 active burst 동작을 중단한다.
 - `STOP` 은 현재 cycle 의 sync state 를 정리한다.
 - `STOP` 자체가 pairing 정보나 `esp_num` 매핑을 삭제하지는 않는다.
 
-## 10. CSI Uplink
+---
 
-RX 노드는 CSI 요약 데이터를 RPi로 전송한다.
+## 1.8 [Up] CSI Uplink
 
-### 10.1 CSI payload
+RX 노드가 CSI 요약 데이터를 RPi로 전송한다.
 
-- Transport: UDP broadcast
-- Port: `5001`
+- **Transport**: UDP broadcast
+- **Port**: `5001`
 
-Payload:
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `rx_mac` | string | O | 수신 ESP MAC | `"1c:db:d4:9d:91:5c"` |
+| `tx_mac` | string | O | 현재 frame 의 TX MAC | `"1c:db:d4:9d:90:58"` |
+| `device_serial` | string | O | 소유 게이트웨이 식별자 | `"RPI-MAC-aa:bb:cc:dd:ee:ff"` |
+| `sequence` | integer | O | 802.11 sequence number | `184` |
+| `rssi` | integer | O | 수신 신호 세기 | `-42` |
+| `timestamp` | string (ISO 8601) | O | UTC timestamp | `"2026-04-29T07:00:00.000Z"` |
+| `raw_csi` | array<number> | O | `[I, Q, I, Q, ...]` 배열 | `[12, -4, 15, 8]` |
+
+### 예시
 
 ```json
 {
   "rx_mac": "1c:db:d4:9d:91:5c",
   "tx_mac": "1c:db:d4:9d:90:58",
-  "sequence": 417,
+  "device_serial": "RPI-MAC-aa:bb:cc:dd:ee:ff",
+  "sequence": 184,
   "rssi": -42,
   "timestamp": "2026-04-29T07:00:00.000Z",
   "raw_csi": [12, -4, 15, 8]
 }
 ```
 
-필드:
-
-- `rx_mac`
-  - 수신 ESP의 canonical MAC
-- `tx_mac`
-  - 현재 frame 의 송신 TX MAC
-- `sequence`
-  - 802.11 sequence number
-- `rssi`
-  - 수신 신호 세기
-- `timestamp`
-  - ISO 8601 UTC timestamp
-- `raw_csi`
-  - `[I, Q, I, Q, ...]` 평탄화 배열
-
-규칙:
+### 규칙
 
 - `sequence` 는 필수 필드이다.
-- RPi는 `tx_mac + sequence` 기준으로 CSI frame 을 그룹핑한다.
+- onboarding 완료 후 CSI uplink 는 `device_serial` 을 반드시 포함한다.
+- RPi는 자신의 `device_serial` 과 일치하지 않는 uplink 를 폐기한다.
+- RPi는 `tx_mac + sequence` 기준으로 frame set 을 그룹핑한다.
 - RPi는 `rx_mac` / `tx_mac` 을 `esp_num` 으로 역매핑한다.
-- FE / inference 는 ESP가 직접 `esp_num` 을 payload 에 넣을 필요가 없다.
 
-## 11. 상태 저장
+---
 
-### 11.1 ESP 저장 규칙
+# [2] 로컬 저장 및 grouping 규격
 
-- 기본 role 은 `RX` 이다.
-- provisioning 결과(`device_serial`, `esp_num`, AP 정보)는 저장한다.
-- role 저장 정책은 `persist` 값에 따른다.
-
-### 11.2 RPi 저장 규칙
+## 2.1 RPi pairing 저장 규칙
 
 - RPi는 `esp_num <-> mac` 매핑을 저장한다.
-- RPi는 필요 시 initial TX 정보도 저장할 수 있다.
+- 선택된 initial TX 정보도 저장한다.
 
-## 12. 비고
+### 기본 경로
 
-- `PAIRING_SIGNAL` 은 legacy 호환 대상일 뿐, 최종 명세의 표준 pairing 이벤트는 `BUTTON_EVENT` 이다.
+- pairing: `/tmp/edge-gateway/esp_pairings.json`
+- initial TX: `/tmp/edge-gateway/initial_tx.json`
+
+### pairing 저장 예시
+
+```json
+{
+  "homes": {
+    "HOME-A206-T102": {
+      "home_id": "HOME-A206-T102",
+      "updated_at": "2026-04-29T07:00:00.000Z",
+      "mac_mappings": [
+        { "esp_num": 1, "mac": "1c:db:d4:9d:90:58" },
+        { "esp_num": 2, "mac": "1c:db:d4:9d:91:5c" }
+      ]
+    }
+  }
+}
+```
+
+### initial TX 저장 예시
+
+```json
+{
+  "homes": {
+    "HOME-A206-T102": {
+      "home_id": "HOME-A206-T102",
+      "mac": "1c:db:d4:9d:90:58",
+      "updated_at": "2026-04-29T07:10:00.000Z"
+    }
+  }
+}
+```
+
+---
+
+## 2.2 RPi baseline 최신값 저장 규칙
+
+- 서버가 MQTT `control/baseline` 로 배포한 최신 baseline 값은 RPi에 로컬 저장한다.
+- baseline 은 세대당 최신 1개 값만 유효하다.
+
+### 기본 경로
+
+- `${STORE_DIR}/baseline.json`
+
+### baseline 저장 예시
+
+```json
+{
+  "home_id": "HOME-A206-T102",
+  "baseline_version": 3,
+  "session_id": "a3f2c1d8-1111-2222-3333-444455556666",
+  "calibrated_at": "2026-04-29T07:00:00.000Z",
+  "n_links": 6,
+  "n_subcarriers": 56,
+  "n_modes": 3,
+  "mean_amplitude": [[12.3, 15.1], [11.8, 14.9]],
+  "environmental_modes": [[0.14, 0.22], [0.09, 0.17], [0.03, 0.11]],
+  "mode_energies": [0.452, 0.231, 0.178],
+  "variance_explained": 0.861,
+  "baseline_eigenvalue_count": 7
+}
+```
+
+---
+
+## 2.3 RPi baseline raw recording 규칙
+
+`BASELINE_LEARNING` 모드에서는 raw multi-RX CSI 를 로컬에 기록한다.
+
+### 기본 경로
+
+```text
+${BASELINE_RECORDINGS_DIR:-${STORE_DIR}/baseline-recordings}/<home_id>/session-YYYYMMDDTHHMMSS/
+  session.json
+  frames.csi.jsonl
+```
+
+### `session.json` 예시
+
+```json
+{
+  "home_id": "HOME-A206-T102",
+  "trigger": "INSTALL",
+  "mode": "BASELINE_LEARNING",
+  "started_at": "2026-04-29T07:00:00.000Z",
+  "freq_mhz": 2412,
+  "recording_format": "jsonl",
+  "frame_file": "frames.csi.jsonl"
+}
+```
+
+### `frames.csi.jsonl` 한 줄 예시
+
+```json
+{
+  "type": "csi_frame",
+  "home_id": "HOME-A206-T102",
+  "sequence": 184,
+  "cycle_index": 1,
+  "cycle_tx_mac": "1c:db:d4:9d:90:58",
+  "timestamp": "2026-04-29T07:00:00.000Z",
+  "freq_mhz": 2412,
+  "rssi": -42,
+  "tx_mac": "1c:db:d4:9d:90:58",
+  "rx_mac": "1c:db:d4:9d:91:5c",
+  "tx_esp_num": 1,
+  "rx_esp_num": 2,
+  "esp_num": 1,
+  "link_id": "link_1_to_2",
+  "iq": [12, -4, 15, 8]
+}
+```
+
+---
+
+## 2.4 CSI grouping 결과 모델
+
+RPi는 CSI 입력을 sensing frame set 으로 그룹핑한다.
+
+### Grouping key
+
+- `current_tx_mac`
+- `sequence`
+
+### 규칙
+
+- 서로 다른 `sequence` 값은 절대 같은 frame set 으로 묶지 않는다.
+- 기대하는 alive RX 노드의 sample 이 모두 도착하면 complete 로 본다.
+- timeout 은 `guard_time_ms + (packet_count * interval_ms) + 500` 기준으로 계산한다.
+- timeout 이전에 모든 sample 이 도착하지 않으면 control 판단에서는 폐기하고, 필요 시 diagnostic 용 partial 기록만 남긴다.
+
+### 권장 결과 모델
+
+```json
+{
+  "tx_esp_num": 1,
+  "sequence": 184,
+  "rx_samples": {
+    "2": { "rssi": -42, "raw_csi": [12, -4] },
+    "3": { "rssi": -40, "raw_csi": [10, -3] }
+  }
+}
+```
+
+---
+
+## [3] 비고
+
+- `BUTTON_EVENT` 가 표준 pairing 이벤트이다.
+- `PAIRING_SIGNAL` 은 legacy 호환 대상일 뿐 신규 표준은 아니다.
 - D2D payload 의 MAC 필드는 항상 순수 MAC 문자열을 사용한다.
-- 저장용 식별자 포맷(`RPI-MAC-*`, `ESP-MAC-*`)과 on-wire MAC 필드는 구분한다.
+- 저장용 식별자(`RPI-MAC-*`, `ESP-MAC-*`)와 on-wire MAC 필드는 구분한다.
