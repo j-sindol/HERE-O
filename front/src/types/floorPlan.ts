@@ -34,7 +34,6 @@ export function normalizePolygonJson(raw: unknown): FloorPlanPolygonShape | null
   // GPU 형식: { original_shape: [H, W, C], regions: [...] }
   if (Array.isArray(r.original_shape) && Array.isArray(r.regions)) {
     const shape = r.original_shape as number[]
-    const pxH = shape[0] ?? 1
     const pxW = shape[1] ?? 1
 
     // 픽셀 → 미터 단위로 정규화 (Three.js 카메라 스케일 맞춤, 목 데이터 기준 ~20m)
