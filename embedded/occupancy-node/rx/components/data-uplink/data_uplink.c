@@ -184,12 +184,13 @@ void data_sender_send_csi_summary(
     int pos = snprintf(
         s_json_buf,
         sizeof(s_json_buf),
-        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"noise_floor\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
         device_serial,
         MAC2STR(summary->rx_mac),
         MAC2STR(tx_mac),
         (unsigned int)summary->sequence_number,
         summary->rssi,
+        summary->noise_floor,
         timestamp
     );
 
@@ -215,12 +216,13 @@ void data_sender_send_csi_summary(
 
     ESP_LOGI(
         TAG,
-        "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d",
+        "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d",
         device_serial,
         MAC2STR(summary->rx_mac),
         MAC2STR(tx_mac),
         (unsigned int)summary->sequence_number,
         summary->csi_len,
-        summary->rssi
+        summary->rssi,
+        summary->noise_floor
     );
 }

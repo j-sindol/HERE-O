@@ -120,6 +120,34 @@ async def main():
             await asyncio.sleep(HEALTHCHECK_SECS)
             mqtt.publish_healthcheck()
 
+    async def boot_role_resync_loop():
+        resynced = False
+        stable_rounds = 0
+        while not resynced:
+            await asyncio.sleep(1.0)
+            paired_alive_nodes = [
+                node for node in registry.alive_nodes() if node.esp_num is not None
+            ]
+            if len(paired_alive_nodes) < 2:
+                stable_rounds = 0
+                continue
+
+            stable_rounds += 1
+            if stable_rounds < 2:
+                continue
+
+            tx_node, candidates = _assign_roles(registry, role_controller)
+            if tx_node is None:
+                stable_rounds = 0
+                continue
+
+            log.info(
+                "boot role resync applied: tx=%s alive_nodes=%s",
+                tx_node.mac,
+                [node.mac for node in candidates],
+            )
+            resynced = True
+
     async def occupancy_loop():
         while True:
             await asyncio.sleep(OCCUPANCY_SECS)
@@ -158,6 +186,7 @@ async def main():
 
     try:
         await asyncio.gather(
+            boot_role_resync_loop(),
             healthcheck_loop(),
             occupancy_loop(),
             tx_rotation_loop(),

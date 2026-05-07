@@ -124,6 +124,7 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
 
     csi_measurement_summary_t summary = {
         .rssi           = data->rx_ctrl.rssi,
+        .noise_floor    = data->rx_ctrl.noise_floor,
         .sequence_number = frame_info.sequence_number,
         .csi_len        = (data->len < CSI_IQ_MAX_LEN) ? data->len : CSI_IQ_MAX_LEN,
     };
@@ -136,8 +137,8 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
         memcpy(summary.raw_csi, data->buf, (size_t)summary.csi_len);
     }
 
-    ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d seq=%u",
-             MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.sequence_number);
+    ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d noise_floor=%d seq=%u",
+             MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.noise_floor, summary.sequence_number);
     log_iq_sample(summary.raw_csi, summary.csi_len);
 
     if (s_callback != NULL) {

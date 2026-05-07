@@ -126,6 +126,7 @@ class BaselineUploader:
             "sequence": self._seq,
             "freq_mhz": FREQ_MHZ,
             "rssi": raw.get("rssi", 0),
+            "noise_floor": raw.get("noise_floor", 0),
             "iq": raw.get("raw_csi", []),
             "timestamp": raw.get("timestamp", _ts()),
         }

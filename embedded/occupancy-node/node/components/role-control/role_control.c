@@ -55,6 +55,7 @@ static node_role_t s_role;
 static bool s_discovery_network_started = false;
 static esp_netif_t *s_discovery_sta_netif = NULL;
 static role_control_role_change_callback_t s_role_change_callback = NULL;
+static role_control_stop_callback_t s_stop_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
 
@@ -422,6 +423,11 @@ void role_control_set_role_change_callback(role_control_role_change_callback_t c
     s_role_change_callback = callback;
 }
 
+void role_control_set_stop_callback(role_control_stop_callback_t callback)
+{
+    s_stop_callback = callback;
+}
+
 static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_data)
 {
     (void)arg;
@@ -780,6 +786,8 @@ int64_t role_control_get_unix_ms(void)
 static void send_hello(void)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint32_t esp_num = 0;
+    bool has_esp_num = role_control_get_esp_num(&esp_num);
 
     uint8_t mac[6] = {0};
     if (!get_canonical_mac(mac)) {
@@ -797,14 +805,26 @@ static void send_hello(void)
         .sin_addr.s_addr = htonl(INADDR_BROADCAST),
     };
 
-    char msg[96];
-    int len = snprintf(
-        msg,
-        sizeof(msg),
-        "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\"}",
-        role_manager_role_name(advertised_role()),
-        MAC2STR(mac)
-    );
+    char msg[128];
+    int len = 0;
+    if (has_esp_num) {
+        len = snprintf(
+            msg,
+            sizeof(msg),
+            "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\",\"esp_num\":%lu}",
+            role_manager_role_name(advertised_role()),
+            MAC2STR(mac),
+            (unsigned long)esp_num
+        );
+    } else {
+        len = snprintf(
+            msg,
+            sizeof(msg),
+            "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\"}",
+            role_manager_role_name(advertised_role()),
+            MAC2STR(mac)
+        );
+    }
 
     if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
         ESP_LOGE(TAG, "HELLO broadcast failed on port %u", udp->discovery_port);
@@ -1329,7 +1349,13 @@ static void command_listener_task(void *pv)
                 clear_temp_tx_advertise();
                 clear_pending_tx_burst();
                 clear_switch_role_sync();
-                ESP_LOGI(TAG, "STOP applied: pending TX cleared and CSI uplink sync disabled");
+                if (s_stop_callback != NULL) {
+                    esp_err_t err = s_stop_callback();
+                    if (err != ESP_OK) {
+                        ESP_LOGE(TAG, "STOP runtime shutdown failed: %s", esp_err_to_name(err));
+                    }
+                }
+                ESP_LOGI(TAG, "STOP applied: runtime stopped and CSI uplink sync disabled");
             }
         }
 
