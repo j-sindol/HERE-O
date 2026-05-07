@@ -21,6 +21,44 @@ export type FloorPlanPolygonShape = {
 /** OCR 결과로 생성되는 도면 polygon JSON. OCR 미완료 또는 실패 시 null. */
 export type FloorPlanPolygonJson = FloorPlanPolygonShape | null
 
+/** GPU OCR 결과 원본 형식 → FE 렌더링 형식으로 변환 */
+export function normalizePolygonJson(raw: unknown): FloorPlanPolygonShape | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+
+  // 이미 FE 형식인 경우 (width, height, zones)
+  if (typeof r.width === 'number' && typeof r.height === 'number' && Array.isArray(r.zones)) {
+    return raw as FloorPlanPolygonShape
+  }
+
+  // GPU 형식: { original_shape: [H, W, C], regions: [...] }
+  if (Array.isArray(r.original_shape) && Array.isArray(r.regions)) {
+    const shape = r.original_shape as number[]
+    const height = shape[0] ?? 0
+    const width = shape[1] ?? 0
+
+    const zones: PolygonZone[] = []
+    for (const region of r.regions as Record<string, unknown>[]) {
+      const regionId = region.region_id as string ?? ''
+      const polygons = region.polygons as Record<string, unknown[]> | undefined
+      if (!polygons) continue
+
+      // SPA(공간 영역) 우선, STR(구조체: 벽·문·창) 제외
+      const spaList = (polygons.SPA ?? []) as Record<string, unknown>[]
+      spaList.forEach((p, i) => {
+        zones.push({
+          id: `${regionId}_${p.class_name ?? i}`,
+          label: String(p.class_name ?? ''),
+          points: (p.points ?? []) as [number, number][],
+        })
+      })
+    }
+    return { width, height, zones }
+  }
+
+  return null
+}
+
 export function isFloorPlanPolygon(v: FloorPlanPolygonJson): v is FloorPlanPolygonShape {
   if (v === null) return false
   if (typeof v !== 'object' || !Array.isArray(v.zones)) return false

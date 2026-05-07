@@ -29,20 +29,14 @@ class MongoIndexConfiguration(
 
     private fun initFloorPlansIndexes() {
         mongoTemplate.indexOps("floor_plans").apply {
+            // floorPlanId 기준 unique (upsert 쿼리 키와 일치)
             ensureIndex(
                 Index()
                     .on("floorPlanId", Sort.Direction.ASC)
                     .unique()
                     .named("uq_floor_plan_id"),
             )
-            ensureIndex(
-                Index()
-                    .on("buildingId", Sort.Direction.ASC)
-                    .on("category", Sort.Direction.ASC)
-                    .on("typeCode", Sort.Direction.ASC)
-                    .unique()
-                    .named("uq_building_category_type"),
-            )
+            // uq_building_category_type 제거: category/typeCode가 문서에 없어 null 충돌
         }
     }
 
@@ -54,9 +48,10 @@ class MongoIndexConfiguration(
                     .on("baselineVersion", Sort.Direction.DESC)
                     .named("idx_home_version"),
             )
+            // snake_case: mongoObjectMapper(SNAKE_CASE)로 직렬화되므로 session_id
             ensureIndex(
                 Index()
-                    .on("sessionId", Sort.Direction.ASC)
+                    .on("session_id", Sort.Direction.ASC)
                     .unique()
                     .named("uq_session_id"),
             )
@@ -65,9 +60,10 @@ class MongoIndexConfiguration(
 
     private fun initRawCsiChunksIndexes() {
         mongoTemplate.indexOps("raw_csi_chunks").apply {
+            // snake_case: Document()에 직접 session_id 키로 저장
             ensureIndex(
                 Index()
-                    .on("sessionId", Sort.Direction.ASC)
+                    .on("session_id", Sort.Direction.ASC)
                     .unique()
                     .named("uq_session_id"),
             )
