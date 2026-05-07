@@ -31,12 +31,6 @@ static const char *current_esp_num_label(void)
     return "N/A";
 }
 
-static void set_runtime_debug_logging(bool enabled)
-{
-    csi_measurement_set_debug_logging(enabled);
-    data_sender_set_debug_logging(enabled);
-}
-
 static void log_network_config(node_role_t role)
 {
     const occupancy_ap_config_t *ap = node_config_get_ap_config();
@@ -206,7 +200,6 @@ void app_main(void)
 
     role_control_set_role_change_callback(apply_runtime_role);
     role_control_set_stop_callback(stop_current_runtime);
-    role_control_set_debug_logging_callback(set_runtime_debug_logging);
     role_control_start(role);
     role_control_resume_pending_state();
 }

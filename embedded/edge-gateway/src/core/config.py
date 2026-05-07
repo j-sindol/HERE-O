@@ -82,16 +82,16 @@ CTRL_UDP_PORT = int(os.getenv("CONTROL_PORT", "5002"))
 CTRL_BROADCAST = os.getenv("CTRL_BROADCAST", "255.255.255.255")
 DISCOVERY_PORT = int(os.getenv("DISCOVERY_PORT", "9000"))
 
-STORE_DIR = Path(os.getenv("STORE_DIR", "/tmp/edge-gateway"))
+STORE_DIR = Path(os.getenv("STORE_DIR", "/var/lib/edge-gateway"))
 BASELINE_RECORDINGS_DIR = Path(
     os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
 )
 
-NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "30"))
+NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "13"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))
 OCCUPANCY_SECS = float(os.getenv("OCCUPANCY_SECS", "0.5"))
 FREQ_MHZ = int(os.getenv("FREQ_MHZ", "2412"))
-VERBOSE_RUNTIME_LOGS = False
+VERBOSE_RUNTIME_LOGS = os.getenv("VERBOSE_RUNTIME_LOGS", "false").lower() == "true"
 FRAME_GROUPER_WARMUP_MS = 1500
 BASELINE_DURATION_S = 30.0
 CSI_STATS_LOG_INTERVAL_S = 5.0

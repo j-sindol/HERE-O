@@ -56,16 +56,14 @@ static bool s_discovery_network_started = false;
 static esp_netif_t *s_discovery_sta_netif = NULL;
 static role_control_role_change_callback_t s_role_change_callback = NULL;
 static role_control_stop_callback_t s_stop_callback = NULL;
-static role_control_debug_logging_callback_t s_debug_logging_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
-static bool s_debug_logging_enabled = false;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
 bool role_control_get_esp_num(uint32_t *out_esp_num);
-static void set_debug_logging_enabled(bool enabled);
 void role_control_send_ready_for_tx(void);
+static void blink_pairing_complete_led(void);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -140,6 +138,45 @@ static void lowercase_copy(char *dst, size_t dst_size, const char *src)
 static void format_mac_string(const uint8_t mac[6], char out[18])
 {
     snprintf(out, 18, MACSTR, MAC2STR(mac));
+}
+
+static void set_status_led_level(bool on)
+{
+    const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
+    if (!led->enabled || led->gpio_num < 0) {
+        return;
+    }
+
+    int level = on ? (led->active_high ? 1 : 0) : (led->active_high ? 0 : 1);
+    gpio_set_level((gpio_num_t)led->gpio_num, level);
+}
+
+static void initialize_status_led(void)
+{
+    const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
+    if (!led->enabled || led->gpio_num < 0) {
+        return;
+    }
+
+    gpio_reset_pin((gpio_num_t)led->gpio_num);
+    ESP_ERROR_CHECK(gpio_set_direction((gpio_num_t)led->gpio_num, GPIO_MODE_OUTPUT));
+    set_status_led_level(false);
+}
+
+static void blink_pairing_complete_led(void)
+{
+    const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
+    if (!led->enabled || led->gpio_num < 0) {
+        return;
+    }
+
+    initialize_status_led();
+    for (int i = 0; i < 3; i++) {
+        set_status_led_level(true);
+        vTaskDelay(pdMS_TO_TICKS(180));
+        set_status_led_level(false);
+        vTaskDelay(pdMS_TO_TICKS(180));
+    }
 }
 
 static const char *onboarding_state_name(onboarding_state_t state)
@@ -430,20 +467,6 @@ void role_control_set_role_change_callback(role_control_role_change_callback_t c
 void role_control_set_stop_callback(role_control_stop_callback_t callback)
 {
     s_stop_callback = callback;
-}
-
-void role_control_set_debug_logging_callback(role_control_debug_logging_callback_t callback)
-{
-    s_debug_logging_callback = callback;
-}
-
-static void set_debug_logging_enabled(bool enabled)
-{
-    s_debug_logging_enabled = enabled;
-    if (s_debug_logging_callback != NULL) {
-        s_debug_logging_callback(enabled);
-    }
-    ESP_LOGW(TAG, "verbose runtime logging %s", enabled ? "enabled" : "disabled");
 }
 
 static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_data)
@@ -851,9 +874,7 @@ static void send_hello(void)
     }
 
     close(sock);
-    if (s_debug_logging_enabled) {
-        ESP_LOGI(TAG, "HELLO: %s", msg);
-    }
+    (void)msg;
 }
 
 void role_control_send_ready_for_tx(void)
@@ -895,9 +916,7 @@ void role_control_send_ready_for_tx(void)
         device_serial
     );
 
-    if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) >= 0 && s_debug_logging_enabled) {
-        ESP_LOGI(TAG, "READY_FOR_TX: %s", msg);
-    }
+    sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest));
 
     close(sock);
 }
@@ -1059,6 +1078,8 @@ static void handle_provision_and_pair_response(const cJSON *root)
 
     log_onboarding_record(&record);
     ESP_LOGI(TAG, "onboarding state -> %s", onboarding_state_name(load_onboarding_state()));
+    ESP_LOGI(TAG, "pairing complete: esp_num=%lu -> blink status led", (unsigned long)record.esp_num);
+    blink_pairing_complete_led();
 }
 
 static bool is_button_pressed(const occupancy_pairing_button_config_t *cfg, int level)
@@ -1423,13 +1444,6 @@ static void command_listener_task(void *pv)
                     }
                 }
                 ESP_LOGI(TAG, "STOP applied: runtime stopped and CSI uplink sync disabled");
-            } else if (strcmp(j_cmd->valuestring, "SET_DEBUG_LOGGING") == 0) {
-                cJSON *j_enabled = cJSON_GetObjectItemCaseSensitive(root, "enabled");
-                if (!control_device_serial_matches(root, "SET_DEBUG_LOGGING", true)) {
-                    cJSON_Delete(root);
-                    continue;
-                }
-                set_debug_logging_enabled(cJSON_IsTrue(j_enabled));
             }
         }
 
