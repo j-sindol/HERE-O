@@ -55,7 +55,7 @@ static const occupancy_tx_debug_led_config_t TX_DEBUG_LED_CONFIG = {
 
 static const occupancy_status_rgb_led_config_t STATUS_RGB_LED_CONFIG = {
     .enabled = true,
-    .gpio_num = 48,
+    .gpio_num = 38,
     .pixel_count = 1,
 };
 
