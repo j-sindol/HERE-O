@@ -103,6 +103,20 @@ class RoleController:
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
 
+    def set_scan_active(self, active: bool) -> None:
+        payload = json.dumps(
+            {
+                "cmd": "SET_SCAN_ACTIVE",
+                "active": active,
+                "device_serial": DEVICE_SERIAL,
+            }
+        ).encode()
+        try:
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            logger.info("SET_SCAN_ACTIVE broadcast sent: active=%s", active)
+        except OSError as exc:
+            logger.error("SET_SCAN_ACTIVE broadcast failed: %s", exc)
+
     def set_role(self, target_mac: str, role: NodeRole, persistent: bool = True) -> None:
         target_mac = target_mac.strip().upper()
         payload = json.dumps(

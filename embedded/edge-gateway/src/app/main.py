@@ -183,6 +183,7 @@ async def main():
 
     async def on_mode_change(new_mode: str):
         relay.set_mode(new_mode)
+        role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
             _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
@@ -212,6 +213,7 @@ async def main():
     mqtt.connect()
     discovery.start()
     on_verbose_logging_change(VERBOSE_RUNTIME_LOGS)
+    role_controller.set_scan_active(False)
 
     _start_ap()
     log.info("booting - waiting for home-assignment")

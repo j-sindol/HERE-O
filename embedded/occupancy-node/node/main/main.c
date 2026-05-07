@@ -249,6 +249,7 @@ void app_main(void)
 
     role_control_set_role_change_callback(apply_runtime_role);
     role_control_set_stop_callback(stop_current_runtime);
+    role_control_set_scan_active_callback(signal_transmitter_set_scan_active);
     role_control_start(role);
     role_control_resume_pending_state();
 }

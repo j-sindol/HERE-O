@@ -59,9 +59,11 @@ static bool s_discovery_network_started = false;
 static esp_netif_t *s_discovery_sta_netif = NULL;
 static role_control_role_change_callback_t s_role_change_callback = NULL;
 static role_control_stop_callback_t s_stop_callback = NULL;
+static role_control_scan_active_callback_t s_scan_active_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
 static led_strip_handle_t s_status_rgb_led = NULL;
+static bool s_scan_active = false;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
@@ -204,6 +206,7 @@ static bool set_status_rgb_led(uint8_t red, uint8_t green, uint8_t blue)
 
 static void blink_status_rgb_pattern(void)
 {
+    const occupancy_status_rgb_led_config_t *rgb = node_config_get_status_rgb_led_config();
     static const uint8_t pattern[][3] = {
         {96, 0, 0},
         {0, 96, 0},
@@ -214,7 +217,7 @@ static void blink_status_rgb_pattern(void)
         return;
     }
 
-    ESP_LOGI(TAG, "pairing blink via RGB LED on GPIO48");
+    ESP_LOGI(TAG, "pairing blink via RGB LED on GPIO%d", rgb->gpio_num);
     for (size_t i = 0; i < sizeof(pattern) / sizeof(pattern[0]); i++) {
         set_status_rgb_led(pattern[i][0], pattern[i][1], pattern[i][2]);
         vTaskDelay(pdMS_TO_TICKS(220));
@@ -951,6 +954,11 @@ bool role_control_has_sync(void)
     return s_has_switch_role_sync;
 }
 
+void role_control_set_scan_active_callback(role_control_scan_active_callback_t callback)
+{
+    s_scan_active_callback = callback;
+}
+
 int64_t role_control_get_unix_ms(void)
 {
     if (s_server_time_ms_at_sync == 0) {
@@ -1418,6 +1426,25 @@ static void handle_set_role(const cJSON *root)
     apply_role_change(next_role, NULL, persist_role);
 }
 
+static void handle_set_scan_active(const cJSON *root)
+{
+    cJSON *j_active = cJSON_GetObjectItemCaseSensitive(root, "active");
+
+    if (!control_device_serial_matches(root, "SET_SCAN_ACTIVE", true)) {
+        return;
+    }
+    if (!cJSON_IsBool(j_active)) {
+        ESP_LOGW(TAG, "SET_SCAN_ACTIVE: missing active");
+        return;
+    }
+
+    s_scan_active = cJSON_IsTrue(j_active);
+    ESP_LOGI(TAG, "SET_SCAN_ACTIVE: active=%s", s_scan_active ? "true" : "false");
+    if (s_scan_active_callback != NULL) {
+        s_scan_active_callback(s_scan_active);
+    }
+}
+
 static void handle_switch_role(const cJSON *root)
 {
     clear_temp_tx_advertise();
@@ -1545,6 +1572,8 @@ static void command_listener_task(void *pv)
                     handle_switch_role(root);
                 } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
                     handle_set_role(root);
+                } else if (strcmp(j_cmd->valuestring, "SET_SCAN_ACTIVE") == 0) {
+                    handle_set_scan_active(root);
                 } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                     if (!control_device_serial_matches(root, "STOP", true)) {
                         cJSON_Delete(root);
