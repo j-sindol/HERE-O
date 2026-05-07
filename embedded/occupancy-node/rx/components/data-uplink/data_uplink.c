@@ -23,6 +23,7 @@ static const TickType_t DUPLICATE_WINDOW_TICKS = pdMS_TO_TICKS(2000);
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
 static char s_json_buf[1600];
+static bool s_debug_logging_enabled = false;
 
 typedef struct {
     bool valid;
@@ -154,6 +155,11 @@ esp_err_t data_sender_deinit(void)
     return ESP_OK;
 }
 
+void data_sender_set_debug_logging(bool enabled)
+{
+    s_debug_logging_enabled = enabled;
+}
+
 void data_sender_send_csi_summary(
     const csi_measurement_summary_t *summary,
     const uint8_t tx_mac[6],
@@ -171,13 +177,15 @@ void data_sender_send_csi_summary(
         return;
     }
     if (is_duplicate_uplink(summary, tx_mac)) {
-        ESP_LOGI(
-            TAG,
-            "uplink deduped: rx=" MACSTR " tx=" MACSTR " seq=%u",
-            MAC2STR(summary->rx_mac),
-            MAC2STR(tx_mac),
-            (unsigned int)summary->sequence_number
-        );
+        if (s_debug_logging_enabled) {
+            ESP_LOGI(
+                TAG,
+                "uplink deduped: rx=" MACSTR " tx=" MACSTR " seq=%u",
+                MAC2STR(summary->rx_mac),
+                MAC2STR(tx_mac),
+                (unsigned int)summary->sequence_number
+            );
+        }
         return;
     }
 
@@ -214,15 +222,17 @@ void data_sender_send_csi_summary(
 
     sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
 
-    ESP_LOGI(
-        TAG,
-        "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d",
-        device_serial,
-        MAC2STR(summary->rx_mac),
-        MAC2STR(tx_mac),
-        (unsigned int)summary->sequence_number,
-        summary->csi_len,
-        summary->rssi,
-        summary->noise_floor
-    );
+    if (s_debug_logging_enabled) {
+        ESP_LOGI(
+            TAG,
+            "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d",
+            device_serial,
+            MAC2STR(summary->rx_mac),
+            MAC2STR(tx_mac),
+            (unsigned int)summary->sequence_number,
+            summary->csi_len,
+            summary->rssi,
+            summary->noise_floor
+        );
+    }
 }

@@ -8,6 +8,7 @@
 
 typedef esp_err_t (*role_control_role_change_callback_t)(node_role_t new_role);
 typedef esp_err_t (*role_control_stop_callback_t)(void);
+typedef void (*role_control_debug_logging_callback_t)(bool enabled);
 
 // Starts the SWITCH_ROLE command listener (port 5002) and periodic HELLO broadcaster (port 9000).
 void role_control_start(node_role_t current_role);
@@ -32,6 +33,7 @@ bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
 // Registers the application callback that applies TX/RX runtime changes without reboot.
 void role_control_set_role_change_callback(role_control_role_change_callback_t callback);
 void role_control_set_stop_callback(role_control_stop_callback_t callback);
+void role_control_set_debug_logging_callback(role_control_debug_logging_callback_t callback);
 
 // Applies any persisted TX burst that was staged before an intentional role-switch reboot.
 void role_control_resume_pending_state(void);
