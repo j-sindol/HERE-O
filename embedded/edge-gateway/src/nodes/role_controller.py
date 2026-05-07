@@ -103,20 +103,6 @@ class RoleController:
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
 
-    def set_debug_logging(self, enabled: bool) -> None:
-        payload = json.dumps(
-            {
-                "cmd": "SET_DEBUG_LOGGING",
-                "enabled": enabled,
-                "device_serial": DEVICE_SERIAL,
-            }
-        ).encode()
-        try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-            logger.warning("SET_DEBUG_LOGGING: enabled=%s", enabled)
-        except OSError as exc:
-            logger.error("SET_DEBUG_LOGGING broadcast failed: %s", exc)
-
     def set_role(self, target_mac: str, role: NodeRole, persistent: bool = True) -> None:
         target_mac = target_mac.strip().upper()
         payload = json.dumps(
@@ -171,6 +157,36 @@ class RoleController:
         tx_mac = tx_mac.strip().upper()
         with self._lock:
             return set(self._ready_rx_by_tx.get(tx_mac, set()))
+
+    def reconcile_alive_nodes(self, alive_macs: set[str]) -> bool:
+        alive_macs = {mac.strip().upper() for mac in alive_macs}
+        with self._lock:
+            if not self._pending_tx_mac:
+                return False
+
+            if self._pending_tx_mac not in alive_macs:
+                logger.warning(
+                    "pending switch cleared: target tx dropped tx=%s alive=%s",
+                    self._pending_tx_mac,
+                    sorted(alive_macs),
+                )
+                self._clear_pending_switch_locked()
+                return True
+
+            dropped_rx = sorted(self._pending_expected_rx - alive_macs)
+            if not dropped_rx:
+                return False
+
+            self._pending_expected_rx &= alive_macs
+            self._pending_ready_rx &= alive_macs
+            logger.warning(
+                "pending switch pruned dropped rx: tx=%s dropped_rx=%s remaining_expected_rx=%s",
+                self._pending_tx_mac,
+                dropped_rx,
+                sorted(self._pending_expected_rx),
+            )
+            self._maybe_finish_pending_switch_locked()
+            return True
 
     def is_switch_in_progress(self) -> bool:
         return self._switch_in_progress()
