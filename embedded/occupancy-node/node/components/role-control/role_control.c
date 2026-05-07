@@ -65,6 +65,7 @@ static void send_hello(void);
 static void send_onboarding_request(void);
 bool role_control_get_esp_num(uint32_t *out_esp_num);
 static void set_debug_logging_enabled(bool enabled);
+void role_control_send_ready_for_tx(void);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -855,6 +856,52 @@ static void send_hello(void)
     }
 }
 
+void role_control_send_ready_for_tx(void)
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint8_t mac[6] = {0};
+    uint32_t esp_num = 0;
+    char device_serial[32] = {0};
+    char tx_mac_str[18] = {0};
+
+    if (!role_control_has_sync() || !get_canonical_mac(mac)) {
+        return;
+    }
+    if (!role_control_get_esp_num(&esp_num) || !role_control_get_device_serial(device_serial, sizeof(device_serial))) {
+        return;
+    }
+
+    format_mac_string(s_current_tx_mac, tx_mac_str);
+
+    int sock = open_broadcast_socket();
+    if (sock < 0) {
+        return;
+    }
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+
+    char msg[192];
+    int len = snprintf(
+        msg,
+        sizeof(msg),
+        "{\"type\":\"READY_FOR_TX\",\"mac\":\"" MACSTR "\",\"tx_mac\":\"%s\",\"esp_num\":%lu,\"device_serial\":\"%s\"}",
+        MAC2STR(mac),
+        tx_mac_str,
+        (unsigned long)esp_num,
+        device_serial
+    );
+
+    if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) >= 0 && s_debug_logging_enabled) {
+        ESP_LOGI(TAG, "READY_FOR_TX: %s", msg);
+    }
+
+    close(sock);
+}
+
 static void send_button_event(void)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
@@ -1302,6 +1349,7 @@ static void handle_switch_role(const cJSON *root)
         }
 
         ESP_LOGI(TAG, "SWITCH_ROLE: I am RX (tx=" MACSTR ")", MAC2STR(tx_mac));
+        role_control_send_ready_for_tx();
         return;
     }
 

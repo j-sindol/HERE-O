@@ -186,6 +186,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
             ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
         }
         enable_csi();
+        role_control_send_ready_for_tx();
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         if (!s_wifi_started) {
             return;

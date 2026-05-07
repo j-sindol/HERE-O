@@ -9,6 +9,7 @@
 #include <arpa/inet.h>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -20,10 +21,15 @@
 static const char *TAG = "data_uplink";
 static const TickType_t DUPLICATE_WINDOW_TICKS = pdMS_TO_TICKS(2000);
 #define DEDUP_CACHE_SIZE 8
+#define UPLINK_QUEUE_LEN 16
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
 static char s_json_buf[1600];
 static bool s_debug_logging_enabled = false;
+static QueueHandle_t s_uplink_queue = NULL;
+static TaskHandle_t s_uplink_task = NULL;
+static char s_device_serial[32] = {0};
+static bool s_has_device_serial = false;
 
 typedef struct {
     bool valid;
@@ -34,6 +40,14 @@ typedef struct {
 } uplink_cache_entry_t;
 
 static uplink_cache_entry_t s_recent_uplinks[DEDUP_CACHE_SIZE];
+
+typedef struct {
+    csi_measurement_summary_t summary;
+    uint8_t tx_mac[6];
+    int64_t unix_ms;
+} uplink_packet_t;
+
+static bool is_duplicate_uplink(const csi_measurement_summary_t *summary, const uint8_t tx_mac[6]);
 
 static void format_iso8601_utc(int64_t unix_ms, char *buf, size_t buf_len)
 {
@@ -67,6 +81,91 @@ static void format_iso8601_utc(int64_t unix_ms, char *buf, size_t buf_len)
 static void reset_recent_uplink_cache(void)
 {
     memset(s_recent_uplinks, 0, sizeof(s_recent_uplinks));
+}
+
+static void send_uplink_packet(const uplink_packet_t *packet)
+{
+    if (packet == NULL || s_sock < 0 || !s_has_device_serial) {
+        return;
+    }
+
+    char timestamp[32];
+    const csi_measurement_summary_t *summary = &packet->summary;
+    format_iso8601_utc(packet->unix_ms, timestamp, sizeof(timestamp));
+
+    int pos = snprintf(
+        s_json_buf,
+        sizeof(s_json_buf),
+        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"noise_floor\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        s_device_serial,
+        MAC2STR(summary->rx_mac),
+        MAC2STR(packet->tx_mac),
+        (unsigned int)summary->sequence_number,
+        summary->rssi,
+        summary->noise_floor,
+        timestamp
+    );
+
+    for (int i = 0; i < summary->csi_len && pos < (int)sizeof(s_json_buf) - 12; i++) {
+        int n = snprintf(
+            s_json_buf + pos,
+            sizeof(s_json_buf) - (size_t)pos,
+            "%d,",
+            summary->raw_csi[i]
+        );
+        if (n < 0) {
+            break;
+        }
+        pos += n;
+    }
+
+    if (summary->csi_len > 0 && pos > 0 && s_json_buf[pos - 1] == ',') {
+        pos--;
+    }
+    pos += snprintf(s_json_buf + pos, sizeof(s_json_buf) - (size_t)pos, "]}");
+
+    sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
+
+    if (s_debug_logging_enabled) {
+        ESP_LOGI(
+            TAG,
+            "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d",
+            s_device_serial,
+            MAC2STR(summary->rx_mac),
+            MAC2STR(packet->tx_mac),
+            (unsigned int)summary->sequence_number,
+            summary->csi_len,
+            summary->rssi,
+            summary->noise_floor
+        );
+    }
+}
+
+static void uplink_task(void *pv)
+{
+    (void)pv;
+    uplink_packet_t packet = {0};
+
+    while (1) {
+        if (xQueueReceive(s_uplink_queue, &packet, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+
+        if (is_duplicate_uplink(&packet.summary, packet.tx_mac)) {
+            if (s_debug_logging_enabled) {
+                ESP_LOGI(
+                    TAG,
+                    "uplink deduped: rx=" MACSTR " tx=" MACSTR " seq=%u",
+                    MAC2STR(packet.summary.rx_mac),
+                    MAC2STR(packet.tx_mac),
+                    (unsigned int)packet.summary.sequence_number
+                );
+            }
+            continue;
+        }
+
+        send_uplink_packet(&packet);
+    }
 }
 
 static bool is_duplicate_uplink(const csi_measurement_summary_t *summary, const uint8_t tx_mac[6])
@@ -139,6 +238,28 @@ esp_err_t data_sender_init(void)
     int bc = 1;
     setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
     reset_recent_uplink_cache();
+    memset(s_device_serial, 0, sizeof(s_device_serial));
+    s_has_device_serial = role_control_get_device_serial(s_device_serial, sizeof(s_device_serial));
+    if (!s_has_device_serial) {
+        ESP_LOGW(TAG, "uplink sender init: onboarding device_serial unavailable");
+    }
+    if (s_uplink_queue == NULL) {
+        s_uplink_queue = xQueueCreate(UPLINK_QUEUE_LEN, sizeof(uplink_packet_t));
+        if (s_uplink_queue == NULL) {
+            close(s_sock);
+            s_sock = -1;
+            return ESP_FAIL;
+        }
+    }
+    if (s_uplink_task == NULL) {
+        if (xTaskCreate(uplink_task, "uplink_tx", 4096, NULL, 5, &s_uplink_task) != pdPASS) {
+            vQueueDelete(s_uplink_queue);
+            s_uplink_queue = NULL;
+            close(s_sock);
+            s_sock = -1;
+            return ESP_FAIL;
+        }
+    }
 
     ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
     return ESP_OK;
@@ -146,11 +267,21 @@ esp_err_t data_sender_init(void)
 
 esp_err_t data_sender_deinit(void)
 {
+    if (s_uplink_task != NULL) {
+        vTaskDelete(s_uplink_task);
+        s_uplink_task = NULL;
+    }
+    if (s_uplink_queue != NULL) {
+        vQueueDelete(s_uplink_queue);
+        s_uplink_queue = NULL;
+    }
     if (s_sock >= 0) {
         close(s_sock);
         s_sock = -1;
     }
     memset(&s_dest, 0, sizeof(s_dest));
+    memset(s_device_serial, 0, sizeof(s_device_serial));
+    s_has_device_serial = false;
     reset_recent_uplink_cache();
     return ESP_OK;
 }
@@ -165,74 +296,30 @@ void data_sender_send_csi_summary(
     const uint8_t tx_mac[6],
     int64_t unix_ms)
 {
-    if (summary == NULL || tx_mac == NULL || s_sock < 0) {
+    uplink_packet_t packet = {0};
+
+    if (summary == NULL || tx_mac == NULL || s_sock < 0 || s_uplink_queue == NULL) {
         return;
     }
 
-    char timestamp[32];
-    char device_serial[32] = {0};
-    format_iso8601_utc(unix_ms, timestamp, sizeof(timestamp));
-    if (!role_control_get_device_serial(device_serial, sizeof(device_serial))) {
+    if (!s_has_device_serial) {
         ESP_LOGW(TAG, "uplink skipped: onboarding device_serial unavailable");
         return;
     }
-    if (is_duplicate_uplink(summary, tx_mac)) {
+
+    packet.summary = *summary;
+    memcpy(packet.tx_mac, tx_mac, sizeof(packet.tx_mac));
+    packet.unix_ms = unix_ms;
+
+    if (xQueueSendToBack(s_uplink_queue, &packet, 0) != pdTRUE) {
         if (s_debug_logging_enabled) {
-            ESP_LOGI(
+            ESP_LOGW(
                 TAG,
-                "uplink deduped: rx=" MACSTR " tx=" MACSTR " seq=%u",
+                "uplink queue full: rx=" MACSTR " tx=" MACSTR " seq=%u",
                 MAC2STR(summary->rx_mac),
                 MAC2STR(tx_mac),
                 (unsigned int)summary->sequence_number
             );
         }
-        return;
-    }
-
-    int pos = snprintf(
-        s_json_buf,
-        sizeof(s_json_buf),
-        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"noise_floor\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
-        device_serial,
-        MAC2STR(summary->rx_mac),
-        MAC2STR(tx_mac),
-        (unsigned int)summary->sequence_number,
-        summary->rssi,
-        summary->noise_floor,
-        timestamp
-    );
-
-    for (int i = 0; i < summary->csi_len && pos < (int)sizeof(s_json_buf) - 12; i++) {
-        int n = snprintf(
-            s_json_buf + pos,
-            sizeof(s_json_buf) - (size_t)pos,
-            "%d,",
-            summary->raw_csi[i]
-        );
-        if (n < 0) {
-            break;
-        }
-        pos += n;
-    }
-
-    if (summary->csi_len > 0 && pos > 0 && s_json_buf[pos - 1] == ',') {
-        pos--;
-    }
-    pos += snprintf(s_json_buf + pos, sizeof(s_json_buf) - (size_t)pos, "]}");
-
-    sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
-
-    if (s_debug_logging_enabled) {
-        ESP_LOGI(
-            TAG,
-            "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d",
-            device_serial,
-            MAC2STR(summary->rx_mac),
-            MAC2STR(tx_mac),
-            (unsigned int)summary->sequence_number,
-            summary->csi_len,
-            summary->rssi,
-            summary->noise_floor
-        );
     }
 }

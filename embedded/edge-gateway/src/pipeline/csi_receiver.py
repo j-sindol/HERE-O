@@ -43,13 +43,11 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if not tx or not rx or not csi:
             return
 
-        # device_serial 소속 검증: onboarding 이후 uplink는 반드시 포함
         ds = str(frame.get("device_serial", "")).strip()
         if ds and ds.lower() != DEVICE_SERIAL.lower():
             log.debug("CSI rejected: device_serial mismatch (got=%s)", ds)
             return
 
-        # sequence 없는 uplink는 v2 기준 거부
         sequence = frame.get("sequence")
         if sequence is None:
             log.debug("CSI rejected: missing sequence field (tx=%s rx=%s)", tx, rx)
@@ -61,7 +59,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
             return
 
         self._tracker.update(rx_esp)
-        log.info("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)  # 추가
+        log.debug("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)
 
         self._engine.push(tx_esp, rx_esp, csi)
 

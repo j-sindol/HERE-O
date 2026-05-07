@@ -34,6 +34,7 @@ bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
 void role_control_set_role_change_callback(role_control_role_change_callback_t callback);
 void role_control_set_stop_callback(role_control_stop_callback_t callback);
 void role_control_set_debug_logging_callback(role_control_debug_logging_callback_t callback);
+void role_control_send_ready_for_tx(void);
 
 // Applies any persisted TX burst that was staged before an intentional role-switch reboot.
 void role_control_resume_pending_state(void);

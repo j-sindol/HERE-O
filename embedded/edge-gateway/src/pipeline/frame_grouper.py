@@ -38,9 +38,10 @@ class FrameGrouper:
     Expired sets are dropped with a diagnostic log.
     """
 
-    def __init__(self, registry: NodeRegistry, node_tracker: NodeTracker, on_complete=None) -> None:
+    def __init__(self, registry: NodeRegistry, node_tracker: NodeTracker, ready_rx_provider=None, on_complete=None) -> None:
         self._registry = registry
         self._node_tracker = node_tracker
+        self._ready_rx_provider = ready_rx_provider
         self._on_complete = on_complete
         self._lock = threading.Lock()
         self._sets: dict[tuple[str, int], _FrameSet] = {}
@@ -95,8 +96,11 @@ class FrameGrouper:
         return active_rx_macs
 
     def _expected_rx_macs(self, tx_mac: str) -> set[str]:
-        """Prefer recently CSI-active RX nodes over HELLO-only nodes."""
+        """Prefer READY RX nodes, then recently CSI-active RX nodes, over HELLO-only nodes."""
         alive_rx = self._alive_rx_macs(tx_mac)
+        ready_rx = set(self._ready_rx_provider(tx_mac)) if self._ready_rx_provider else set()
+        if ready_rx:
+            return alive_rx & ready_rx
         active_csi_rx = self._active_csi_rx_macs(tx_mac)
         if active_csi_rx:
             return alive_rx & active_csi_rx
@@ -125,10 +129,12 @@ class FrameGrouper:
         expired = [key for key, fs in self._sets.items() if fs.is_expired()]
         for key in expired:
             fs = self._sets.pop(key)
+            missing_rx = sorted(fs.expected_rx_macs - fs.rx_macs)
             log.warning(
-                "frame set timeout: tx=%s seq=%d expected_rx=%s arrived_rx=%s",
+                "frame set timeout: tx=%s seq=%d expected_rx=%s arrived_rx=%s missing_rx=%s",
                 fs.tx_mac,
                 fs.sequence,
                 sorted(fs.expected_rx_macs),
                 fs.rx_macs,
+                missing_rx,
             )

@@ -35,6 +35,13 @@ logging.basicConfig(
 )
 log = logging.getLogger(__name__)
 
+_VERBOSE_LOGGERS = (
+    "pipeline.csi_receiver",
+    "nodes.node_discovery",
+    "nodes.node_tracker",
+    "pipeline.frame_grouper",
+)
+
 
 def _start_ap() -> None:
     script = Path(__file__).parents[2] / "scripts" / "start_ap.sh"
@@ -62,12 +69,13 @@ async def main():
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
-    frame_grouper = FrameGrouper(registry, node_tracker)
+    frame_grouper = FrameGrouper(registry, node_tracker, ready_rx_provider=role_controller.ready_rx_macs)
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
         on_hello=pairing.handle_hello,
         on_provision_request=pairing.handle_provision_request,
+        on_ready=role_controller.observe_ready,
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
@@ -77,6 +85,13 @@ async def main():
         state.set_home_id(saved_hid)
 
     loop = asyncio.get_running_loop()
+
+    def on_verbose_logging_change(enabled: bool) -> None:
+        role_controller.set_debug_logging(enabled)
+        level = logging.DEBUG if enabled else logging.INFO
+        for logger_name in _VERBOSE_LOGGERS:
+            logging.getLogger(logger_name).setLevel(level)
+        log.warning("verbose runtime logging %s", "enabled" if enabled else "disabled")
 
     async def on_mode_change(new_mode: str):
         relay.set_mode(new_mode)
@@ -100,6 +115,7 @@ async def main():
         loop,
         on_mode_change=on_mode_change,
         on_layout_update=lambda layout: pairing.configure(state.home_id, layout),
+        on_verbose_logging_change=on_verbose_logging_change,
     )
     mqtt.connect()
     discovery.start()
