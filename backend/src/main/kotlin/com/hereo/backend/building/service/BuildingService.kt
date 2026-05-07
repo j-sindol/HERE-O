@@ -12,6 +12,7 @@ import com.hereo.backend.entity.Building
 import com.hereo.backend.entity.Floor
 import com.hereo.backend.entity.FloorPlan
 import com.hereo.backend.entity.Home
+import com.hereo.backend.entity.Incident
 import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.EspNodeRepository
 import com.hereo.backend.repository.FireSensorRepository
@@ -188,12 +189,22 @@ class BuildingService(
             )
         }
 
+        val activeIncident = incidentRepository.findFirstByBuildingIdAndStatusOrderByStartedAtDesc(
+            buildingId, Incident.Status.ACTIVE
+        )?.let {
+            BuildingDetailResponse.ActiveIncidentInfo(
+                incidentId = it.incidentId!!,
+                mode = it.mode.name,
+                startedAt = it.startedAt!!,
+            )
+        }
+
         return BuildingDetailResponse(
             buildingId = building.buildingId!!,
             name = building.name,
             address = building.address,
             floorCount = building.floorCount,
-            activeIncident = null,
+            activeIncident = activeIncident,
             floors = floorDetails,
             floorPlans = floorPlansUsed.toMap(),
             homePlans = homePlansUsed.toMap(),

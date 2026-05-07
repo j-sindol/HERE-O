@@ -18,17 +18,17 @@ type PolygonZone = FloorPlanPolygonShape['zones'][number]
 // Zone colors by live status
 // ---------------------------------------------------------------------------
 const ZONE_COLOR: Record<LiveStatus, string> = {
-  STABLE: '#1A4D3B',
-  WEAK: '#4D3B0A',
-  NONE: '#1A2840',
-  UNKNOWN: '#1A2840',
+  STABLE: '#4DD0A0',
+  WEAK: '#F6C90E',
+  NONE: '#8BACC8',
+  UNKNOWN: '#8BACC8',
 }
-const ZONE_COLOR_DEFAULT = '#1A2840'
+const ZONE_COLOR_DEFAULT = '#8BACC8'
 const ZONE_OPACITY: Record<LiveStatus, number> = {
-  STABLE: 0.65,
-  WEAK: 0.65,
-  NONE: 0.4,
-  UNKNOWN: 0.35,
+  STABLE: 0.75,
+  WEAK: 0.75,
+  NONE: 0.5,
+  UNKNOWN: 0.4,
 }
 
 export type ZoneStatus3D = { zoneId: string; status: LiveStatus }
@@ -54,33 +54,33 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
     return [...pts, pts[0]]
   }, [zone.points])
 
-  const color = dimmed ? '#0F1623' : status ? ZONE_COLOR[status] : ZONE_COLOR_DEFAULT
-  const opacity = dimmed ? 0.25 : status ? ZONE_OPACITY[status] : 0.45
-  const borderColor = selected ? '#63B3ED' : dimmed ? '#1E2D42' : status ? '#2A7A5A' : '#2A3F5A'
+  const color = dimmed ? '#4A5A6A' : status ? ZONE_COLOR[status] : ZONE_COLOR_DEFAULT
+  const opacity = dimmed ? 0.4 : status ? ZONE_OPACITY[status] : 0.6
+  const borderColor = selected ? '#90CDF4' : dimmed ? '#4A5A6A' : status ? ZONE_COLOR[status] : '#A8C0D8'
   const borderWidth = selected ? 2 : 1
 
   return (
     <group>
-      {/* Floor slab — extruded slightly (0.12m) to give depth */}
       <group rotation={[-Math.PI / 2, 0, 0]}>
-        <mesh onClick={onClick} position={[0, 0, 0]}>
-          <extrudeGeometry args={[shape, { depth: 0.12, bevelEnabled: false }]} />
-          <meshStandardMaterial color={color} transparent opacity={opacity} />
+        {/* Floor slab */}
+        <mesh onClick={onClick}>
+          <shapeGeometry args={[shape]} />
+          <meshBasicMaterial color={color} transparent opacity={opacity} side={2} />
         </mesh>
-        {/* Thin walls (decorative, full room height) */}
+        {/* Walls — fixed light color so every zone looks the same */}
         <mesh>
           <extrudeGeometry args={[shape, { depth: 2.4, bevelEnabled: false }]} />
-          <meshStandardMaterial color={borderColor} transparent opacity={0.18} wireframe={false} />
+          <meshBasicMaterial color="#C8D8E8" transparent opacity={0.12} side={2} />
         </mesh>
         {/* Border lines */}
         <Line points={linePoints} color={borderColor} lineWidth={borderWidth} />
       </group>
 
-      {/* Zone label — world space, just above floor */}
+      {/* Zone label */}
       <Text
         position={[cx, 0.18, cy]}
         fontSize={0.55}
-        color={dimmed ? '#2E3D52' : '#8BAAC8'}
+        color={dimmed ? '#8A9AAA' : '#FFFFFF'}
         anchorX="center"
         anchorY="middle"
         renderOrder={1}
@@ -91,7 +91,7 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
         <Text
           position={[cx, 0.18, cy + 0.8]}
           fontSize={0.45}
-          color="#2E3D52"
+          color="#8A9AAA"
           anchorX="center"
           anchorY="middle"
           renderOrder={1}

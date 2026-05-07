@@ -23,14 +23,14 @@ export function DraggableEspMarker({ x, y, espNum, onDragStart, onUpdateEnd }: P
         onUpdateEnd(Math.round(px * 10) / 10, Math.round(pz * 10) / 10)
       }}
     >
-      <group ref={groupRef} position={[x, 0.35, y]}>
+      <group ref={groupRef} position={[x, 0.2, y]}>
         <mesh>
-          <sphereGeometry args={[0.25, 10, 10]} />
-          <meshStandardMaterial color="#F6AD55" emissive="#A04010" emissiveIntensity={0.3} />
+          <sphereGeometry args={[0.14, 10, 10]} />
+          <meshBasicMaterial color="#F6AD55" />
         </mesh>
         <Text
-          position={[0, 0.46, 0]}
-          fontSize={0.26}
+          position={[0, 0.28, 0]}
+          fontSize={0.22}
           color="#F6AD55"
           anchorX="center"
           anchorY="bottom"

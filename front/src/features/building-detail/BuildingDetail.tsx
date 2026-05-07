@@ -790,6 +790,12 @@ function HomeInstallPanel({
 
       <RpiSection home={home} onSaved={onSaved} />
       <FireSensorSection home={home} onSaved={onSaved} />
+      <HomePlanSection
+        home={home}
+        homePlans={homePlans}
+        buildingId={buildingId}
+        onSaved={onSaved}
+      />
       <EspSection
         home={home}
         homePlans={homePlans}
@@ -942,6 +948,82 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
 }
 
 // ---------------------------------------------------------------------------
+// [305b] 집 도면 타입 직접 지정
+// ---------------------------------------------------------------------------
+type HomePlanSectionProps = {
+  home: Home
+  homePlans: FloorPlanRefMapEntry[]
+  buildingId: number
+  onSaved: () => void
+}
+
+function HomePlanSection({ home, homePlans, buildingId, onSaved }: HomePlanSectionProps) {
+  const currentPlanId = home.homePlanRef
+    ? (homePlans.find((p) => `HP-${buildingId}-${p.typeCode}` === home.homePlanRef)?.floorPlanId ??
+      null)
+    : null
+
+  const [selectedPlanId, setSelectedPlanId] = useState<number | null>(currentPlanId)
+  const [saving, setSaving] = useState(false)
+
+  async function handleSave() {
+    if (!selectedPlanId) return
+    setSaving(true)
+    try {
+      await mapHomePlan(home.homeId, { floorPlanId: selectedPlanId })
+      toast.success('집 도면이 지정되었습니다.')
+      onSaved()
+    } catch (err) {
+      handleApiError(err)
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        집 도면
+      </span>
+      {home.homePlanRef ? (
+        <div className="rounded bg-surface-base px-2 py-1.5 font-mono text-[11px] text-text-secondary">
+          {home.homePlanRef}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          {homePlans.length === 0 ? (
+            <p className="text-[11px] text-text-muted">등록된 집 도면이 없습니다.</p>
+          ) : (
+            <>
+              <select
+                value={selectedPlanId ?? ''}
+                onChange={(e) => setSelectedPlanId(e.target.value ? Number(e.target.value) : null)}
+                disabled={saving}
+                className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none disabled:opacity-50"
+              >
+                <option value="">-- 선택 --</option>
+                {homePlans.map((plan) => (
+                  <option key={plan.floorPlanId} value={plan.floorPlanId}>
+                    HP-{buildingId}-{plan.typeCode}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={!selectedPlanId || saving}
+                className="rounded bg-action-primary px-3 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
+              >
+                {saving ? '저장 중…' : '저장'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // [309] ESP 단건 수정/삭제 + [308] ESP 일괄 등록 섹션
 // ---------------------------------------------------------------------------
 type EspSectionProps = {
@@ -1053,6 +1135,9 @@ function EspPlacementPanel({
 
   const [draftNodes, setDraftNodes] = useState<DraftEspNode[]>([])
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
+  const [pendingUpdates, setPendingUpdates] = useState<Map<number, { x: number; y: number }>>(
+    new Map(),
+  )
   const [saving, setSaving] = useState(false)
 
   const nextEspNum = home.espNodes.length + draftNodes.length + 1
@@ -1080,20 +1165,30 @@ function EspPlacementPanel({
   }
 
   async function handleRegister() {
-    if (draftNodes.length === 0) {
-      toast.error('배치할 ESP를 1개 이상 추가해 주세요.')
+    if (draftNodes.length === 0 && pendingUpdates.size === 0) {
+      toast.error('변경 사항이 없습니다.')
       return
     }
     setSaving(true)
     try {
-      const res = await registerEspNodes(
-        home.homeId,
-        draftNodes.map(({ espNum, x, y }) => ({ espNum, x, y })),
-      )
-      if (!res.layoutPublished) {
-        toast.error('ESP 등록 완료. control/layout 발신 실패 — RPi 상태를 확인해 주세요.')
-      } else {
-        toast.success(`ESP ${res.nodes.length}개가 등록되었습니다.`)
+      // 기존 ESP 위치 수정
+      for (const [espNum, { x, y }] of pendingUpdates) {
+        await updateEspNode(home.homeId, espNum, x, y)
+      }
+      if (pendingUpdates.size > 0) {
+        toast.success(`ESP ${pendingUpdates.size}개 위치가 수정되었습니다.`)
+      }
+      // 새 ESP 일괄 등록
+      if (draftNodes.length > 0) {
+        const res = await registerEspNodes(
+          home.homeId,
+          draftNodes.map(({ espNum, x, y }) => ({ espNum, x, y })),
+        )
+        if (!res.layoutPublished) {
+          toast.error('ESP 등록 완료. control/layout 발신 실패 — RPi 상태를 확인해 주세요.')
+        } else {
+          toast.success(`ESP ${res.nodes.length}개가 등록되었습니다.`)
+        }
       }
       onDone()
     } catch (err) {
@@ -1129,20 +1224,9 @@ function EspPlacementPanel({
           selectedDraftId={selectedDraftId}
           onAddNode={handleAddNode}
           onSelectDraft={setSelectedDraftId}
-          onUpdateExistingNode={async (espNum, x, y) => {
-            try {
-              const res = await updateEspNode(home.homeId, espNum, x, y)
-              if (res.layoutPublished) {
-                toast.success(`ESP #${espNum} 좌표가 수정되었습니다.`)
-              } else {
-                toast.warning(
-                  `좌표는 저장되었지만 기기에 전달되지 못했습니다. 잠시 후 자동 재전송됩니다.`,
-                )
-              }
-              onDone()
-            } catch (err) {
-              handleApiError(err)
-            }
+          onRemoveDraft={removeDraft}
+          onUpdateExistingNode={(espNum, x, y) => {
+            setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
           }}
         />
       </div>
@@ -1183,10 +1267,16 @@ function EspPlacementPanel({
         <button
           type="button"
           onClick={handleRegister}
-          disabled={draftNodes.length === 0 || saving}
+          disabled={(draftNodes.length === 0 && pendingUpdates.size === 0) || saving}
           className="rounded bg-action-primary px-4 py-1 text-[12px] font-semibold text-white transition hover:opacity-80 disabled:opacity-40"
         >
-          {saving ? '등록 중…' : `일괄 등록 (${draftNodes.length}개)`}
+          {saving
+            ? '저장 중…'
+            : draftNodes.length > 0 && pendingUpdates.size > 0
+              ? `저장 (신규 ${draftNodes.length} + 수정 ${pendingUpdates.size})`
+              : draftNodes.length > 0
+                ? `등록 (${draftNodes.length}개)`
+                : `위치 수정 저장 (${pendingUpdates.size}개)`}
         </button>
       </div>
     </div>
