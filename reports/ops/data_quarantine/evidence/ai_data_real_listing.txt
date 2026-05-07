@@ -1,0 +1,30 @@
+=== ai/data/ directory snapshot ===
+Generated: 2026-05-07
+Branch: chore/ai/ops-dryrun-quarantine-S14P31A206-493
+HEAD: 04cc70c
+
+--- ai/data/ (top-level) ---
+total 5
+drwxr-xr-x 1 SSAFY 197121   0  5월  6 14:27 .
+drwxr-xr-x 1 SSAFY 197121   0  5월  6 16:29 ..
+-rw-r--r-- 1 SSAFY 197121 101  5월  6 14:27 .gitignore
+
+--- ai/data/raw/ ---
+ls: cannot access 'ai/data/raw/': No such file or directory
+(absent)
+
+--- ai/data/raw/real/ ---
+ls: cannot access 'ai/data/raw/real/': No such file or directory
+(absent)
+
+--- find frames_all.jsonl anywhere ---
+
+--- ai/data/.gitignore ---
+# 원본 데이터 파일 (용량 큼)
+raw/
+*.dat
+*.csv
+*.h5
+
+# MLflow 실험 결과
+mlruns/

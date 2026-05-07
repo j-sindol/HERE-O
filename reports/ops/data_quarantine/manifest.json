@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-05-07T00:00:00+09:00",
+  "branch": "chore/ai/ops-dryrun-quarantine-S14P31A206-493",
+  "head": "04cc70c",
+  "jira_key": "S14P31A206-493",
+  "source_handoff": [
+    "docs/handoff/reassignment_2026-05-06.md",
+    "docs/handoff/ops.md"
+  ],
+  "policy_summary": "frames_all.jsonl 라벨 의미 확인 전까지 M1 primary vacant/occupied 학습 데이터에서 제외. 'unknown-label' 또는 'M2-candidate' 로만 분류. M1/M3 Registry promotion 금지.",
+  "datasets": [
+    {
+      "name": "frames_all.jsonl",
+      "status": "quarantined",
+      "current_classification": ["unknown-label", "M2-candidate"],
+      "expected_paths": [
+        "ai/data/raw/real/<YYYYMMDD_HHMMSS>/frames_all.jsonl",
+        "ai/data/raw/real/frames_all.jsonl"
+      ],
+      "current_state_in_worktree": {
+        "found_files": [],
+        "ai_data_real_dir_exists": false,
+        "note": "현재 worktree에는 frames_all.jsonl 없음. ai/data/raw/ 자체가 없으며 ai/data/.gitignore 가 raw/ 를 ignore. 본 manifest는 부재 상태에서 정책만 선언한다."
+      },
+      "originating_tooling": [
+        "ai/tools/collect_m2.py:640 — default 저장 경로 (M2 데이터 수집)",
+        "ai/tools/collect_m2.py:676 — 출력 경로 결정",
+        "ai/ml/train/compare_m2.py:141 — M2 호흡 모델 비교 학습 입력 (FFT Rule eval)"
+      ],
+      "forbidden_use": [
+        "M1 vacant/occupied 학습 데이터로 사용",
+        "M1 primary inventory 등록",
+        "M1 KPI / Best 선정 근거",
+        "shared MLflow KPI run 생성 입력",
+        "Registry promotion (M1/M3 모두)",
+        "official evidence (라벨 검증 전)"
+      ],
+      "allowed_use": [
+        "M2 호흡 모델 비교 학습 입력 (라벨 의미 확인 후 다시 분류 — 현재 잠정)",
+        "loader / validator / split / metric / route contract smoke 검증 (KPI 주장 X)",
+        "format / 계약 회귀 검증"
+      ],
+      "label_clarification_gate": {
+        "owner": "Origin/Planner",
+        "blocker": "라벨 의미(0/1 정의, label_source, segment 정의, transition window 정책) 미확인",
+        "release_conditions": [
+          "M1 case: vacant=0 / occupied=1 정의 + label_source(human/auto) 명시 + transition window 제외 정책 검증",
+          "M2 case: 호흡 라벨 정의 + segment 길이/sampling rate 검증",
+          "validator (JSONL loader + label sanity + segment 검증) 통과 evidence 첨부"
+        ]
+      }
+    }
+  ],
+  "registry_promotion_gate": {
+    "M1": {
+      "current_state": "FORBIDDEN",
+      "reason": "전용 vacant/occupied CSI segment 부재 + validator 미통과 + 1-5 운영 정책 미운영",
+      "release_conditions": [
+        "전용 vacant/occupied CSI segment 가 validator 통과",
+        "1-5 MLflow 운영 정책 운영 상태",
+        "Origin/Planner 명시적 release 승인"
+      ],
+      "task_link": "3-6 (학습 준비 완료가 목표 — 학습 완료 X)"
+    },
+    "M3": {
+      "current_state": "FORBIDDEN",
+      "reason": "3x3 block id 0..8 라벨 부재 + validator 미통과 + 1-5 운영 정책 미운영",
+      "release_conditions": [
+        "3x3 block id 0..8 라벨 segment 가 validator 통과",
+        "1-5 MLflow 운영 정책 운영 상태",
+        "Origin/Planner 명시적 release 승인"
+      ],
+      "task_link": "3-10 (학습 준비 완료가 목표 — 학습 완료 X)"
+    },
+    "common": {
+      "shared_mlflow_kpi_run": "FORBIDDEN until release",
+      "best_selection": "FORBIDDEN until release",
+      "model_card": "FORBIDDEN until release"
+    }
+  },
+  "evidence_files": [
+    "reports/ops/data_quarantine/evidence/grep_m1_frames_all.txt",
+    "reports/ops/data_quarantine/evidence/ai_data_real_listing.txt"
+  ],
+  "references": [
+    "docs/handoff/reassignment_2026-05-06.md",
+    "docs/handoff/ops.md",
+    "ai/data/.gitignore (raw/ 무시)",
+    ".claude/skills/jira/ai_tasks.yaml (1-6 entry, depends_on 1-5)"
+  ]
+}

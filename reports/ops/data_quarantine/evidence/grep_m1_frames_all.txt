@@ -1,0 +1,18 @@
+=== grep frames_all in ai/ml/{train,models,features,registry,serve} (M1 primary 검증) ===
+Generated: 2026-05-07
+Branch: chore/ai/ops-dryrun-quarantine-S14P31A206-493
+HEAD: 04cc70c
+
+--- Search: ai/ml/train/ ai/ml/models/ ai/ml/features/ ai/ml/registry/ ai/ml/serve/ ---
+ai/ml/train/compare_m2.py:141:            jsonl_path=real_data_dir / "frames_all.jsonl",
+
+--- Search: ai/tools/ (data collection lane — non-training) ---
+ai/tools/collect_m2.py:15:저장: ai/data/raw/real/YYYYMMDD_HHMMSS/frames_all.jsonl
+ai/tools/collect_m2.py:32:  python tools/collect_m2.py --source file   --file-path data/raw/real/frames_all.jsonl
+ai/tools/collect_m2.py:640:                    default=str(_AI_DIR / "data" / "raw" / "real" / "frames_all.jsonl"),
+ai/tools/collect_m2.py:676:    out_path = out_dir / "frames_all.jsonl"
+
+--- Conclusion ---
+M1 primary training code (ai/ml/models/m1_*, ai/ml/features/, registry, serve): 0 references.
+Only reference inside ai/ml/train/: compare_m2.py:141 — M2 breathing model lane (FFT Rule eval, real_data_dir / frames_all.jsonl).
+Collection lane (ai/tools/collect_m2.py): default save path under ai/data/raw/real/<TS>/frames_all.jsonl.
