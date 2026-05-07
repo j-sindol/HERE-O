@@ -89,6 +89,7 @@ class BaselineRecorder:
             "timestamp": raw.get("timestamp", _ts()),
             "freq_mhz": FREQ_MHZ,
             "rssi": raw.get("rssi", 0),
+            "noise_floor": raw.get("noise_floor", 0),
             "tx_mac": raw.get("tx_mac"),
             "rx_mac": raw.get("rx_mac"),
             "tx_esp_num": tx_esp,

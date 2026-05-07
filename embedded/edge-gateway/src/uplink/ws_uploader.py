@@ -4,8 +4,9 @@ import logging
 from datetime import datetime, timezone
 
 import websockets
+import websockets.exceptions
 
-from core.config import FREQ_MHZ, WS_SERVER
+from core.config import BASELINE_DURATION_S, FREQ_MHZ, WS_SERVER
 from core.state import State
 
 log = logging.getLogger(__name__)
@@ -15,11 +16,16 @@ def _ts() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+class BaselineSessionError(Exception):
+    """Raised when the server reports a session failure."""
+
+
 class BaselineUploader:
     def __init__(self, state: State):
         self._state = state
         self._seq = 0
         self._sent = 0
+        self._duration_s = BASELINE_DURATION_S
 
     async def run(self, queue: asyncio.Queue):
         hid = self._state.home_id
@@ -29,6 +35,9 @@ class BaselineUploader:
         while True:
             try:
                 await self._session(url, hid, queue)
+                return
+            except BaselineSessionError as exc:
+                log.error("baseline session failed: %s - not retrying", exc)
                 return
             except websockets.exceptions.WebSocketException as exc:
                 log.error("WS error: %s - retry in %ds", exc, backoff)
@@ -41,6 +50,7 @@ class BaselineUploader:
     async def _session(self, url: str, hid: str, queue: asyncio.Queue):
         async with websockets.connect(url) as ws:
             log.info("WS connected: %s", url)
+            expected_frames = max(1, int(self._duration_s * 20.0))
 
             await ws.send(
                 json.dumps(
@@ -51,7 +61,7 @@ class BaselineUploader:
                         "n_nodes": 0,
                         "n_antennas": 1,
                         "n_subcarriers": 56,
-                        "expected_frames": 12000,
+                        "expected_frames": expected_frames,
                         "sampling_rate_hz": 20.0,
                         "started_at": _ts(),
                     }
@@ -60,22 +70,31 @@ class BaselineUploader:
 
             ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=10.0))
             if ack.get("type") != "session_ack":
-                log.error("expected session_ack, got: %s", ack.get("type"))
-                return
+                raise BaselineSessionError(f"expected session_ack, got: {ack.get('type')}")
             log.info("session_ack: %s", ack.get("session_id"))
 
             recv_task = asyncio.create_task(self._recv_loop(ws))
             self._sent = 0
+            loop = asyncio.get_running_loop()
+            started_at = loop.time()
+            log.info("baseline capture started: duration_s=%.1f expected_frames=%d", self._duration_s, expected_frames)
 
             try:
                 while True:
-                    frame = await asyncio.wait_for(queue.get(), timeout=60.0)
+                    elapsed = loop.time() - started_at
+                    remaining = self._duration_s - elapsed
+                    if remaining <= 0:
+                        log.info("baseline duration reached - ending session (frames=%d)", self._sent)
+                        break
+
+                    frame = await asyncio.wait_for(queue.get(), timeout=min(1.0, remaining))
                     if frame is None:
+                        log.info("baseline session received stop sentinel - ending session (frames=%d)", self._sent)
                         break
                     await ws.send(json.dumps(self._make_frame(frame, hid)))
                     self._sent += 1
             except asyncio.TimeoutError:
-                log.warning("CSI queue timeout - ending session")
+                pass
             finally:
                 recv_task.cancel()
                 try:
@@ -93,13 +112,28 @@ class BaselineUploader:
                     }
                 )
             )
+            log.info("session_end sent (frames=%d)", self._sent)
 
-            closed = json.loads(await asyncio.wait_for(ws.recv(), timeout=30.0))
-            if closed.get("type") == "session_closed":
-                log.info(
-                    "session_closed - server received %d frames",
-                    closed.get("received_frames"),
-                )
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=30.0)
+                msg = json.loads(raw)
+                msg_type = msg.get("type")
+                if msg_type == "session_closed":
+                    log.info(
+                        "session_closed - server received %d frames",
+                        msg.get("received_frames"),
+                    )
+                elif msg_type == "error":
+                    code = msg.get("code", "UNKNOWN")
+                    message = msg.get("message", "")
+                    log.error("server error after session_end [%s]: %s", code, message)
+                    raise BaselineSessionError(f"{code}: {message}")
+                else:
+                    log.warning("unexpected message after session_end: type=%s", msg_type)
+            except websockets.exceptions.ConnectionClosedError as exc:
+                if exc.code == 1011:
+                    raise BaselineSessionError(f"server closed with 1011 (internal error): {exc.reason}")
+                log.warning("WS closed unexpectedly after session_end: code=%s reason=%s", exc.code, exc.reason)
 
     async def _recv_loop(self, ws):
         try:
@@ -126,6 +160,7 @@ class BaselineUploader:
             "sequence": self._seq,
             "freq_mhz": FREQ_MHZ,
             "rssi": raw.get("rssi", 0),
+            "noise_floor": raw.get("noise_floor", 0),
             "iq": raw.get("raw_csi", []),
             "timestamp": raw.get("timestamp", _ts()),
         }

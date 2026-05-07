@@ -55,11 +55,17 @@ static node_role_t s_role;
 static bool s_discovery_network_started = false;
 static esp_netif_t *s_discovery_sta_netif = NULL;
 static role_control_role_change_callback_t s_role_change_callback = NULL;
+static role_control_stop_callback_t s_stop_callback = NULL;
+static role_control_debug_logging_callback_t s_debug_logging_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
+static bool s_debug_logging_enabled = false;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
+bool role_control_get_esp_num(uint32_t *out_esp_num);
+static void set_debug_logging_enabled(bool enabled);
+void role_control_send_ready_for_tx(void);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -186,6 +192,14 @@ static void clear_temp_tx_advertise(void)
 {
     s_temp_tx_advertise = false;
     s_temp_tx_advertise_until = 0;
+}
+
+static void clear_switch_role_sync(void)
+{
+    s_has_switch_role_sync = false;
+    s_server_time_ms_at_sync = 0;
+    s_local_ticks_at_sync = 0;
+    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
 }
 
 static void start_temp_tx_advertise(void)
@@ -334,6 +348,16 @@ static void log_onboarding_record(const onboarding_record_t *record)
     );
 }
 
+static const char *esp_num_label(uint32_t *out_esp_num)
+{
+    if (out_esp_num != NULL && role_control_get_esp_num(out_esp_num)) {
+        static char buf[16];
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)*out_esp_num);
+        return buf;
+    }
+    return "N/A";
+}
+
 bool role_control_is_onboarded(void)
 {
     return load_onboarding_state() != ONBOARDING_STATE_UNPROVISIONED;
@@ -353,6 +377,21 @@ bool role_control_get_device_serial(char *out_serial, size_t out_len)
 
     strncpy(out_serial, record.device_serial, out_len - 1);
     out_serial[out_len - 1] = '\0';
+    return true;
+}
+
+bool role_control_get_esp_num(uint32_t *out_esp_num)
+{
+    if (out_esp_num == NULL) {
+        return false;
+    }
+
+    onboarding_record_t record = {0};
+    if (!load_onboarding_record(&record)) {
+        return false;
+    }
+
+    *out_esp_num = record.esp_num;
     return true;
 }
 
@@ -386,6 +425,25 @@ bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
 void role_control_set_role_change_callback(role_control_role_change_callback_t callback)
 {
     s_role_change_callback = callback;
+}
+
+void role_control_set_stop_callback(role_control_stop_callback_t callback)
+{
+    s_stop_callback = callback;
+}
+
+void role_control_set_debug_logging_callback(role_control_debug_logging_callback_t callback)
+{
+    s_debug_logging_callback = callback;
+}
+
+static void set_debug_logging_enabled(bool enabled)
+{
+    s_debug_logging_enabled = enabled;
+    if (s_debug_logging_callback != NULL) {
+        s_debug_logging_callback(enabled);
+    }
+    ESP_LOGW(TAG, "verbose runtime logging %s", enabled ? "enabled" : "disabled");
 }
 
 static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_data)
@@ -658,6 +716,7 @@ static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, ui
 
 static void restart_with_role(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
+    uint32_t esp_num = 0;
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         ESP_ERROR_CHECK(persist_pending_tx_burst(pending_burst));
     } else {
@@ -670,8 +729,9 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
         ESP_ERROR_CHECK(stage_boot_role_override(new_role));
     }
     s_role = new_role;
-    ESP_LOGI(TAG, "restarting to apply role=%s (persist=%s)",
+    ESP_LOGI(TAG, "restarting to apply role=%s esp_num=%s (persist=%s)",
              role_manager_role_name(new_role),
+             esp_num_label(&esp_num),
              persist_role ? "true" : "false");
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
@@ -679,6 +739,7 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
 
 static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
+    uint32_t esp_num = 0;
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         clear_pending_tx_burst();
     } else {
@@ -698,8 +759,9 @@ static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pen
         }
 
         s_role = new_role;
-        ESP_LOGI(TAG, "role applied without reboot: %s (persist=%s)",
+        ESP_LOGI(TAG, "role applied without reboot: %s esp_num=%s (persist=%s)",
                  role_manager_role_name(new_role),
+                 esp_num_label(&esp_num),
                  persist_role ? "true" : "false");
 
         if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
@@ -742,6 +804,8 @@ int64_t role_control_get_unix_ms(void)
 static void send_hello(void)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint32_t esp_num = 0;
+    bool has_esp_num = role_control_get_esp_num(&esp_num);
 
     uint8_t mac[6] = {0};
     if (!get_canonical_mac(mac)) {
@@ -759,14 +823,26 @@ static void send_hello(void)
         .sin_addr.s_addr = htonl(INADDR_BROADCAST),
     };
 
-    char msg[96];
-    int len = snprintf(
-        msg,
-        sizeof(msg),
-        "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\"}",
-        role_manager_role_name(advertised_role()),
-        MAC2STR(mac)
-    );
+    char msg[128];
+    int len = 0;
+    if (has_esp_num) {
+        len = snprintf(
+            msg,
+            sizeof(msg),
+            "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\",\"esp_num\":%lu}",
+            role_manager_role_name(advertised_role()),
+            MAC2STR(mac),
+            (unsigned long)esp_num
+        );
+    } else {
+        len = snprintf(
+            msg,
+            sizeof(msg),
+            "{\"type\":\"HELLO\",\"role\":\"%s\",\"mac\":\"" MACSTR "\"}",
+            role_manager_role_name(advertised_role()),
+            MAC2STR(mac)
+        );
+    }
 
     if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
         ESP_LOGE(TAG, "HELLO broadcast failed on port %u", udp->discovery_port);
@@ -775,7 +851,55 @@ static void send_hello(void)
     }
 
     close(sock);
-    ESP_LOGI(TAG, "HELLO: %s", msg);
+    if (s_debug_logging_enabled) {
+        ESP_LOGI(TAG, "HELLO: %s", msg);
+    }
+}
+
+void role_control_send_ready_for_tx(void)
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint8_t mac[6] = {0};
+    uint32_t esp_num = 0;
+    char device_serial[32] = {0};
+    char tx_mac_str[18] = {0};
+
+    if (!role_control_has_sync() || !get_canonical_mac(mac)) {
+        return;
+    }
+    if (!role_control_get_esp_num(&esp_num) || !role_control_get_device_serial(device_serial, sizeof(device_serial))) {
+        return;
+    }
+
+    format_mac_string(s_current_tx_mac, tx_mac_str);
+
+    int sock = open_broadcast_socket();
+    if (sock < 0) {
+        return;
+    }
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+
+    char msg[192];
+    int len = snprintf(
+        msg,
+        sizeof(msg),
+        "{\"type\":\"READY_FOR_TX\",\"mac\":\"" MACSTR "\",\"tx_mac\":\"%s\",\"esp_num\":%lu,\"device_serial\":\"%s\"}",
+        MAC2STR(mac),
+        tx_mac_str,
+        (unsigned long)esp_num,
+        device_serial
+    );
+
+    if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) >= 0 && s_debug_logging_enabled) {
+        ESP_LOGI(TAG, "READY_FOR_TX: %s", msg);
+    }
+
+    close(sock);
 }
 
 static void send_button_event(void)
@@ -974,8 +1098,7 @@ static void reset_role_to_rx_locally(void)
     clear_role_control_state();
     role_manager_clear();
     s_role = NODE_ROLE_RX;
-    s_has_switch_role_sync = false;
-    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
+    clear_switch_role_sync();
     ESP_LOGI(TAG, "long press: cleared role state -> restarting as RX");
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
@@ -1103,6 +1226,7 @@ static void handle_set_role(const cJSON *root)
     uint8_t my_mac[6] = {0};
     uint8_t target_mac[6] = {0};
     node_role_t next_role;
+    uint32_t esp_num = 0;
     cJSON *j_target = cJSON_GetObjectItemCaseSensitive(root, "target_mac");
     cJSON *j_role = cJSON_GetObjectItemCaseSensitive(root, "role");
     cJSON *j_persist = cJSON_GetObjectItemCaseSensitive(root, "persist");
@@ -1128,15 +1252,17 @@ static void handle_set_role(const cJSON *root)
         if (persist_role) {
             role_manager_set(next_role);
         }
-        ESP_LOGI(TAG, "SET_ROLE: already %s (persist=%s)",
+        ESP_LOGI(TAG, "SET_ROLE: already %s esp_num=%s (persist=%s)",
                  role_manager_role_name(next_role),
+                 esp_num_label(&esp_num),
                  persist_role ? "true" : "false");
         return;
     }
 
-    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s (persist=%s)",
+    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s esp_num=%s (persist=%s)",
              role_manager_role_name(s_role),
              role_manager_role_name(next_role),
+             esp_num_label(&esp_num),
              persist_role ? "true" : "false");
     clear_temp_tx_advertise();
     apply_role_change(next_role, NULL, persist_role);
@@ -1223,6 +1349,7 @@ static void handle_switch_role(const cJSON *root)
         }
 
         ESP_LOGI(TAG, "SWITCH_ROLE: I am RX (tx=" MACSTR ")", MAC2STR(tx_mac));
+        role_control_send_ready_for_tx();
         return;
     }
 
@@ -1286,7 +1413,23 @@ static void command_listener_task(void *pv)
                     continue;
                 }
                 ESP_LOGI(TAG, "STOP received");
+                clear_temp_tx_advertise();
                 clear_pending_tx_burst();
+                clear_switch_role_sync();
+                if (s_stop_callback != NULL) {
+                    esp_err_t err = s_stop_callback();
+                    if (err != ESP_OK) {
+                        ESP_LOGE(TAG, "STOP runtime shutdown failed: %s", esp_err_to_name(err));
+                    }
+                }
+                ESP_LOGI(TAG, "STOP applied: runtime stopped and CSI uplink sync disabled");
+            } else if (strcmp(j_cmd->valuestring, "SET_DEBUG_LOGGING") == 0) {
+                cJSON *j_enabled = cJSON_GetObjectItemCaseSensitive(root, "enabled");
+                if (!control_device_serial_matches(root, "SET_DEBUG_LOGGING", true)) {
+                    cJSON_Delete(root);
+                    continue;
+                }
+                set_debug_logging_enabled(cJSON_IsTrue(j_enabled));
             }
         }
 

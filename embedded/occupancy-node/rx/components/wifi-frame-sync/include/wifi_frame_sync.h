@@ -20,5 +20,7 @@ bool wifi_frame_sync_parse_header(
 void wifi_frame_sync_set_expected_transmitter(const uint8_t mac[6]);
 bool wifi_frame_sync_get_expected_transmitter(uint8_t out_mac[6]);
 bool wifi_frame_sync_is_expected_transmitter(const uint8_t mac[6]);
+bool wifi_frame_sync_is_data_frame(const wifi_frame_sync_frame_info_t *frame_info);
+bool wifi_frame_sync_has_burst_signature(const uint8_t *frame, size_t frame_len);
 void wifi_frame_sync_record_frame(const wifi_frame_sync_frame_info_t *frame_info);
 bool wifi_frame_sync_get_last_frame(wifi_frame_sync_frame_info_t *out_frame_info);

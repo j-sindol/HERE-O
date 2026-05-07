@@ -20,6 +20,7 @@
 #include "role_control.h"
 
 static const char *TAG = "signal_tx";
+static const char *BURST_SIGNATURE = "HEREO_BURST_V1";
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
 static esp_netif_t *s_sta_netif = NULL;
@@ -211,7 +212,8 @@ void signal_transmitter_send_burst(uint32_t packet_count, uint32_t interval_ms)
         int len = snprintf(
             payload,
             sizeof(payload),
-            "PING uptime_ms=%lu",
+            "%s uptime_ms=%lu",
+            BURST_SIGNATURE,
             (unsigned long)(xTaskGetTickCount() * portTICK_PERIOD_MS)
         );
         sendto(s_sock, payload, (size_t)len, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
