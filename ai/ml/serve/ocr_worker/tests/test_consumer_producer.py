@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from ml.datasets import OcrRequestMessage
+import ml.serve.ocr_worker.consumer as consumer_module
 from ml.serve.ocr_worker.config import WssSettings
 from ml.serve.ocr_worker.consumer import OcrRequestConsumer, _OcrRequestListener
 from ml.serve.ocr_worker.producer import (
@@ -30,7 +31,7 @@ def wss_settings() -> WssSettings:
         user="hereo",
         password="hereo",
         vhost="/",
-        ocr_request_destination="/queue/ocr.request",
+        ocr_request_destination="/amq/queue/ocr.request",
         ocr_result_destination="/exchange/hereo.direct/ocr.result",
     )
 
@@ -69,8 +70,14 @@ class FakeConnection:
             "content_type": content_type, "headers": headers or {},
         })
 
-    def ack(self, message_id: str, subscription_id: str) -> None:
-        self.acked.append((message_id, subscription_id))
+    def ack(
+        self,
+        message_id: str,
+        subscription_id: str | None = None,
+        *,
+        subscription: str | None = None,
+    ) -> None:
+        self.acked.append((message_id, subscription or subscription_id or ""))
 
     def disconnect(self) -> None:
         self.disconnected = True
@@ -259,6 +266,51 @@ def test_consumer_connect_and_subscribe(wss_settings: WssSettings) -> None:
     # SUBSCRIBE 호출 확인
     assert len(conn.subscriptions) == 1
     sub = conn.subscriptions[0]
-    assert sub["destination"] == "/queue/ocr.request"
+    assert sub["destination"] == "/amq/queue/ocr.request"
     assert sub["ack"] == "client"
     assert sub["headers"]["prefetch-count"] == "2"
+
+
+def test_consumer_reconnects_after_disconnect(
+    wss_settings: WssSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conns = [FakeConnection(), FakeConnection()]
+    connect_count = {"n": 0}
+
+    def make_conn(settings):
+        conn = conns[connect_count["n"]]
+        connect_count["n"] += 1
+        return conn
+
+    monkeypatch.setattr(consumer_module, "_make_wss_connection", make_conn)
+    consumer = OcrRequestConsumer(
+        wss_settings,
+        lambda msg: None,
+        reconnect_delay_sec=0.01,
+    )
+
+    import threading
+    import time
+
+    t = threading.Thread(target=consumer.start, daemon=True)
+    t.start()
+
+    for _ in range(20):
+        if conns[0].subscriptions:
+            break
+        time.sleep(0.01)
+
+    conns[0].disconnect()
+
+    for _ in range(50):
+        if conns[1].subscriptions:
+            break
+        time.sleep(0.01)
+
+    consumer.stop()
+    t.join(timeout=1)
+
+    assert len(conns[0].subscriptions) == 1
+    assert len(conns[1].subscriptions) == 1
+    assert conns[1].subscriptions[0]["destination"] == "/amq/queue/ocr.request"

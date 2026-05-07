@@ -1,21 +1,14 @@
-"""STOMP over WebSocket consumer (5-12 / S14P31A206-445).
+"""STOMP-over-WebSocket OCR request consumer.
 
-5-10 의 pika (AMQP 5672 직접) 를 stomp.py + Web-STOMP (WSS via Nginx) 로 교체.
-근거: nginx.conf line 85 — "GPU outbound가 80/443으로 제한되어 native AMQP(5672) 직접 연결 불가 → WSS로 통합".
-
-BE 외부 노출 endpoint:
-    wss://k14a206.p.ssafy.io/rabbitmq-ws/ → rabbitmq:15674
-
-ack 정책 (5-10 정책 유지):
-    handler 가 raise 해도 ack — RabbitMQ requeue 무한 loop 방지.
-    실패는 worker 내부에서 OcrResultMessage(FAILED) publish 로 BE 통보.
+The worker subscribes to RabbitMQ Web-STOMP and blocks like a normal queue
+consumer. It does not poll. If the WebSocket/STOMP connection drops, the
+consumer logs the reason as far as stomp.py exposes it and reconnects in-process.
 """
 from __future__ import annotations
 
-
-import re
 import json
 import logging
+import re
 import time
 from typing import Callable
 
@@ -24,6 +17,8 @@ from ml.datasets import OcrRequestMessage
 from .config import WssSettings
 
 log = logging.getLogger(__name__)
+
+STOMP_HEARTBEAT_MS = 20_000
 
 
 _OCR_REQUEST_FIELDS = {
@@ -40,12 +35,7 @@ def _camel_to_snake(key: str) -> str:
 
 
 def _normalize_ocr_request_payload(payload: dict) -> dict:
-    """BE camelCase → snake_case + 모델 외 필드 drop.
-
-    BE Kotlin Jackson 기본 직렬화가 camelCase 라 AI Pydantic 모델(snake_case)
-    과 키 이름이 어긋남. 또 BE 가 s3ImageUrl 같이 모델에 없는 필드도 같이
-    보내므로 알려진 필드만 keep.
-    """
+    """Normalize BE camelCase payload to the AI Pydantic snake_case contract."""
     out: dict = {}
     for raw_key, value in payload.items():
         snake_key = _camel_to_snake(raw_key)
@@ -53,35 +43,31 @@ def _normalize_ocr_request_payload(payload: dict) -> dict:
             out[snake_key] = value
     return out
 
+
 MessageHandler = Callable[[OcrRequestMessage], None]
 
 
 def _import_stomp():
-    """stomp.py lazy import. floorplan-worker extra 미설치 시 명확 에러."""
+    """Lazy import so unit tests can run without the floorplan-worker extra."""
     try:
         import stomp
         from stomp import WSStompConnection
     except ImportError as exc:
         raise SystemExit(
-            "stomp.py 미설치. 다음 명령으로 의존성 설치:\n"
+            "stomp.py is not installed. Install worker dependencies:\n"
             "  cd ai && uv sync --extra floorplan-worker"
         ) from exc
     return stomp, WSStompConnection
 
 
 def _make_wss_connection(settings: WssSettings):
-    """stomp.WSStompConnection 생성 (CONNECT 미수행, 호출자가 connect).
-
-    heartbeats=(60000, 60000): RabbitMQ Web-STOMP 1분 idle disconnect 회피.
-    stomp.py 8.x 에서 heartbeats 는 Connection 생성자의 정식 kwarg —
-    connect() 에 넘기면 STOMP CONNECT frame 의 keyword header 가 되어 무효.
-    """
+    """Create a Web-STOMP connection with heartbeats below proxy idle timeout."""
     _, WSStompConnection = _import_stomp()
     conn = WSStompConnection(
         host_and_ports=[(settings.host, settings.port)],
         ws_path=settings.path,
         vhost=settings.vhost,
-        heartbeats=(60000, 60000),
+        heartbeats=(STOMP_HEARTBEAT_MS, STOMP_HEARTBEAT_MS),
     )
     if settings.use_ssl:
         conn.set_ssl(for_hosts=[(settings.host, settings.port)])
@@ -89,7 +75,7 @@ def _make_wss_connection(settings: WssSettings):
 
 
 class _OcrRequestListener:
-    """stomp.ConnectionListener 호환 — on_message 만 구현."""
+    """stomp.py listener that validates, dispatches, and always acks."""
 
     def __init__(
         self,
@@ -102,7 +88,6 @@ class _OcrRequestListener:
         self.subscription_id = subscription_id
 
     def on_message(self, frame) -> None:
-        """STOMP MESSAGE frame 처리. headers + body."""
         message_id = frame.headers.get("message-id", "")
         try:
             payload = json.loads(
@@ -117,7 +102,6 @@ class _OcrRequestListener:
             self._safe_ack(message_id)
             return
 
-        # BE 가 schema_version 안 보내므로 기본값 적용
         payload.setdefault("schema_version", "1.0.0")
         payload = _normalize_ocr_request_payload(payload)
         try:
@@ -146,25 +130,32 @@ class _OcrRequestListener:
         if not message_id:
             return
         try:
+            self.connection.ack(message_id, subscription=self.subscription_id)
+        except TypeError:
             self.connection.ack(message_id)
         except Exception:  # noqa: BLE001
             log.exception("ack fail: message_id=%s", message_id)
 
-    # stomp.ConnectionListener 의 다른 callback 들 (no-op)
     def on_error(self, frame) -> None:
-        log.error("STOMP ERROR frame: %s", frame.body)
+        log.error(
+            "STOMP ERROR frame: headers=%s body=%s",
+            getattr(frame, "headers", {}),
+            getattr(frame, "body", ""),
+        )
 
     def on_disconnected(self) -> None:
-        log.warning("STOMP disconnected")
+        log.warning("STOMP disconnected: subscription_id=%s", self.subscription_id)
 
     def on_connected(self, frame) -> None:
         log.info("STOMP connected: server=%s", frame.headers.get("server", "?"))
 
 
 class OcrRequestConsumer:
-    """ocr.request STOMP destination subscriber.
+    """Long-running OCR request consumer.
 
-    handler 가 메시지 처리. 처리 끝나면 항상 ack (실패도) — 5-10 정책 유지.
+    Empty queues do not cause sleeps or exits. The process remains subscribed.
+    Transient Web-STOMP disconnects are handled by reconnecting in this class so
+    the worker does not depend on an external shell loop.
     """
 
     SUBSCRIPTION_ID = "ocr-worker-1"
@@ -176,11 +167,13 @@ class OcrRequestConsumer:
         prefetch_count: int = 1,
         *,
         _connection=None,
+        reconnect_delay_sec: float = 3.0,
     ) -> None:
         self.settings = settings
         self.handler = handler
         self.prefetch_count = prefetch_count
-        self._connection = _connection  # 테스트 주입
+        self._connection = _connection
+        self.reconnect_delay_sec = reconnect_delay_sec
         self._running = False
 
     def _connection_lazy(self):
@@ -189,7 +182,47 @@ class OcrRequestConsumer:
         return self._connection
 
     def start(self) -> None:
-        """Blocking — disconnect/SIGTERM 까지 listen."""
+        """Block forever until stop()/SIGTERM, reconnecting after drops."""
+        self._running = True
+        reconnects = 0
+
+        while self._running:
+            try:
+                conn = self._connect_and_subscribe()
+                reconnects = 0
+
+                while self._running and self._is_connected(conn):
+                    time.sleep(1)
+
+                if self._running:
+                    log.warning(
+                        "STOMP connection lost: destination=%s reconnect_delay=%.1fs",
+                        self.settings.ocr_request_destination,
+                        self.reconnect_delay_sec,
+                    )
+            except KeyboardInterrupt:
+                log.info("KeyboardInterrupt: graceful shutdown.")
+                self._running = False
+            except Exception as exc:  # noqa: BLE001
+                reconnects += 1
+                log.exception(
+                    "STOMP consumer loop error: destination=%s reconnects=%d "
+                    "delay=%.1fs cause=%s: %s",
+                    self.settings.ocr_request_destination,
+                    reconnects,
+                    self.reconnect_delay_sec,
+                    type(exc).__name__,
+                    exc,
+                )
+            finally:
+                self._close_connection()
+
+            if self._running:
+                time.sleep(self.reconnect_delay_sec)
+
+        log.info("STOMP consumer stopped.")
+
+    def _connect_and_subscribe(self):
         conn = self._connection_lazy()
         listener = _OcrRequestListener(
             handler=self.handler,
@@ -198,54 +231,47 @@ class OcrRequestConsumer:
         )
         conn.set_listener("ocr.request", listener)
 
-        # CONNECT — RabbitMQ Web-STOMP 는 user/pass 필수
-        # (heartbeats 는 _make_wss_connection 의 Connection 생성자에 설정됨)
         conn.connect(
             self.settings.user,
             self.settings.password,
             wait=True,
             host=self.settings.vhost,
         )
-
-        # SUBSCRIBE — ack=client (수동 ack), prefetch 는 STOMP `prefetch-count` header
         conn.subscribe(
             destination=self.settings.ocr_request_destination,
             id=self.SUBSCRIPTION_ID,
             ack="client",
             headers={"prefetch-count": str(self.prefetch_count)},
         )
-        self._running = True
         log.info(
             "STOMP consumer started: destination=%s prefetch=%d",
             self.settings.ocr_request_destination,
             self.prefetch_count,
         )
-
-        # blocking — 외부에서 stop() 호출하거나 connection 끊기 전까지 무한 대기
-        try:
-            while self._running and self._is_connected(conn):
-                time.sleep(1)
-        except KeyboardInterrupt:
-            log.info("KeyboardInterrupt — graceful shutdown.")
-        finally:
-            self.stop()
+        return conn
 
     @staticmethod
     def _is_connected(conn) -> bool:
-        """stomp.py 8.x — is_connected() method."""
         try:
             return bool(conn.is_connected())
         except Exception:  # noqa: BLE001
             return False
 
     def stop(self) -> None:
-        if not self._running:
-            return
         self._running = False
-        if self._connection is not None:
-            try:
-                if self._is_connected(self._connection):
-                    self._connection.disconnect()
-            except Exception:  # noqa: BLE001
-                pass
-        log.info("STOMP consumer stopped.")
+        self._close_connection()
+
+    def _close_connection(self) -> None:
+        if self._connection is None:
+            return
+        try:
+            if self._is_connected(self._connection):
+                self._connection.disconnect()
+        except Exception as exc:  # noqa: BLE001
+            log.warning(
+                "STOMP disconnect cleanup failed: cause=%s: %s",
+                type(exc).__name__,
+                exc,
+            )
+        finally:
+            self._connection = None

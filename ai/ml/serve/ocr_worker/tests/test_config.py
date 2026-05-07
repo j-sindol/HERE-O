@@ -51,7 +51,7 @@ def test_full_env_loads(env, tmp_path) -> None:
     assert cfg.wss.use_ssl is True
     assert cfg.wss.user == "hereo"
     assert cfg.wss.vhost == "/"
-    assert cfg.wss.ocr_request_destination == "/queue/ocr.request"
+    assert cfg.wss.ocr_request_destination == "/amq/queue/ocr.request"
     assert cfg.wss.ocr_result_destination == "/exchange/hereo.direct/ocr.result"
     assert cfg.s3.bucket == "test-bucket"
     assert cfg.s3.access_key == "AKIA_TEST"
@@ -128,6 +128,6 @@ def test_defaults_for_optional_keys(env, tmp_path) -> None:
     cfg = load_config(env_path=tmp_path / "nonexistent.env")
     assert cfg.wss.path == "/rabbitmq-ws/"
     assert cfg.wss.vhost == "/"
-    assert cfg.wss.ocr_request_destination == "/queue/ocr.request"
+    assert cfg.wss.ocr_request_destination == "/amq/queue/ocr.request"
     assert cfg.wss.ocr_result_destination == "/exchange/hereo.direct/ocr.result"
     assert cfg.worker.prefetch_count == 1

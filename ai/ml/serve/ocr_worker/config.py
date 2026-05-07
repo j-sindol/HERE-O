@@ -28,7 +28,7 @@ class WssSettings:
     user: str           # STOMP CONNECT login
     password: str       # STOMP CONNECT passcode
     vhost: str          # RabbitMQ vhost (CONNECT host header)
-    ocr_request_destination: str   # /queue/ocr.request
+    ocr_request_destination: str   # /amq/queue/ocr.request
     ocr_result_destination: str    # /exchange/hereo.direct/ocr.result
 
 
@@ -161,7 +161,7 @@ def load_config(env_path: Path | None = None) -> WorkerConfig:
             password=_require("WSS_PASSWORD", env),
             vhost=_optional("WSS_VHOST", env, "/"),
             ocr_request_destination=_optional(
-                "STOMP_OCR_REQUEST_DESTINATION", env, "/queue/ocr.request"
+                "STOMP_OCR_REQUEST_DESTINATION", env, "/amq/queue/ocr.request"
             ),
             ocr_result_destination=_optional(
                 "STOMP_OCR_RESULT_DESTINATION",

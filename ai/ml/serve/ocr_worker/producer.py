@@ -18,6 +18,8 @@ from .config import WssSettings
 
 log = logging.getLogger(__name__)
 
+STOMP_HEARTBEAT_MS = 20_000
+
 
 def _import_stomp():
     """stomp.py lazy import."""
@@ -32,14 +34,13 @@ def _import_stomp():
 
 
 def _make_wss_connection(settings: WssSettings):
-    """heartbeats=(60000, 60000) 는 stomp.py 8.x Connection 생성자의 정식 kwarg —
-    connect() 에 넘기면 무효. idle disconnect 회피."""
+    """Create a Web-STOMP connection with heartbeats below proxy idle timeout."""
     WSStompConnection = _import_stomp()
     conn = WSStompConnection(
         host_and_ports=[(settings.host, settings.port)],
         ws_path=settings.path,
         vhost=settings.vhost,
-        heartbeats=(60000, 60000),
+        heartbeats=(STOMP_HEARTBEAT_MS, STOMP_HEARTBEAT_MS),
     )
     if settings.use_ssl:
         conn.set_ssl(for_hosts=[(settings.host, settings.port)])
