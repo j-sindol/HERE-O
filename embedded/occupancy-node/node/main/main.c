@@ -16,6 +16,18 @@ static const char *TAG = "main";
 static node_role_t s_runtime_role = NODE_ROLE_RX;
 static bool s_runtime_rx_onboarded_mode = false;
 
+static const char *current_esp_num_label(void)
+{
+    static char buf[16];
+    uint32_t esp_num = 0;
+    if (role_control_get_esp_num(&esp_num)) {
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)esp_num);
+        return buf;
+    }
+
+    return "N/A";
+}
+
 static void log_network_config(node_role_t role)
 {
     const occupancy_ap_config_t *ap = node_config_get_ap_config();
@@ -96,7 +108,9 @@ static esp_err_t apply_runtime_role(node_role_t new_role)
     }
 
     s_runtime_role = new_role;
-    ESP_LOGI(TAG, "runtime role switched to %s", role_manager_role_name(new_role));
+    ESP_LOGI(TAG, "runtime role switched to %s esp_num=%s",
+             role_manager_role_name(new_role),
+             current_esp_num_label());
     return ESP_OK;
 }
 
@@ -124,11 +138,15 @@ void app_main(void)
     node_role_t boot_override_role = NODE_ROLE_RX;
     if (role_control_consume_boot_role_override(&boot_override_role)) {
         role = boot_override_role;
-        ESP_LOGI(TAG, "boot role override applied: %s", role_manager_role_name(role));
+        ESP_LOGI(TAG, "boot role override applied: %s esp_num=%s",
+                 role_manager_role_name(role),
+                 current_esp_num_label());
     }
 
     bool onboarded = role_control_is_onboarded();
-    ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
+    ESP_LOGI(TAG, "booting as %s esp_num=%s",
+             role_manager_role_name(role),
+             current_esp_num_label());
     ESP_LOGI(TAG, "onboarded=%s", onboarded ? "true" : "false");
     log_network_config(role);
 

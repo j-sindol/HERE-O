@@ -60,6 +60,7 @@ static volatile TickType_t s_temp_tx_advertise_until = 0;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
+bool role_control_get_esp_num(uint32_t *out_esp_num);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -342,6 +343,16 @@ static void log_onboarding_record(const onboarding_record_t *record)
     );
 }
 
+static const char *esp_num_label(uint32_t *out_esp_num)
+{
+    if (out_esp_num != NULL && role_control_get_esp_num(out_esp_num)) {
+        static char buf[16];
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)*out_esp_num);
+        return buf;
+    }
+    return "N/A";
+}
+
 bool role_control_is_onboarded(void)
 {
     return load_onboarding_state() != ONBOARDING_STATE_UNPROVISIONED;
@@ -361,6 +372,21 @@ bool role_control_get_device_serial(char *out_serial, size_t out_len)
 
     strncpy(out_serial, record.device_serial, out_len - 1);
     out_serial[out_len - 1] = '\0';
+    return true;
+}
+
+bool role_control_get_esp_num(uint32_t *out_esp_num)
+{
+    if (out_esp_num == NULL) {
+        return false;
+    }
+
+    onboarding_record_t record = {0};
+    if (!load_onboarding_record(&record)) {
+        return false;
+    }
+
+    *out_esp_num = record.esp_num;
     return true;
 }
 
@@ -666,6 +692,7 @@ static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, ui
 
 static void restart_with_role(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
+    uint32_t esp_num = 0;
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         ESP_ERROR_CHECK(persist_pending_tx_burst(pending_burst));
     } else {
@@ -678,8 +705,9 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
         ESP_ERROR_CHECK(stage_boot_role_override(new_role));
     }
     s_role = new_role;
-    ESP_LOGI(TAG, "restarting to apply role=%s (persist=%s)",
+    ESP_LOGI(TAG, "restarting to apply role=%s esp_num=%s (persist=%s)",
              role_manager_role_name(new_role),
+             esp_num_label(&esp_num),
              persist_role ? "true" : "false");
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
@@ -687,6 +715,7 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
 
 static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
+    uint32_t esp_num = 0;
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         clear_pending_tx_burst();
     } else {
@@ -706,8 +735,9 @@ static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pen
         }
 
         s_role = new_role;
-        ESP_LOGI(TAG, "role applied without reboot: %s (persist=%s)",
+        ESP_LOGI(TAG, "role applied without reboot: %s esp_num=%s (persist=%s)",
                  role_manager_role_name(new_role),
+                 esp_num_label(&esp_num),
                  persist_role ? "true" : "false");
 
         if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
@@ -1110,6 +1140,7 @@ static void handle_set_role(const cJSON *root)
     uint8_t my_mac[6] = {0};
     uint8_t target_mac[6] = {0};
     node_role_t next_role;
+    uint32_t esp_num = 0;
     cJSON *j_target = cJSON_GetObjectItemCaseSensitive(root, "target_mac");
     cJSON *j_role = cJSON_GetObjectItemCaseSensitive(root, "role");
     cJSON *j_persist = cJSON_GetObjectItemCaseSensitive(root, "persist");
@@ -1135,15 +1166,17 @@ static void handle_set_role(const cJSON *root)
         if (persist_role) {
             role_manager_set(next_role);
         }
-        ESP_LOGI(TAG, "SET_ROLE: already %s (persist=%s)",
+        ESP_LOGI(TAG, "SET_ROLE: already %s esp_num=%s (persist=%s)",
                  role_manager_role_name(next_role),
+                 esp_num_label(&esp_num),
                  persist_role ? "true" : "false");
         return;
     }
 
-    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s (persist=%s)",
+    ESP_LOGI(TAG, "SET_ROLE: switching %s -> %s esp_num=%s (persist=%s)",
              role_manager_role_name(s_role),
              role_manager_role_name(next_role),
+             esp_num_label(&esp_num),
              persist_role ? "true" : "false");
     clear_temp_tx_advertise();
     apply_role_change(next_role, NULL, persist_role);

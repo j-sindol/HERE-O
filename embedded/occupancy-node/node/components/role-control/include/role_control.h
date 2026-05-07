@@ -23,6 +23,7 @@ esp_err_t role_control_stop_discovery_network(void);
 
 // Copies the stored owning gateway serial into out_serial. Returns false if onboarding is incomplete.
 bool role_control_get_device_serial(char *out_serial, size_t out_len);
+bool role_control_get_esp_num(uint32_t *out_esp_num);
 bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
                                       char *out_password, size_t password_len,
                                       char *out_bssid, size_t bssid_len);

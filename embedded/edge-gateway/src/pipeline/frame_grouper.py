@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 
-from core.config import TDM_GUARD_TIME_MS, TDM_INTERVAL_MS, TDM_PACKET_COUNT
+from core.config import FRAME_GROUPER_WARMUP_MS, TDM_GUARD_TIME_MS, TDM_INTERVAL_MS, TDM_PACKET_COUNT
 from nodes.node_registry import NodeRegistry
 from nodes.node_tracker import NodeTracker
 
@@ -11,6 +11,7 @@ log = logging.getLogger(__name__)
 # spec §12: timeout_ms = guard_time_ms + (packet_count * interval_ms) + 500
 _TIMEOUT_MS = TDM_GUARD_TIME_MS + (TDM_PACKET_COUNT * TDM_INTERVAL_MS) + 500
 _TIMEOUT_S = _TIMEOUT_MS / 1000.0
+_WARMUP_S = FRAME_GROUPER_WARMUP_MS / 1000.0
 
 
 class _FrameSet:
@@ -43,11 +44,17 @@ class FrameGrouper:
         self._on_complete = on_complete
         self._lock = threading.Lock()
         self._sets: dict[tuple[str, int], _FrameSet] = {}
+        self._current_tx_mac: str | None = None
+        self._warmup_until = 0.0
 
     def push(self, tx_mac: str, rx_mac: str, sequence: int) -> None:
         key = (tx_mac, sequence)
         with self._lock:
             self._expire_stale()
+            self._update_tx_window(tx_mac)
+
+            if self._is_warming_up():
+                return
 
             if key not in self._sets:
                 self._sets[key] = _FrameSet(tx_mac, sequence)
@@ -94,6 +101,25 @@ class FrameGrouper:
         if active_csi_rx:
             return alive_rx & active_csi_rx
         return alive_rx
+
+    def _update_tx_window(self, tx_mac: str) -> None:
+        now = time.monotonic()
+        if tx_mac == self._current_tx_mac:
+            return
+
+        dropped_count = len(self._sets)
+        self._sets.clear()
+        self._current_tx_mac = tx_mac
+        self._warmup_until = now + _WARMUP_S
+        log.info(
+            "frame grouper tx changed: tx=%s warmup_ms=%d dropped_pending_sets=%d",
+            tx_mac,
+            FRAME_GROUPER_WARMUP_MS,
+            dropped_count,
+        )
+
+    def _is_warming_up(self) -> bool:
+        return time.monotonic() < self._warmup_until
 
     def _expire_stale(self) -> None:
         expired = [key for key, fs in self._sets.items() if fs.is_expired()]
