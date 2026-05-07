@@ -62,7 +62,7 @@ async def main():
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
-    frame_grouper = FrameGrouper(registry)
+    frame_grouper = FrameGrouper(registry, node_tracker)
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,

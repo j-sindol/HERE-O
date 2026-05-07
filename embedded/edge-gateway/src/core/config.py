@@ -87,7 +87,7 @@ BASELINE_RECORDINGS_DIR = Path(
     os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
 )
 
-NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "60"))
+NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "30"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))
 OCCUPANCY_SECS = float(os.getenv("OCCUPANCY_SECS", "0.5"))
 FREQ_MHZ = int(os.getenv("FREQ_MHZ", "2412"))

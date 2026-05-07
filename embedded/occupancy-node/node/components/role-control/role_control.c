@@ -188,6 +188,14 @@ static void clear_temp_tx_advertise(void)
     s_temp_tx_advertise_until = 0;
 }
 
+static void clear_switch_role_sync(void)
+{
+    s_has_switch_role_sync = false;
+    s_server_time_ms_at_sync = 0;
+    s_local_ticks_at_sync = 0;
+    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
+}
+
 static void start_temp_tx_advertise(void)
 {
     s_temp_tx_advertise = true;
@@ -974,8 +982,7 @@ static void reset_role_to_rx_locally(void)
     clear_role_control_state();
     role_manager_clear();
     s_role = NODE_ROLE_RX;
-    s_has_switch_role_sync = false;
-    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
+    clear_switch_role_sync();
     ESP_LOGI(TAG, "long press: cleared role state -> restarting as RX");
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
@@ -1286,7 +1293,10 @@ static void command_listener_task(void *pv)
                     continue;
                 }
                 ESP_LOGI(TAG, "STOP received");
+                clear_temp_tx_advertise();
                 clear_pending_tx_burst();
+                clear_switch_role_sync();
+                ESP_LOGI(TAG, "STOP applied: pending TX cleared and CSI uplink sync disabled");
             }
         }
 

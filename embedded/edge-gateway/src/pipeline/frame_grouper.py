@@ -1,10 +1,10 @@
 import logging
 import threading
 import time
-from collections import defaultdict
 
 from core.config import TDM_GUARD_TIME_MS, TDM_INTERVAL_MS, TDM_PACKET_COUNT
 from nodes.node_registry import NodeRegistry
+from nodes.node_tracker import NodeTracker
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +20,7 @@ class _FrameSet:
         self.tx_mac = tx_mac
         self.sequence = sequence
         self.rx_macs: set[str] = set()
+        self.expected_rx_macs: set[str] = set()
         self.created_at = time.monotonic()
 
     def add(self, rx_mac: str) -> None:
@@ -32,15 +33,15 @@ class _FrameSet:
 class FrameGrouper:
     """Groups CSI frames by (current_tx_mac, sequence).
 
-    A frame set is complete when every alive RX node has contributed.
+    A frame set is complete when every expected RX node has contributed.
     Expired sets are dropped with a diagnostic log.
     """
 
-    def __init__(self, registry: NodeRegistry, on_complete=None) -> None:
+    def __init__(self, registry: NodeRegistry, node_tracker: NodeTracker, on_complete=None) -> None:
         self._registry = registry
+        self._node_tracker = node_tracker
         self._on_complete = on_complete
         self._lock = threading.Lock()
-        # key: (tx_mac, sequence) → _FrameSet
         self._sets: dict[tuple[str, int], _FrameSet] = {}
 
     def push(self, tx_mac: str, rx_mac: str, sequence: int) -> None:
@@ -54,33 +55,54 @@ class FrameGrouper:
             frame_set = self._sets[key]
             frame_set.add(rx_mac)
 
-            alive_rx = self._alive_rx_macs(tx_mac)
-            if not alive_rx:
+            expected_rx = self._expected_rx_macs(tx_mac)
+            frame_set.expected_rx_macs = set(expected_rx)
+            if not expected_rx:
                 return
 
-            if frame_set.rx_macs >= alive_rx:
-                # Complete: all alive RX nodes have contributed
+            if frame_set.rx_macs >= expected_rx:
                 del self._sets[key]
                 log.info(
-                    "frame set complete: tx=%s seq=%d rx_count=%d",
-                    tx_mac, sequence, len(frame_set.rx_macs),
+                    "frame set complete: tx=%s seq=%d rx_count=%d expected_rx=%s",
+                    tx_mac,
+                    sequence,
+                    len(frame_set.rx_macs),
+                    sorted(expected_rx),
                 )
                 if self._on_complete:
                     self._on_complete(frame_set)
 
     def _alive_rx_macs(self, tx_mac: str) -> set[str]:
-        """Return MAC set of all alive nodes except the current TX."""
         return {
             node.mac
             for node in self._registry.alive_nodes()
             if node.mac != tx_mac and node.esp_num is not None
         }
 
+    def _active_csi_rx_macs(self, tx_mac: str) -> set[str]:
+        active_rx_macs: set[str] = set()
+        for esp_num in self._node_tracker.alive_nodes():
+            mac = self._registry.resolve_mac(esp_num)
+            if mac is not None and mac != tx_mac:
+                active_rx_macs.add(mac)
+        return active_rx_macs
+
+    def _expected_rx_macs(self, tx_mac: str) -> set[str]:
+        """Prefer recently CSI-active RX nodes over HELLO-only nodes."""
+        alive_rx = self._alive_rx_macs(tx_mac)
+        active_csi_rx = self._active_csi_rx_macs(tx_mac)
+        if active_csi_rx:
+            return alive_rx & active_csi_rx
+        return alive_rx
+
     def _expire_stale(self) -> None:
         expired = [key for key, fs in self._sets.items() if fs.is_expired()]
         for key in expired:
             fs = self._sets.pop(key)
             log.warning(
-                "frame set timeout: tx=%s seq=%d arrived_rx=%s",
-                fs.tx_mac, fs.sequence, fs.rx_macs,
+                "frame set timeout: tx=%s seq=%d expected_rx=%s arrived_rx=%s",
+                fs.tx_mac,
+                fs.sequence,
+                sorted(fs.expected_rx_macs),
+                fs.rx_macs,
             )
