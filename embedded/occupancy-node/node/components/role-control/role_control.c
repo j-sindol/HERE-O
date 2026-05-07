@@ -1388,6 +1388,7 @@ static void handle_set_role(const cJSON *root)
     cJSON *j_target = cJSON_GetObjectItemCaseSensitive(root, "target_mac");
     cJSON *j_role = cJSON_GetObjectItemCaseSensitive(root, "role");
     cJSON *j_persist = cJSON_GetObjectItemCaseSensitive(root, "persist");
+    cJSON *j_scan_active = cJSON_GetObjectItemCaseSensitive(root, "scan_active");
     bool persist_role = !cJSON_IsBool(j_persist) || cJSON_IsTrue(j_persist);
 
     if (!control_device_serial_matches(root, "SET_ROLE", false)) {
@@ -1404,6 +1405,12 @@ static void handle_set_role(const cJSON *root)
 
     next_role = (strcmp(j_role->valuestring, "TX") == 0) ? NODE_ROLE_TX : NODE_ROLE_RX;
     if (s_role == next_role) {
+        if (cJSON_IsBool(j_scan_active)) {
+            s_scan_active = cJSON_IsTrue(j_scan_active);
+            if (s_scan_active_callback != NULL) {
+                s_scan_active_callback(s_scan_active);
+            }
+        }
         if (next_role == NODE_ROLE_RX) {
             clear_temp_tx_advertise();
         }
@@ -1422,6 +1429,12 @@ static void handle_set_role(const cJSON *root)
              role_manager_role_name(next_role),
              esp_num_label(&esp_num),
              persist_role ? "true" : "false");
+    if (cJSON_IsBool(j_scan_active)) {
+        s_scan_active = cJSON_IsTrue(j_scan_active);
+        if (s_scan_active_callback != NULL) {
+            s_scan_active_callback(s_scan_active);
+        }
+    }
     clear_temp_tx_advertise();
     apply_role_change(next_role, NULL, persist_role);
 }
@@ -1460,6 +1473,7 @@ static void handle_switch_role(const cJSON *root)
     cJSON *j_ivl = cJSON_GetObjectItemCaseSensitive(root, "interval_ms");
     cJSON *j_guard = cJSON_GetObjectItemCaseSensitive(root, "guard_time_ms");
     cJSON *j_time = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+    cJSON *j_scan_active = cJSON_GetObjectItemCaseSensitive(root, "scan_active");
 
     if (!control_device_serial_matches(root, "SWITCH_ROLE", true)) {
         return;
@@ -1483,6 +1497,12 @@ static void handle_switch_role(const cJSON *root)
 
     if (cJSON_IsNumber(j_time)) {
         sync_server_time((int64_t)j_time->valuedouble);
+    }
+    if (cJSON_IsBool(j_scan_active)) {
+        s_scan_active = cJSON_IsTrue(j_scan_active);
+        if (s_scan_active_callback != NULL) {
+            s_scan_active_callback(s_scan_active);
+        }
     }
     memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
     s_has_switch_role_sync = true;

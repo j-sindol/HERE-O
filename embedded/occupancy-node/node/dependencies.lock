@@ -27,6 +27,6 @@ direct_dependencies:
 - espressif/cjson
 - espressif/led_strip
 - idf
-manifest_hash: b487366be079d15c494f9166dc1fef841addc1ae48867cf6e314878d238aadff
+manifest_hash: 4ddcdaab19c1eae30d241534178f09a37f7d569176a7e9e30b159c95a9543691
 target: esp32s3
 version: 3.0.0

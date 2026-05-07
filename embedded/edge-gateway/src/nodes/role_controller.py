@@ -72,6 +72,7 @@ class RoleController:
                 "interval_ms": interval_ms,
                 "guard_time_ms": guard_time_ms,
                 "server_time_ms": int(time.time() * 1000),
+                "scan_active": self._state.is_scanning,
                 "device_serial": DEVICE_SERIAL,
             }
         ).encode()
@@ -125,6 +126,7 @@ class RoleController:
                 "target_mac": target_mac,
                 "role": role.value,
                 "persist": persistent,
+                "scan_active": self._state.is_scanning,
                 "device_serial": DEVICE_SERIAL,
             }
         ).encode()
