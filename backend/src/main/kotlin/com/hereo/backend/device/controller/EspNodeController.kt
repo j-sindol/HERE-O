@@ -1,5 +1,6 @@
 package com.hereo.backend.device.controller
 
+import com.hereo.backend.device.dto.EspPowerOnResponse
 import com.hereo.backend.device.dto.RegisterEspNodesRequest
 import com.hereo.backend.device.dto.RegisterEspNodesResponse
 import com.hereo.backend.device.dto.UpdateEspNodeRequest
@@ -44,4 +45,9 @@ class EspNodeController(
     ) {
         espNodeService.delete(homeId, espNum)
     }
+
+    @PostMapping("/power-on")
+    fun powerOn(
+        @PathVariable homeId: String,
+    ): EspPowerOnResponse = espNodeService.powerOn(homeId)
 }
