@@ -69,8 +69,13 @@ class FakeConnection:
             "content_type": content_type, "headers": headers or {},
         })
 
-    def ack(self, message_id: str, subscription_id: str) -> None:
-        self.acked.append((message_id, subscription_id))
+    def ack(self, message_id: str, *, subscription: str | None = None) -> None:
+        # stomp.py 8.x 시그니처 정합 — subscription 은 keyword only.
+        # 두 번째 positional 인자는 stomp.py 에서 ``transaction`` 으로 해석되어
+        # 'Bad transaction' STOMP frame 이 송출되는 회귀를 방지하기 위함.
+        # 기존 검증 패턴 ``("m1", "ocr-worker-1") in conn.acked`` 가 그대로
+        # 통과하도록 (message_id, subscription) 튜플을 보존한다.
+        self.acked.append((message_id, subscription))
 
     def disconnect(self) -> None:
         self.disconnected = True

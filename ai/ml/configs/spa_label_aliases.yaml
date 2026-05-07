@@ -1,0 +1,43 @@
+# 5-13 (S14P31A206-490) — OCR 텍스트 → semantic class 매핑 사전
+#
+# 두 카테고리:
+#   substring : 한글 + 영문 3자 이상. case-insensitive substring 매칭
+#   word_token: 짧은 영문(≤2자) 또는 ambiguous 토큰. word-boundary exact 매칭만
+#
+# 매칭 우선순위: alias 길이 ↑ → OCR confidence ↑ → yaml 정의 순서
+# label_confidence = ocr_confidence × specificity_factor × geometry_score
+#                  (1.0 고정 금지)
+
+substring:
+  # === 비주거 (8F SSAFY 도면 대상) ===
+  lecture_room: [강의장, 강의실, lecture_room, lecture, classroom, class_room]
+  lounge:       [LOUNGE, 라운지, lounge, 휴게실]
+  office:       [사무실, OFFICE, office, 회의실, meeting]
+  hall:         [HALL, 복도, hallway, corridor, 통로]
+  restroom:     [화장실, restroom, toilet, 남자, 여자, 변기]
+  locker_area:  [LOCKER, 라커, 로커, locker, 사물함]
+  elevator:     [엘리베이터, elevator]
+  stairs:       [계단, stairs, stair, staircase, 비상계단]
+  utility:      [기계실, 전기실, 설비, utility]
+  entrance:     [현관, ENTRANCE, entrance]
+
+  # === SPA 13종 전체 (주거 도면 한글 라벨 매칭 대비) ===
+  living_room:    [거실, LIVING, 리빙룸, living_room]
+  bedroom:        [침실, 베드룸, bedroom]
+  kitchen:        [주방, 부엌, KITCHEN, kitchen]
+  bathroom:       [욕실, bathroom]
+  balcony:        [발코니, 베란다, balcony]
+  dressroom:      [드레스룸, dressroom]
+  multipurpose:   [다목적실, 다목적, multipurpose]
+  elevator_hall:  [엘리베이터홀, EV홀, elevator_hall]
+  other:          []   # fallback only — 명시 매칭 X
+
+word_token:
+  # 짧은 영문 — substring 매칭 시 임의 텍스트 (`ABCEVDEF` 등) overmatch 위험
+  # 정확 word token (lower-cased) 만 매칭
+  restroom:    [WC]
+  elevator:    [ELEV, EV, LIFT]
+  stairs:      [STAIR]
+  utility:     [EPS, PS, AV]
+  bedroom:     [BED]
+  bathroom:    [BATH]

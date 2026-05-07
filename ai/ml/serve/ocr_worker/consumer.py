@@ -143,9 +143,23 @@ class _OcrRequestListener:
             self._safe_ack(message_id)
 
     def _safe_ack(self, message_id: str) -> None:
+        """STOMP MESSAGE 에 대한 client-ack 전송.
+
+        stomp.py 8.x 의 ``Connection12.ack(message_id, subscription=...)`` 시그니처
+        에 맞춰 subscription 은 keyword 인자로 전달한다. 두 번째 positional
+        로 subscription_id 를 넘기면 stomp.py 는 그것을 ``transaction`` 으로
+        해석하여 잘못된 STOMP frame (transaction header) 을 방출 → BE/RMQ
+        측에서 'Bad transaction' 응답이 발생할 수 있어 금지.
+
+        라이브러리/Fake 가 ``subscription`` kwarg 를 모를 경우 (오래된 stomp.py
+        나 시그니처가 다른 fake) ``TypeError`` 로 흘러 1-인자 fallback 을 시도.
+        """
         if not message_id:
             return
         try:
+            self.connection.ack(message_id, subscription=self.subscription_id)
+        except TypeError:
+            # subscription kwarg 미지원 (legacy stomp.py / 호환 fake) — 1-인자 fallback
             self.connection.ack(message_id)
         except Exception:  # noqa: BLE001
             log.exception("ack fail: message_id=%s", message_id)

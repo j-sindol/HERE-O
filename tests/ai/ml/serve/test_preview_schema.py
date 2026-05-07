@@ -39,6 +39,11 @@ def test_region_minimal_valid():
     assert r.region_id == "region_0"
     assert r.crop_path is None
     assert r.crop_info is None
+    # 5-13 신규 필드 default
+    assert r.semantic_label is None
+    assert r.label_source == "unknown"
+    assert r.label_matched_text is None
+    assert r.label_confidence == 0.0
 
 
 def test_region_bbox_must_have_4_values():
@@ -124,3 +129,71 @@ def test_preview_extra_field_forbidden():
             split_algorithm="single_region",
             unknown="boom",
         )
+
+
+# ---- 5-13 semantic label 필드 (S14P31A206-490) ----
+
+
+def test_region_semantic_label_accepts_string():
+    r = _minimal_region(
+        semantic_label="lecture_room",
+        label_source="ocr_text_match",
+        label_matched_text="강의장",
+        label_confidence=0.86,
+    )
+    assert r.semantic_label == "lecture_room"
+    assert r.label_source == "ocr_text_match"
+    assert r.label_matched_text == "강의장"
+    assert r.label_confidence == 0.86
+
+
+def test_region_label_source_literal_only():
+    with pytest.raises(ValidationError):
+        _minimal_region(label_source="bogus_source")
+
+
+def test_region_label_source_all_literals_valid():
+    for src in ("ocr_text_match", "spa_model_fallback", "mixed", "unknown"):
+        r = _minimal_region(label_source=src)
+        assert r.label_source == src
+
+
+def test_region_label_confidence_range():
+    # 음수 거부
+    with pytest.raises(ValidationError):
+        _minimal_region(label_confidence=-0.1)
+    # 1.0 초과 거부
+    with pytest.raises(ValidationError):
+        _minimal_region(label_confidence=1.1)
+    # 경계값 허용
+    assert _minimal_region(label_confidence=0.0).label_confidence == 0.0
+    assert _minimal_region(label_confidence=1.0).label_confidence == 1.0
+
+
+def test_preview_json_roundtrip_with_semantic_fields():
+    pr = FloorplanPreviewResult(
+        source_image="/x.png", original_shape=[709, 1289, 3],
+        is_multi_unit=True,
+        regions=[
+            _minimal_region(
+                region_id="region_0",
+                semantic_label="lecture_room",
+                label_source="ocr_text_match",
+                label_matched_text="강의장 #1",
+                label_confidence=0.86,
+            ),
+            _minimal_region(
+                region_id="region_1",
+                semantic_label="bedroom",
+                label_source="spa_model_fallback",
+                label_confidence=0.5,
+            ),
+        ],
+        split_algorithm="anchor_living_room",
+    )
+    json_str = pr.model_dump_json()
+    pr2 = FloorplanPreviewResult.model_validate_json(json_str)
+    assert pr2 == pr
+    assert pr2.regions[0].semantic_label == "lecture_room"
+    assert pr2.regions[1].label_source == "spa_model_fallback"
+    assert pr2.regions[1].label_matched_text is None
