@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "tool": "ml.registry.dry_run_check",
+  "generated_at": "2026-05-06T23:55:20Z",
+  "manifest_dir": "ai/ml/registry/manifests",
+  "policy": "M1/M3 promotion forbidden until label clarification + 1-5 MLflow ops",
+  "policy_source": [
+    "docs/handoff/reassignment_2026-05-06.md",
+    "docs/handoff/ops.md",
+    "reports/ops/data_quarantine/manifest.json"
+  ],
+  "models_checked": [
+    "m1_baseline",
+    "m3_location"
+  ],
+  "results": [
+    {
+      "model": "m1_baseline",
+      "manifest_path": "ai/ml/registry/manifests/m1_baseline.manifest.json",
+      "manifest_exists": false,
+      "active_version": null,
+      "history_count": 0,
+      "production_versions": [],
+      "policy_status": "OK",
+      "reason": "manifest 부재 — promote 0건 (격리 정책 충족)"
+    },
+    {
+      "model": "m3_location",
+      "manifest_path": "ai/ml/registry/manifests/m3_location.manifest.json",
+      "manifest_exists": false,
+      "active_version": null,
+      "history_count": 0,
+      "production_versions": [],
+      "policy_status": "OK",
+      "reason": "manifest 부재 — promote 0건 (격리 정책 충족)"
+    }
+  ],
+  "overall": "PASS"
+}
