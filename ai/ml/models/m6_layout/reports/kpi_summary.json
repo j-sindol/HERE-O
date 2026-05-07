@@ -1,0 +1,23 @@
+{
+  "algorithm_used": "rule_based",
+  "claim_policy": "rule/optimization smoke, no supervised CSI claim",
+  "coverage_ratio": 0.6666666666666666,
+  "fixture_id": "S0_synthetic",
+  "n_nodes_requested": 4,
+  "n_recommended": 4,
+  "overall_score": 0.8446917810295012,
+  "overall_score_breakdown": {
+    "coverage": 1.0,
+    "install_practicality": 0.6862102082294346,
+    "link_diversity": 0.9552254200529806,
+    "obstacle_risk": 1.0,
+    "room_priority": 1.0
+  },
+  "pairwise_cv": 0.33432889701854307,
+  "rooms_covered": 2,
+  "rooms_total": 3,
+  "spacing_min_distance_m": 1.5,
+  "spacing_min_pairwise_m": 3.7781199215099086,
+  "spacing_violation_count": 0,
+  "warnings_count": 0
+}
