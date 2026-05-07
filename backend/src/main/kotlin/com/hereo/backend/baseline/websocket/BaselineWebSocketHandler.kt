@@ -106,6 +106,7 @@ class BaselineWebSocketHandler(
             "sequence" to node.get("sequence")?.asInt(),
             "freq_mhz" to node.get("freq_mhz")?.asInt(),
             "rssi" to node.get("rssi")?.asInt(),
+            "noise_floor" to node.get("noise_floor")?.asInt(),
             "iq" to objectMapper.convertValue(node.get("iq"), List::class.java),
             "timestamp" to node.get("timestamp")?.asText(),
         )

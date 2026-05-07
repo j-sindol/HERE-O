@@ -34,26 +34,43 @@ export function normalizePolygonJson(raw: unknown): FloorPlanPolygonShape | null
   // GPU 형식: { original_shape: [H, W, C], regions: [...] }
   if (Array.isArray(r.original_shape) && Array.isArray(r.regions)) {
     const shape = r.original_shape as number[]
-    const height = shape[0] ?? 0
-    const width = shape[1] ?? 0
+    const pxW = shape[1] ?? 1
+
+    // 픽셀 → 미터 단위로 정규화 (Three.js 카메라 스케일 맞춤, 목 데이터 기준 ~20m)
+    const scale = 20 / pxW
 
     const zones: PolygonZone[] = []
     for (const region of r.regions as Record<string, unknown>[]) {
-      const regionId = region.region_id as string ?? ''
+      const regionId = (region.region_id as string) ?? ''
       const polygons = region.polygons as Record<string, unknown[]> | undefined
       if (!polygons) continue
 
       // SPA(공간 영역) 우선, STR(구조체: 벽·문·창) 제외
       const spaList = (polygons.SPA ?? []) as Record<string, unknown>[]
       spaList.forEach((p, i) => {
+        const rawPoints = (p.points ?? []) as [number, number][]
         zones.push({
           id: `${regionId}_${p.class_name ?? i}`,
           label: String(p.class_name ?? ''),
-          points: (p.points ?? []) as [number, number][],
+          points: rawPoints.map(([x, y]) => [x * scale, y * scale] as [number, number]),
         })
       })
     }
-    return { width, height, zones }
+
+    if (zones.length === 0) return null
+
+    // 실제 zone 범위로 offset 보정 → viewBox 여백 제거
+    const allPts = zones.flatMap((z) => z.points)
+    const minX = Math.min(...allPts.map(([x]) => x))
+    const minY = Math.min(...allPts.map(([, y]) => y))
+    const maxX = Math.max(...allPts.map(([x]) => x))
+    const maxY = Math.max(...allPts.map(([, y]) => y))
+    const normalizedZones = zones.map((z) => ({
+      ...z,
+      points: z.points.map(([x, y]) => [x - minX, y - minY] as [number, number]),
+    }))
+
+    return { width: maxX - minX, height: maxY - minY, zones: normalizedZones }
   }
 
   return null
