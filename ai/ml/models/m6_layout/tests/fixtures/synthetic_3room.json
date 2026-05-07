@@ -1,0 +1,57 @@
+{
+  "_m6": {
+    "scale_m_per_px": 0.01
+  },
+  "source_image": "synthetic_3room.png",
+  "original_shape": [1000, 1400, 3],
+  "is_multi_unit": false,
+  "split_algorithm": "single_region",
+  "regions": [
+    {
+      "region_id": "region_0",
+      "bbox": [50, 50, 1100, 700],
+      "metadata": {
+        "_note": "synthetic — m6_layout test fixture, not real OCR"
+      },
+      "polygons": {
+        "STR": [],
+        "SPA": [
+          {
+            "class_id": 4,
+            "class_name": "living_room",
+            "area": 240000.0,
+            "points": [
+              [100, 100],
+              [700, 100],
+              [700, 500],
+              [100, 500]
+            ]
+          },
+          {
+            "class_id": 5,
+            "class_name": "bedroom",
+            "area": 80000.0,
+            "points": [
+              [800, 100],
+              [1100, 100],
+              [1100, 400],
+              [800, 400]
+            ]
+          },
+          {
+            "class_id": 5,
+            "class_name": "bedroom",
+            "area": 60000.0,
+            "points": [
+              [800, 450],
+              [1050, 450],
+              [1050, 700],
+              [800, 700]
+            ]
+          }
+        ]
+      },
+      "needs_review": false
+    }
+  ]
+}

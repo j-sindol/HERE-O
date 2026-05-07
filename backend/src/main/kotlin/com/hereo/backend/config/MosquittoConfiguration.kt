@@ -30,7 +30,7 @@ class MosquittoConfiguration(private val props: MqttProperties) {
         val client = MqttClient(brokerUrl, props.clientId, MemoryPersistence())
         val options = MqttConnectOptions().apply {
             isAutomaticReconnect = props.automaticReconnect
-            isCleanSession = false
+            isCleanSession = true
             connectionTimeout = props.connectionTimeoutSeconds
             keepAliveInterval = props.keepAliveSeconds
             if (props.username.isNotBlank()) {
