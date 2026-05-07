@@ -59,7 +59,21 @@ export function normalizePolygonJson(raw: unknown): FloorPlanPolygonShape | null
         })
       })
     }
-    return { width, height, zones }
+
+    if (zones.length === 0) return null
+
+    // 실제 zone 범위로 offset 보정 → viewBox 여백 제거
+    const allPts = zones.flatMap((z) => z.points)
+    const minX = Math.min(...allPts.map(([x]) => x))
+    const minY = Math.min(...allPts.map(([, y]) => y))
+    const maxX = Math.max(...allPts.map(([x]) => x))
+    const maxY = Math.max(...allPts.map(([, y]) => y))
+    const normalizedZones = zones.map((z) => ({
+      ...z,
+      points: z.points.map(([x, y]) => [x - minX, y - minY] as [number, number]),
+    }))
+
+    return { width: maxX - minX, height: maxY - minY, zones: normalizedZones }
   }
 
   return null

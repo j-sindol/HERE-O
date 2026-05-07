@@ -560,7 +560,8 @@ Sec-WebSocket-Protocol: hereo.baseline.v1
 | `esp_num` | integer | ✔ | ESP 노드 번호 (occupancy `alive_node`와 동일 ID 체계) | `1` |
 | `sequence` | integer | ✔ | 송신측 단조증가 시퀀스 | `10234` |
 | `freq_mhz` | integer | ✔ | 측정 WiFi 주파수 | `2412` |
-| `rssi` | integer | ✔ | RSSI (dBm, 음수) | `-45` |
+| `rssi` | integer | ✔ | 실제 받은 신호 세기 (dBm, 음수) | `-45` |
+| `noise_floor` | integer | ✔ | 주변 잡음 바닥 (dBm, 음수) — baseline 학습에 활용 | `-95` |
 | `iq` | array\<integer> | ✔ | I/Q 페어 배열, 길이 = `n_antennas × n_subcarriers × 2` | `[12, -4, 15, 8, ...]` |
 | `timestamp` | string | ✔ | 프레임 측정 시각 | `"2026-04-22T19:30:00.153Z"` |
 
@@ -576,6 +577,7 @@ Sec-WebSocket-Protocol: hereo.baseline.v1
   "sequence": 10234,
   "freq_mhz": 2412,
   "rssi": -45,
+  "noise_floor": -95,
   "iq": [12, -4, 15, 8, -2, 10, 5, -7],
   "timestamp": "2026-04-22T19:30:00.153Z"
 }
