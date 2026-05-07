@@ -31,6 +31,8 @@ from ml.datasets.m1_label_contract import (
 )
 from ml.datasets.m1_loader import M1Record, adapt_raw_row, load_jsonl
 from ml.datasets.m1_window_slicer import (
+    Segment,
+    SlicerError,
     derive_segments,
     slice_windows,
 )
@@ -78,14 +80,16 @@ def _make_raw_csi(
     ts: int,
     label: int,
     *,
-    seg_id: int = 0,
+    seg_id=0,
     session: str = "s1",
+    node_id: int = 1,
+    link_id: str = "L1",
 ) -> dict:
     return {
         "building_id": "B",
         "household_id": "H",
-        "node_id": 1,
-        "link_id": "L1",
+        "node_id": node_id,
+        "link_id": link_id,
         "timestamp_ms": ts,
         "sequence_number": ts,
         "subcarrier_count": 64,
@@ -339,6 +343,147 @@ def test_smoke_fixture_pipeline_pass(tmp_path):
     assert arr.shape == (829,)
 
     assert REPORT_BLOCKED_TEXT == bundle.report_message
+
+
+# ---------- P1: metadata boundary checks (Origin follow-up) ----------
+
+def test_segment_split_on_segment_id_change():
+    """Same label / contiguous ts / same session/node/link, but segment_id
+    changes mid-stream → must split into 2 segments with reason
+    'segment_id_change'."""
+    raws: list[dict] = []
+    for i in range(50):
+        raws.append(_make_raw_csi(ts=1000 + i * 100, label=1, seg_id=0, session="s1"))
+    for i in range(50):
+        # Continuous ts (gap 100ms), same label/session/node/link, different seg_id
+        raws.append(_make_raw_csi(ts=6000 + i * 100, label=1, seg_id=1, session="s1"))
+    records = _records_from_raws(raws)
+    segments = derive_segments(records, segment_gap_threshold_ms=1000)
+    assert len(segments) == 2
+    assert segments[0].reason == "start"
+    assert segments[1].reason == "segment_id_change"
+
+
+def test_segment_split_on_session_id_change():
+    """Same label / contiguous ts / same seg_id/node/link but different session_id
+    → 'session_change'."""
+    raws: list[dict] = []
+    for i in range(50):
+        raws.append(_make_raw_csi(ts=1000 + i * 100, label=1, seg_id=0, session="sA"))
+    for i in range(50):
+        raws.append(_make_raw_csi(ts=6000 + i * 100, label=1, seg_id=0, session="sB"))
+    records = _records_from_raws(raws)
+    segments = derive_segments(records, segment_gap_threshold_ms=1000)
+    assert len(segments) == 2
+    assert segments[1].reason == "session_change"
+
+
+def test_segment_split_on_node_or_link_change():
+    """node_id or link_id change must split a segment with reason
+    'node_link_change'."""
+    # node_id change
+    raws: list[dict] = []
+    for i in range(50):
+        raws.append(
+            _make_raw_csi(
+                ts=1000 + i * 100, label=1, seg_id=0, session="s1",
+                node_id=1, link_id="L1",
+            )
+        )
+    for i in range(50):
+        raws.append(
+            _make_raw_csi(
+                ts=6000 + i * 100, label=1, seg_id=0, session="s1",
+                node_id=2, link_id="L1",
+            )
+        )
+    records = _records_from_raws(raws)
+    segments = derive_segments(records, segment_gap_threshold_ms=1000)
+    assert len(segments) == 2
+    assert segments[1].reason == "node_link_change"
+    # link_id change
+    raws = []
+    for i in range(50):
+        raws.append(
+            _make_raw_csi(
+                ts=1000 + i * 100, label=1, seg_id=0, session="s1",
+                node_id=1, link_id="L1",
+            )
+        )
+    for i in range(50):
+        raws.append(
+            _make_raw_csi(
+                ts=6000 + i * 100, label=1, seg_id=0, session="s1",
+                node_id=1, link_id="L2",
+            )
+        )
+    records = _records_from_raws(raws)
+    segments = derive_segments(records, segment_gap_threshold_ms=1000)
+    assert len(segments) == 2
+    assert segments[1].reason == "node_link_change"
+
+
+def test_window_slicer_defensive_metadata_boundary():
+    """Even if a malformed Segment is passed in, slice_windows must not let a
+    window cross any of label/session/segment_id/node/link."""
+    raws: list[dict] = []
+    for i in range(50):
+        raws.append(_make_raw_csi(ts=1000 + i * 100, label=1, seg_id=0, session="sA"))
+    for i in range(50):
+        raws.append(_make_raw_csi(ts=6000 + i * 100, label=1, seg_id=0, session="sB"))
+    records = _records_from_raws(raws)
+    bad_segment = Segment(
+        segment_id=999,
+        label=1,
+        start_idx=0,
+        end_idx=100,
+        ts_start_ms=records[0].csi.timestamp_ms,
+        ts_end_ms=records[-1].csi.timestamp_ms,
+        reason="start",
+    )
+    with pytest.raises(SlicerError, match=r"metadata boundary violated"):
+        slice_windows(
+            records,
+            [bad_segment],
+            window_size=50,
+            stride=25,
+            window_gap_threshold_ms=200,
+        )
+
+
+# ---------- P2: segment_id type normalization ----------
+
+def test_segment_id_str_passes_and_kept_as_str():
+    meta = {**VALID_META, "segment_id": "abc-1"}
+    out = validate_record(meta, idx=0)
+    assert out.segment_id == "abc-1"
+    assert isinstance(out.segment_id, str)
+
+
+def test_segment_id_int_normalized_to_str():
+    meta = {**VALID_META, "segment_id": 7}
+    out = validate_record(meta, idx=0)
+    assert out.segment_id == "7"
+    assert isinstance(out.segment_id, str)
+
+
+def test_segment_id_invalid_types_rejected():
+    invalid_values = [
+        "",         # empty str
+        "   ",      # whitespace-only
+        "\n\t",     # whitespace-only
+        -1,         # negative int
+        True,       # bool
+        False,      # bool
+        1.5,        # float
+        0.0,        # float
+        None,       # None type
+        [],         # other type
+    ]
+    for value in invalid_values:
+        bad = {**VALID_META, "segment_id": value}
+        with pytest.raises(LabelContractError, match="segment_id"):
+            validate_record(bad, idx=0)
 
 
 # ---------- E-bonus: forbidden imports static guard ----------

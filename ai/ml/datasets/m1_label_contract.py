@@ -109,7 +109,7 @@ class LabelContract:
 class MetadataSchema:
     label: int
     session_id: str
-    segment_id: int
+    segment_id: str  # always normalized str (P2): int→str, str passthrough
     label_source: str
     node_id: int
     link_id: str
@@ -119,6 +119,42 @@ class MetadataSchema:
 
 def _is_clean_int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _normalize_segment_id(value, idx: int) -> str:
+    """Normalize meta.segment_id to a non-empty string.
+
+    Accepted: non-empty str (after strip, kept verbatim) or int >= 0 (cast to
+    str). Rejected: bool, float, empty/whitespace str, negative int, other
+    types — all raise with a message that names `segment_id` as the cause.
+    """
+    if isinstance(value, bool):
+        raise LabelContractError(
+            f"record[{idx}] meta.segment_id must be non-empty str or int >= 0, "
+            f"got bool {value!r}"
+        )
+    if isinstance(value, float):
+        raise LabelContractError(
+            f"record[{idx}] meta.segment_id must be non-empty str or int >= 0, "
+            f"got float {value!r}"
+        )
+    if isinstance(value, int):
+        if value < 0:
+            raise LabelContractError(
+                f"record[{idx}] meta.segment_id must be int >= 0, got {value!r}"
+            )
+        return str(value)
+    if isinstance(value, str):
+        if value.strip() == "":
+            raise LabelContractError(
+                f"record[{idx}] meta.segment_id required "
+                f"(non-empty str after strip), got {value!r}"
+            )
+        return value
+    raise LabelContractError(
+        f"record[{idx}] meta.segment_id type invalid: {type(value).__name__} "
+        f"(value={value!r})"
+    )
 
 
 def validate_record(meta: dict, idx: int = 0) -> MetadataSchema:
@@ -139,11 +175,7 @@ def validate_record(meta: dict, idx: int = 0) -> MetadataSchema:
         raise LabelContractError(
             f"record[{idx}] meta.session_id required (non-empty str)"
         )
-    seg = meta["segment_id"]
-    if not _is_clean_int(seg) or seg < 0:
-        raise LabelContractError(
-            f"record[{idx}] meta.segment_id must be int >= 0, got {seg!r}"
-        )
+    seg_str = _normalize_segment_id(meta["segment_id"], idx)
     lsrc = meta["label_source"]
     if not isinstance(lsrc, str) or not lsrc.strip():
         raise LabelContractError(
@@ -177,7 +209,7 @@ def validate_record(meta: dict, idx: int = 0) -> MetadataSchema:
     return MetadataSchema(
         label=int(lab),
         session_id=sid,
-        segment_id=int(seg),
+        segment_id=seg_str,
         label_source=lsrc,
         node_id=int(nid),
         link_id=lid,

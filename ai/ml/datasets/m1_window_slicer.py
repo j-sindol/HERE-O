@@ -19,13 +19,26 @@ class SlicerError(AssertionError):
 
 @dataclass(frozen=True)
 class Segment:
+    # NOTE: this `segment_id` is the slicer-assigned counter (int, 0-based) and
+    # is intentionally distinct from the per-record metadata `meta.segment_id`
+    # (str, normalized in m1_label_contract). Boundary checks compare the
+    # metadata field; the slicer counter is only used to identify segments
+    # downstream.
     segment_id: int
     label: int
     start_idx: int
     end_idx: int  # exclusive
     ts_start_ms: int
     ts_end_ms: int
-    reason: str  # "start" | "label_change" | "ts_gap"
+    reason: str
+    # reason ∈ {
+    #   "start",
+    #   "label_change",
+    #   "ts_gap",
+    #   "session_change",
+    #   "segment_id_change",
+    #   "node_link_change",
+    # }
 
 
 @dataclass(frozen=True)
@@ -53,15 +66,31 @@ def derive_segments(
     *,
     segment_gap_threshold_ms: int = 1000,
 ) -> list[Segment]:
+    """Split records into segments at any of:
+
+      - label change                                 → reason="label_change"
+      - timestamp gap > segment_gap_threshold_ms     → reason="ts_gap"
+      - session_id change                            → reason="session_change"
+      - meta.segment_id change                       → reason="segment_id_change"
+      - node_id or link_id change                    → reason="node_link_change"
+
+    Reason priority (when multiple boundaries fire on the same record) follows
+    the order above.
+    """
     if not records:
         return []
     if records[0].csi.timestamp_ms < 0:
         raise SlicerError("timestamps must be non-negative")
     segments: list[Segment] = []
-    seg_id = 0
+    seg_counter = 0
     seg_start = 0
-    prev_label = records[0].meta.label
-    prev_ts = records[0].csi.timestamp_ms
+    first = records[0]
+    prev_label = first.meta.label
+    prev_ts = first.csi.timestamp_ms
+    prev_session = first.meta.session_id
+    prev_meta_seg = first.meta.segment_id
+    prev_node = first.meta.node_id
+    prev_link = first.meta.link_id
     reason = "start"
     for i in range(1, len(records)):
         rec = records[i]
@@ -71,18 +100,21 @@ def derive_segments(
                 f"timestamps must be monotonic non-decreasing at idx={i}"
             )
         gap = ts - prev_ts
-        new_seg = False
         new_reason = ""
         if rec.meta.label != prev_label:
-            new_seg = True
             new_reason = "label_change"
         elif gap > segment_gap_threshold_ms:
-            new_seg = True
             new_reason = "ts_gap"
-        if new_seg:
+        elif rec.meta.session_id != prev_session:
+            new_reason = "session_change"
+        elif rec.meta.segment_id != prev_meta_seg:
+            new_reason = "segment_id_change"
+        elif rec.meta.node_id != prev_node or rec.meta.link_id != prev_link:
+            new_reason = "node_link_change"
+        if new_reason:
             segments.append(
                 Segment(
-                    segment_id=seg_id,
+                    segment_id=seg_counter,
                     label=prev_label,
                     start_idx=seg_start,
                     end_idx=i,
@@ -91,14 +123,18 @@ def derive_segments(
                     reason=reason,
                 )
             )
-            seg_id += 1
+            seg_counter += 1
             seg_start = i
             prev_label = rec.meta.label
+            prev_session = rec.meta.session_id
+            prev_meta_seg = rec.meta.segment_id
+            prev_node = rec.meta.node_id
+            prev_link = rec.meta.link_id
             reason = new_reason
         prev_ts = ts
     segments.append(
         Segment(
-            segment_id=seg_id,
+            segment_id=seg_counter,
             label=prev_label,
             start_idx=seg_start,
             end_idx=len(records),
@@ -136,10 +172,26 @@ def slice_windows(
             drop.total_windows_attempted += 1
             w_end = w_start + window_size
             window_records = records[w_start:w_end]
+            # Defensive metadata boundary check: even if derive_segments was
+            # bypassed or a malformed Segment was supplied, never let a window
+            # cross any of the boundary fields.
             labels_in = {r.meta.label for r in window_records}
-            if len(labels_in) != 1:
+            sessions_in = {r.meta.session_id for r in window_records}
+            seg_ids_in = {r.meta.segment_id for r in window_records}
+            nodes_in = {r.meta.node_id for r in window_records}
+            links_in = {r.meta.link_id for r in window_records}
+            if (
+                len(labels_in) != 1
+                or len(sessions_in) != 1
+                or len(seg_ids_in) != 1
+                or len(nodes_in) != 1
+                or len(links_in) != 1
+            ):
                 raise SlicerError(
-                    f"label inconsistency inside segment {seg.segment_id} window"
+                    "metadata boundary violated inside segment "
+                    f"{seg.segment_id}: labels={sorted(labels_in)}, "
+                    f"sessions={sorted(sessions_in)}, segments={sorted(seg_ids_in)}, "
+                    f"nodes={sorted(nodes_in)}, links={sorted(links_in)}"
                 )
             ts = [r.csi.timestamp_ms for r in window_records]
             max_gap = max(ts[k + 1] - ts[k] for k in range(len(ts) - 1))
