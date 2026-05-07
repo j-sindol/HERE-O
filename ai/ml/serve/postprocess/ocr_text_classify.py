@@ -65,6 +65,37 @@ class AliasMap:
         return not self.substring and not self.word_token
 
 
+def _clean_alias_section(raw_section: object) -> dict[str, list[str]]:
+    """yaml 한 섹션(`substring` / `word_token`) 을 정형화한다.
+
+    방어 정책:
+      - 섹션 자체가 dict 가 아니면 {} 반환 (없거나 잘못된 형식)
+      - alias 값이 list 가 아니면 해당 class 는 빈 list 로 skip.
+        특히 yaml `lecture_room: 강의장` (scalar string) 가 들어왔을 때
+        Python 이 string 을 iterable 로 펼쳐 `["강","의","장"]` 같은
+        한 글자 alias 가 만들어지는 false-positive 매칭을 차단한다.
+      - list 안 item 은 None 제외, str/int/float 만 str 캐스팅, 빈 토큰 제거.
+    """
+    if not isinstance(raw_section, dict):
+        return {}
+    out: dict[str, list[str]] = {}
+    for cls_name, value in raw_section.items():
+        if not isinstance(value, list):
+            out[str(cls_name)] = []
+            continue
+        cleaned: list[str] = []
+        for item in value:
+            if item is None:
+                continue
+            if not isinstance(item, (str, int, float)):
+                continue
+            s = str(item).strip()
+            if s:
+                cleaned.append(s)
+        out[str(cls_name)] = cleaned
+    return out
+
+
 def load_alias_map(yaml_path: str | Path) -> AliasMap:
     """yaml → AliasMap. 파일 없거나 비어있으면 empty 반환 (no-op fallback)."""
     p = Path(yaml_path)
@@ -73,14 +104,10 @@ def load_alias_map(yaml_path: str | Path) -> AliasMap:
     raw: Any = yaml.safe_load(p.read_text(encoding="utf-8"))
     if not isinstance(raw, dict):
         return AliasMap.empty()
-    sub = raw.get("substring") or {}
-    wt  = raw.get("word_token") or {}
-    if not isinstance(sub, dict): sub = {}
-    if not isinstance(wt, dict):  wt  = {}
-    # 내용 정합성 — list[str]만 허용, 빈 list 허용
-    sub_clean = {k: [str(a) for a in (v or []) if a] for k, v in sub.items()}
-    wt_clean  = {k: [str(a) for a in (v or []) if a] for k, v in wt.items()}
-    return AliasMap(substring=sub_clean, word_token=wt_clean)
+    return AliasMap(
+        substring=_clean_alias_section(raw.get("substring")),
+        word_token=_clean_alias_section(raw.get("word_token")),
+    )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

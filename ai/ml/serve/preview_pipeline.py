@@ -19,6 +19,11 @@ from .floorplan_converter import FloorplanConverter
 from .metadata_extractor import extract_metadata
 from .metadata_schema import OCRRawEntry
 from .ocr_paddleocr import PaddleOCRWrapper
+from .postprocess.label_from_ocr import (
+    annotate_spa_polygons_from_ocr,
+    select_region_summary_label,
+)
+from .postprocess.ocr_text_classify import AliasMap, load_alias_map
 from .preview_assigner import (
     assign_ocr_to_regions,
     assign_polygons_to_regions,
@@ -33,6 +38,19 @@ from .preview_split import (
     split_by_whitespace,
     split_single_region,
 )
+
+
+# 5-13: alias 사전 module-level cache (yaml 1회 로드).
+# 파일 부재 시 AliasMap.empty() 반환 → 모든 polygon 이 spa_model_fallback 으로 흡수 (회귀 0).
+DEFAULT_ALIAS_YAML = Path(__file__).resolve().parent.parent / "configs" / "spa_label_aliases.yaml"
+_DEFAULT_ALIAS_MAP: AliasMap | None = None
+
+
+def _get_default_alias_map() -> AliasMap:
+    global _DEFAULT_ALIAS_MAP
+    if _DEFAULT_ALIAS_MAP is None:
+        _DEFAULT_ALIAS_MAP = load_alias_map(DEFAULT_ALIAS_YAML)
+    return _DEFAULT_ALIAS_MAP
 
 
 def detect_split_bboxes(
@@ -54,13 +72,20 @@ def run_preview_pipeline(
     image_path: str | Path,
     converter: FloorplanConverter,
     ocr_wrapper: Optional[PaddleOCRWrapper] = None,
+    *,
+    alias_map: Optional[AliasMap] = None,
 ) -> FloorplanPreviewResult:
     """E2E pipeline.
 
     OCR wrapper가 None이면 OCR 단계 skip → 모든 region needs_review=True
     (file_stem fallback만으로 building_type, 그 외 UNKNOWN).
+
+    5-13: alias_map=None 이면 module default(`ai/ml/configs/spa_label_aliases.yaml`) 사용.
+          파일 부재 시 empty 사전 → 모든 region label_source="spa_model_fallback" 또는 "unknown".
     """
     image_path = Path(image_path)
+    if alias_map is None:
+        alias_map = _get_default_alias_map()
 
     # 1. STR/SPA inference (5-4)
     convert_result = converter.convert(image_path)
@@ -114,7 +139,7 @@ def run_preview_pipeline(
     # 6. region_id deterministic sort (top-to-bottom, left-to-right)
     sort_indices = sort_bboxes_reading_order(refined_bboxes, image_h)
 
-    # 7. region별 metadata 재생성 + FloorplanRegionResult 조립
+    # 7. region별 metadata 재생성 + 5-13 OCR semantic label + FloorplanRegionResult 조립
     file_stem = image_path.stem
     regions: list[FloorplanRegionResult] = []
     for new_idx, old_idx in enumerate(sort_indices):
@@ -122,13 +147,29 @@ def run_preview_pipeline(
         region_polys = region_polygons_list[old_idx]
         bbox = refined_bboxes[old_idx]
         metadata = extract_metadata(region_ocr, file_stem=file_stem)
+
+        # 5-13: SPA polygon-level semantic label + region summary label.
+        annotated_spa = annotate_spa_polygons_from_ocr(
+            region_polys.get("SPA", []),
+            region_ocr,
+            alias_map,
+        )
+        region_summary = select_region_summary_label(annotated_spa, region_ocr)
+
         regions.append(
             FloorplanRegionResult(
                 region_id=f"region_{new_idx}",
                 bbox=bbox,
                 metadata=metadata,
-                polygons=region_polys,
-                needs_review=metadata.needs_review,
+                polygons={
+                    "STR": region_polys.get("STR", []),
+                    "SPA": annotated_spa,
+                },
+                needs_review=metadata.needs_review or region_summary.needs_review,
+                semantic_label=region_summary.semantic_label,
+                label_source=region_summary.source,
+                label_matched_text=region_summary.matched_text,
+                label_confidence=region_summary.confidence,
             )
         )
 
