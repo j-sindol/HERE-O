@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import websockets
 import websockets.exceptions
 
-from core.config import FREQ_MHZ, WS_SERVER
+from core.config import BASELINE_DURATION_S, FREQ_MHZ, WS_SERVER
 from core.state import State
 
 log = logging.getLogger(__name__)
@@ -25,6 +25,7 @@ class BaselineUploader:
         self._state = state
         self._seq = 0
         self._sent = 0
+        self._duration_s = BASELINE_DURATION_S
 
     async def run(self, queue: asyncio.Queue):
         hid = self._state.home_id
@@ -49,6 +50,7 @@ class BaselineUploader:
     async def _session(self, url: str, hid: str, queue: asyncio.Queue):
         async with websockets.connect(url) as ws:
             log.info("WS connected: %s", url)
+            expected_frames = max(1, int(self._duration_s * 20.0))
 
             await ws.send(
                 json.dumps(
@@ -59,7 +61,7 @@ class BaselineUploader:
                         "n_nodes": 0,
                         "n_antennas": 1,
                         "n_subcarriers": 56,
-                        "expected_frames": 12000,
+                        "expected_frames": expected_frames,
                         "sampling_rate_hz": 20.0,
                         "started_at": _ts(),
                     }
@@ -73,16 +75,26 @@ class BaselineUploader:
 
             recv_task = asyncio.create_task(self._recv_loop(ws))
             self._sent = 0
+            loop = asyncio.get_running_loop()
+            started_at = loop.time()
+            log.info("baseline capture started: duration_s=%.1f expected_frames=%d", self._duration_s, expected_frames)
 
             try:
                 while True:
-                    frame = await asyncio.wait_for(queue.get(), timeout=60.0)
+                    elapsed = loop.time() - started_at
+                    remaining = self._duration_s - elapsed
+                    if remaining <= 0:
+                        log.info("baseline duration reached - ending session (frames=%d)", self._sent)
+                        break
+
+                    frame = await asyncio.wait_for(queue.get(), timeout=min(1.0, remaining))
                     if frame is None:
+                        log.info("baseline session received stop sentinel - ending session (frames=%d)", self._sent)
                         break
                     await ws.send(json.dumps(self._make_frame(frame, hid)))
                     self._sent += 1
             except asyncio.TimeoutError:
-                log.warning("CSI queue timeout - ending session")
+                pass
             finally:
                 recv_task.cancel()
                 try:

@@ -20,6 +20,7 @@
 
 static const char *TAG = "data_uplink";
 static const TickType_t DUPLICATE_WINDOW_TICKS = pdMS_TO_TICKS(2000);
+static const TickType_t STATS_LOG_INTERVAL_TICKS = pdMS_TO_TICKS(5000);
 #define DEDUP_CACHE_SIZE 8
 #define UPLINK_QUEUE_LEN 16
 static int s_sock = -1;
@@ -28,8 +29,12 @@ static char s_json_buf[1600];
 static bool s_debug_logging_enabled = false;
 static QueueHandle_t s_uplink_queue = NULL;
 static TaskHandle_t s_uplink_task = NULL;
+static TaskHandle_t s_stats_task = NULL;
 static char s_device_serial[32] = {0};
 static bool s_has_device_serial = false;
+static uint32_t s_stats_sent = 0;
+static uint32_t s_stats_deduped = 0;
+static uint32_t s_stats_queue_full = 0;
 
 typedef struct {
     bool valid;
@@ -48,6 +53,8 @@ typedef struct {
 } uplink_packet_t;
 
 static bool is_duplicate_uplink(const csi_measurement_summary_t *summary, const uint8_t tx_mac[6]);
+static void uplink_task(void *pv);
+static void uplink_stats_task(void *pv);
 
 static void format_iso8601_utc(int64_t unix_ms, char *buf, size_t buf_len)
 {
@@ -125,6 +132,7 @@ static void send_uplink_packet(const uplink_packet_t *packet)
     pos += snprintf(s_json_buf + pos, sizeof(s_json_buf) - (size_t)pos, "]}");
 
     sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
+    s_stats_sent++;
 
     if (s_debug_logging_enabled) {
         ESP_LOGI(
@@ -152,6 +160,7 @@ static void uplink_task(void *pv)
         }
 
         if (is_duplicate_uplink(&packet.summary, packet.tx_mac)) {
+            s_stats_deduped++;
             if (s_debug_logging_enabled) {
                 ESP_LOGI(
                     TAG,
@@ -165,6 +174,42 @@ static void uplink_task(void *pv)
         }
 
         send_uplink_packet(&packet);
+    }
+}
+
+static void uplink_stats_task(void *pv)
+{
+    (void)pv;
+    uint32_t prev_sent = 0;
+    uint32_t prev_deduped = 0;
+    uint32_t prev_queue_full = 0;
+
+    while (1) {
+        vTaskDelay(STATS_LOG_INTERVAL_TICKS);
+
+        uint32_t sent = s_stats_sent;
+        uint32_t deduped = s_stats_deduped;
+        uint32_t queue_full = s_stats_queue_full;
+
+        uint32_t delta_sent = sent - prev_sent;
+        uint32_t delta_deduped = deduped - prev_deduped;
+        uint32_t delta_queue_full = queue_full - prev_queue_full;
+
+        prev_sent = sent;
+        prev_deduped = deduped;
+        prev_queue_full = queue_full;
+
+        if (delta_sent == 0 && delta_deduped == 0 && delta_queue_full == 0) {
+            continue;
+        }
+
+        ESP_LOGI(
+            TAG,
+            "uplink stats: interval_s=5 sent=%lu deduped=%lu queue_full=%lu",
+            (unsigned long)delta_sent,
+            (unsigned long)delta_deduped,
+            (unsigned long)delta_queue_full
+        );
     }
 }
 
@@ -240,6 +285,9 @@ esp_err_t data_sender_init(void)
     reset_recent_uplink_cache();
     memset(s_device_serial, 0, sizeof(s_device_serial));
     s_has_device_serial = role_control_get_device_serial(s_device_serial, sizeof(s_device_serial));
+    s_stats_sent = 0;
+    s_stats_deduped = 0;
+    s_stats_queue_full = 0;
     if (!s_has_device_serial) {
         ESP_LOGW(TAG, "uplink sender init: onboarding device_serial unavailable");
     }
@@ -260,6 +308,17 @@ esp_err_t data_sender_init(void)
             return ESP_FAIL;
         }
     }
+    if (s_stats_task == NULL) {
+        if (xTaskCreate(uplink_stats_task, "uplink_stats", 3072, NULL, 1, &s_stats_task) != pdPASS) {
+            vTaskDelete(s_uplink_task);
+            s_uplink_task = NULL;
+            vQueueDelete(s_uplink_queue);
+            s_uplink_queue = NULL;
+            close(s_sock);
+            s_sock = -1;
+            return ESP_FAIL;
+        }
+    }
 
     ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
     return ESP_OK;
@@ -267,6 +326,10 @@ esp_err_t data_sender_init(void)
 
 esp_err_t data_sender_deinit(void)
 {
+    if (s_stats_task != NULL) {
+        vTaskDelete(s_stats_task);
+        s_stats_task = NULL;
+    }
     if (s_uplink_task != NULL) {
         vTaskDelete(s_uplink_task);
         s_uplink_task = NULL;
@@ -312,6 +375,7 @@ void data_sender_send_csi_summary(
     packet.unix_ms = unix_ms;
 
     if (xQueueSendToBack(s_uplink_queue, &packet, 0) != pdTRUE) {
+        s_stats_queue_full++;
         if (s_debug_logging_enabled) {
             ESP_LOGW(
                 TAG,

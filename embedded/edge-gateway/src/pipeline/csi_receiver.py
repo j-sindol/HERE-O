@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 
-from core.config import CSI_UDP_PORT, DEVICE_SERIAL
+from core.config import CSI_STATS_LOG_INTERVAL_S, CSI_UDP_PORT, DEVICE_SERIAL
 from core.state import Mode, State
 from nodes.node_registry import NodeRegistry
 from nodes.node_tracker import NodeTracker
@@ -27,6 +27,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._state = state
         self._ws_queue = ws_queue
         self._frame_grouper = frame_grouper
+        self._received_frames = 0
 
     def datagram_received(self, data: bytes, addr):
         try:
@@ -56,6 +57,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if tx_esp is None or rx_esp is None:
             return
 
+        self._received_frames += 1
         self._tracker.update(rx_esp)
         log.debug("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)
 
@@ -78,6 +80,26 @@ class _CsiProtocol(asyncio.DatagramProtocol):
     def error_received(self, exc):
         log.error("UDP error: %s", exc)
 
+    def consume_stats(self) -> int:
+        received = self._received_frames
+        self._received_frames = 0
+        return received
+
+
+async def _csi_stats_loop(protocol: _CsiProtocol, tracker: NodeTracker):
+    while True:
+        await asyncio.sleep(CSI_STATS_LOG_INTERVAL_S)
+        received = protocol.consume_stats()
+        active_nodes = tracker.alive_nodes()
+        if received == 0 and not active_nodes:
+            continue
+        log.info(
+            "csi rx stats: interval_s=%.1f received=%d active_rx=%s",
+            CSI_STATS_LOG_INTERVAL_S,
+            received,
+            active_nodes,
+        )
+
 
 async def start_csi_receiver(
     node_tracker: NodeTracker,
@@ -88,10 +110,11 @@ async def start_csi_receiver(
     frame_grouper=None,
 ):
     loop = asyncio.get_running_loop()
-    await loop.create_datagram_endpoint(
+    _, protocol = await loop.create_datagram_endpoint(
         lambda: _CsiProtocol(
             node_tracker, registry, engine, state, ws_queue, frame_grouper
         ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
     )
     log.info("CSI receiver on UDP %d", CSI_UDP_PORT)
+    asyncio.create_task(_csi_stats_loop(protocol, node_tracker))
