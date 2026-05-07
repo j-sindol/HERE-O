@@ -71,6 +71,20 @@ def _resolve_ap_bssid() -> str:
     return ""
 
 
+def _resolve_store_dir() -> Path:
+    if configured := os.getenv("STORE_DIR"):
+        return Path(configured)
+
+    if os.geteuid() == 0:
+        return Path("/var/lib/edge-gateway")
+
+    state_home = os.getenv("XDG_STATE_HOME")
+    if state_home:
+        return Path(state_home) / "edge-gateway"
+
+    return Path.home() / ".local" / "state" / "edge-gateway"
+
+
 AP_SSID = os.getenv("AP_SSID", "CSI_TEST_AP")
 AP_PASSWORD = os.getenv("AP_PASSWORD", "12345678")
 AP_BSSID = os.getenv("AP_BSSID") or _resolve_ap_bssid()
@@ -82,7 +96,7 @@ CTRL_UDP_PORT = int(os.getenv("CONTROL_PORT", "5002"))
 CTRL_BROADCAST = os.getenv("CTRL_BROADCAST", "255.255.255.255")
 DISCOVERY_PORT = int(os.getenv("DISCOVERY_PORT", "9000"))
 
-STORE_DIR = Path(os.getenv("STORE_DIR", "/var/lib/edge-gateway"))
+STORE_DIR = _resolve_store_dir()
 BASELINE_RECORDINGS_DIR = Path(
     os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
 )
