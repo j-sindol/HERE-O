@@ -13,12 +13,14 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
+#include "driver/rmt_tx.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
+#include "led_strip.h"
 #include "lwip/sockets.h"
 #include "nvs.h"
 
@@ -34,6 +36,7 @@
 #define PAIRING_DEBOUNCE_MS 80
 #define PAIRING_LONG_PRESS_MS 3000
 #define CMD_BUF_SIZE 512
+#define SOCKET_RETRY_DELAY_MS 1000
 
 #define ROLE_CTRL_NAMESPACE "role_ctrl"
 #define KEY_PENDING_VALID "pending"
@@ -58,6 +61,7 @@ static role_control_role_change_callback_t s_role_change_callback = NULL;
 static role_control_stop_callback_t s_stop_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
+static led_strip_handle_t s_status_rgb_led = NULL;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
@@ -140,8 +144,70 @@ static void format_mac_string(const uint8_t mac[6], char out[18])
     snprintf(out, 18, MACSTR, MAC2STR(mac));
 }
 
+static bool initialize_status_rgb_led(void)
+{
+    const occupancy_status_rgb_led_config_t *rgb = node_config_get_status_rgb_led_config();
+    if (!rgb->enabled || rgb->gpio_num < 0 || rgb->pixel_count == 0) {
+        return false;
+    }
+    if (s_status_rgb_led != NULL) {
+        return true;
+    }
+
+    led_strip_config_t strip_config = {
+        .strip_gpio_num = rgb->gpio_num,
+        .max_leds = rgb->pixel_count,
+        .led_model = LED_MODEL_WS2812,
+        .color_component_format = LED_STRIP_COLOR_COMPONENT_FMT_GRB,
+        .flags = {
+            .invert_out = false,
+        },
+    };
+    led_strip_rmt_config_t rmt_config = {
+        .clk_src = RMT_CLK_SRC_DEFAULT,
+        .resolution_hz = 10 * 1000 * 1000,
+        .mem_block_symbols = 64,
+        .flags = {
+            .with_dma = false,
+        },
+    };
+
+    esp_err_t err = led_strip_new_rmt_device(&strip_config, &rmt_config, &s_status_rgb_led);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "status RGB led init failed on GPIO%d: %s", rgb->gpio_num, esp_err_to_name(err));
+        s_status_rgb_led = NULL;
+        return false;
+    }
+
+    led_strip_clear(s_status_rgb_led);
+    return true;
+}
+
+static bool set_status_rgb_led(uint8_t red, uint8_t green, uint8_t blue)
+{
+    if (!initialize_status_rgb_led()) {
+        return false;
+    }
+
+    esp_err_t err = led_strip_set_pixel(s_status_rgb_led, 0, red, green, blue);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "status RGB led set failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    err = led_strip_refresh(s_status_rgb_led);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "status RGB led refresh failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+
 static void set_status_led_level(bool on)
 {
+    if (set_status_rgb_led(on ? 24 : 0, on ? 24 : 0, on ? 24 : 0)) {
+        return;
+    }
+
     const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
     if (!led->enabled || led->gpio_num < 0) {
         return;
@@ -153,6 +219,11 @@ static void set_status_led_level(bool on)
 
 static void initialize_status_led(void)
 {
+    if (initialize_status_rgb_led()) {
+        set_status_rgb_led(0, 0, 0);
+        return;
+    }
+
     const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
     if (!led->enabled || led->gpio_num < 0) {
         return;
@@ -165,11 +236,6 @@ static void initialize_status_led(void)
 
 static void blink_pairing_complete_led(void)
 {
-    const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
-    if (!led->enabled || led->gpio_num < 0) {
-        return;
-    }
-
     initialize_status_led();
     for (int i = 0; i < 3; i++) {
         set_status_led_level(true);
@@ -556,8 +622,14 @@ esp_err_t role_control_start_discovery_network(void)
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         return err;
     }
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler, NULL);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        return err;
+    }
+    err = esp_wifi_set_mode(WIFI_MODE_STA);
+    if (err != ESP_OK) {
+        return err;
+    }
 
     wifi_config_t cfg = {.sta = {}};
     strncpy((char *)cfg.sta.ssid, sta->ssid, sizeof(cfg.sta.ssid));
@@ -565,8 +637,14 @@ esp_err_t role_control_start_discovery_network(void)
     cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
     cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
 
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
+    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = esp_wifi_start();
+    if (err != ESP_OK) {
+        return err;
+    }
     s_discovery_network_started = true;
 
     ESP_LOGI(TAG, "discovery network connecting to AP: ssid=%s ch=%u", sta->ssid, sta->channel);
@@ -647,6 +725,35 @@ static void clear_pending_tx_burst(void)
 
 static void send_button_event(void);
 static void send_onboarding_request(void);
+
+static int create_bound_udp_socket(uint16_t port, bool enable_broadcast, const char *context)
+{
+    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+    if (sock < 0) {
+        ESP_LOGE(TAG, "%s socket failed", context);
+        return -1;
+    }
+
+    int reuse = 1;
+    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+    if (enable_broadcast) {
+        int bc = 1;
+        setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+    }
+
+    struct sockaddr_in bind_addr = {
+        .sin_family = AF_INET,
+        .sin_port = htons(port),
+        .sin_addr.s_addr = htonl(INADDR_ANY),
+    };
+    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
+        ESP_LOGE(TAG, "%s bind failed on port %u", context, port);
+        close(sock);
+        return -1;
+    }
+
+    return sock;
+}
 
 static void clear_role_control_state(void)
 {
@@ -741,7 +848,11 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
 {
     uint32_t esp_num = 0;
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
-        ESP_ERROR_CHECK(persist_pending_tx_burst(pending_burst));
+        esp_err_t err = persist_pending_tx_burst(pending_burst);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "persist_pending_tx_burst failed before reboot: %s", esp_err_to_name(err));
+            clear_pending_tx_burst();
+        }
     } else {
         clear_pending_tx_burst();
     }
@@ -749,7 +860,10 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
     if (persist_role) {
         role_manager_set(new_role);
     } else {
-        ESP_ERROR_CHECK(stage_boot_role_override(new_role));
+        esp_err_t err = stage_boot_role_override(new_role);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "stage_boot_role_override failed before reboot: %s", esp_err_to_name(err));
+        }
     }
     s_role = new_role;
     ESP_LOGI(TAG, "restarting to apply role=%s esp_num=%s (persist=%s)",
@@ -763,22 +877,19 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
 static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
     uint32_t esp_num = 0;
-    if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
-        clear_pending_tx_burst();
-    } else {
-        clear_pending_tx_burst();
-    }
-
-    if (persist_role) {
-        role_manager_set(new_role);
-    }
+    clear_pending_tx_burst();
 
     if (s_role_change_callback != NULL) {
         esp_err_t err = s_role_change_callback(new_role);
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "runtime role change failed -> fallback reboot (%s)", esp_err_to_name(err));
-            restart_with_role(new_role, pending_burst, persist_role);
+            ESP_LOGE(TAG, "runtime role change failed, keeping current role=%s: %s",
+                     role_manager_role_name(s_role),
+                     esp_err_to_name(err));
             return err;
+        }
+
+        if (persist_role) {
+            role_manager_set(new_role);
         }
 
         s_role = new_role;
@@ -1136,51 +1247,43 @@ static void hello_task(void *pv)
 static void discovery_listener_task(void *pv)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
-
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-    if (sock < 0) {
-        ESP_LOGE(TAG, "discovery socket failed");
-        vTaskDelete(NULL);
-        return;
-    }
-
-    int reuse = 1;
-    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-
-    struct sockaddr_in bind_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(udp->discovery_port),
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-    };
-    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
-        ESP_LOGE(TAG, "discovery bind failed on port %u", udp->discovery_port);
-        close(sock);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    ESP_LOGI(TAG, "discovery listener on port %u", udp->discovery_port);
-
     static char buf[CMD_BUF_SIZE];
     while (1) {
-        int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, NULL, NULL);
-        if (n <= 0) {
-            continue;
-        }
-        buf[n] = '\0';
-
-        cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
-        if (!root) {
+        int sock = create_bound_udp_socket(udp->discovery_port, false, "discovery");
+        if (sock < 0) {
+            vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
             continue;
         }
 
-        cJSON *j_type = cJSON_GetObjectItemCaseSensitive(root, "type");
-        if (cJSON_IsString(j_type) &&
-            strcmp(j_type->valuestring, "PROVISION_AND_PAIR_RESPONSE") == 0) {
-            handle_provision_and_pair_response(root);
+        ESP_LOGI(TAG, "discovery listener on port %u", udp->discovery_port);
+
+        while (1) {
+            int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, NULL, NULL);
+            if (n < 0) {
+                ESP_LOGW(TAG, "discovery recv failed, recreating socket");
+                break;
+            }
+            if (n == 0) {
+                continue;
+            }
+            buf[n] = '\0';
+
+            cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
+            if (!root) {
+                continue;
+            }
+
+            cJSON *j_type = cJSON_GetObjectItemCaseSensitive(root, "type");
+            if (cJSON_IsString(j_type) &&
+                strcmp(j_type->valuestring, "PROVISION_AND_PAIR_RESPONSE") == 0) {
+                handle_provision_and_pair_response(root);
+            }
+
+            cJSON_Delete(root);
         }
 
-        cJSON_Delete(root);
+        close(sock);
+        vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
     }
 }
 
@@ -1380,74 +1483,66 @@ static void handle_switch_role(const cJSON *root)
 static void command_listener_task(void *pv)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
-
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-    if (sock < 0) {
-        ESP_LOGE(TAG, "socket failed");
-        vTaskDelete(NULL);
-        return;
-    }
-
-    int bc = 1;
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
-
-    struct sockaddr_in bind_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(udp->control_port),
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-    };
-    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
-        ESP_LOGE(TAG, "bind failed on port %u", udp->control_port);
-        close(sock);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    ESP_LOGI(TAG, "command listener on port %u", udp->control_port);
-
     static char buf[CMD_BUF_SIZE];
     struct sockaddr_in src;
-    socklen_t src_len = sizeof(src);
 
     while (1) {
-        int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, (struct sockaddr *)&src, &src_len);
-        if (n <= 0) {
-            continue;
-        }
-        buf[n] = '\0';
-
-        cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
-        if (!root) {
-            ESP_LOGW(TAG, "JSON parse failed");
+        int sock = create_bound_udp_socket(udp->control_port, true, "command");
+        if (sock < 0) {
+            vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
             continue;
         }
 
-        cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
-        if (cJSON_IsString(j_cmd)) {
-            if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
-                handle_switch_role(root);
-            } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
-                handle_set_role(root);
-            } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
-                if (!control_device_serial_matches(root, "STOP", true)) {
-                    cJSON_Delete(root);
-                    continue;
-                }
-                ESP_LOGI(TAG, "STOP received");
-                clear_temp_tx_advertise();
-                clear_pending_tx_burst();
-                clear_switch_role_sync();
-                if (s_stop_callback != NULL) {
-                    esp_err_t err = s_stop_callback();
-                    if (err != ESP_OK) {
-                        ESP_LOGE(TAG, "STOP runtime shutdown failed: %s", esp_err_to_name(err));
-                    }
-                }
-                ESP_LOGI(TAG, "STOP applied: runtime stopped and CSI uplink sync disabled");
+        ESP_LOGI(TAG, "command listener on port %u", udp->control_port);
+
+        while (1) {
+            socklen_t src_len = sizeof(src);
+            int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, (struct sockaddr *)&src, &src_len);
+            if (n < 0) {
+                ESP_LOGW(TAG, "command recv failed, recreating socket");
+                break;
             }
+            if (n == 0) {
+                continue;
+            }
+            buf[n] = '\0';
+
+            cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
+            if (!root) {
+                ESP_LOGW(TAG, "JSON parse failed");
+                continue;
+            }
+
+            cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
+            if (cJSON_IsString(j_cmd)) {
+                if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
+                    handle_switch_role(root);
+                } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
+                    handle_set_role(root);
+                } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
+                    if (!control_device_serial_matches(root, "STOP", true)) {
+                        cJSON_Delete(root);
+                        continue;
+                    }
+                    ESP_LOGI(TAG, "STOP received");
+                    clear_temp_tx_advertise();
+                    clear_pending_tx_burst();
+                    clear_switch_role_sync();
+                    if (s_stop_callback != NULL) {
+                        esp_err_t err = s_stop_callback();
+                        if (err != ESP_OK) {
+                            ESP_LOGE(TAG, "STOP runtime shutdown failed: %s", esp_err_to_name(err));
+                        }
+                    }
+                    ESP_LOGI(TAG, "STOP applied: runtime stopped and CSI uplink sync disabled");
+                }
+            }
+
+            cJSON_Delete(root);
         }
 
-        cJSON_Delete(root);
+        close(sock);
+        vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
     }
 }
 

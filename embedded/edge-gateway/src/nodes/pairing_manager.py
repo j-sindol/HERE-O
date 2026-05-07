@@ -11,9 +11,10 @@ log = logging.getLogger(__name__)
 
 
 class PairingManager:
-    def __init__(self, registry: NodeRegistry, role_controller: RoleController) -> None:
+    def __init__(self, registry: NodeRegistry, role_controller: RoleController, on_initial_tx_selected=None) -> None:
         self._registry = registry
         self._role_controller = role_controller
+        self._on_initial_tx_selected = on_initial_tx_selected
         self._home_id: str | None = None
         self._assigned: dict[int, str] = {}
         self._active = False
@@ -44,6 +45,8 @@ class PairingManager:
             )
             if self._selected_initial_tx_mac:
                 self._registry.set_role(self._selected_initial_tx_mac, NodeRole.TX)
+                if self._on_initial_tx_selected:
+                    self._on_initial_tx_selected(self._selected_initial_tx_mac)
                 log.info(
                     "initial TX restored (%s -> %s)",
                     self._home_id,
@@ -115,6 +118,8 @@ class PairingManager:
             self._eligible_initial_tx_on_disconnect.discard(mac)
             save_initial_tx(self._home_id, mac)
             self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
+            if self._on_initial_tx_selected:
+                self._on_initial_tx_selected(mac)
             log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
             return
 
@@ -146,6 +151,8 @@ class PairingManager:
                 self._eligible_initial_tx_on_disconnect.discard(mac)
                 save_initial_tx(self._home_id, mac)
                 self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
+                if self._on_initial_tx_selected:
+                    self._on_initial_tx_selected(mac)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
                 return
 

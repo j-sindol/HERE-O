@@ -86,7 +86,15 @@ async def main():
     node_tracker = NodeTracker()
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
-    pairing = PairingManager(registry, role_controller)
+    def on_initial_tx_selected(mac: str) -> None:
+        relay.close_contact()
+        log.info("initial TX finalized -> relay closed (tx=%s)", mac)
+
+    pairing = PairingManager(
+        registry,
+        role_controller,
+        on_initial_tx_selected=on_initial_tx_selected,
+    )
     frame_complete_count = 0
     frame_complete_tx_mac: str | None = None
     frame_rotate_scheduled = False
