@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 #include "role_manager.h"
 #include "role_control.h"
 #include "signal_transmitter.h"
@@ -15,6 +17,25 @@
 static const char *TAG = "main";
 static node_role_t s_runtime_role = NODE_ROLE_RX;
 static bool s_runtime_rx_onboarded_mode = false;
+static bool s_runtime_active = false;
+
+static const char *current_esp_num_label(void)
+{
+    static char buf[16];
+    uint32_t esp_num = 0;
+    if (role_control_get_esp_num(&esp_num)) {
+        snprintf(buf, sizeof(buf), "%lu", (unsigned long)esp_num);
+        return buf;
+    }
+
+    return "N/A";
+}
+
+static void set_runtime_debug_logging(bool enabled)
+{
+    csi_measurement_set_debug_logging(enabled);
+    data_sender_set_debug_logging(enabled);
+}
 
 static void log_network_config(node_role_t role)
 {
@@ -58,10 +79,18 @@ static esp_err_t start_rx_runtime(bool onboarded)
         wifi_frame_sync_reset();
         ESP_ERROR_CHECK(baseline_storage_init());
         ESP_ERROR_CHECK(data_sender_init());
-        return csi_measurement_start(handle_csi_summary);
+        esp_err_t err = csi_measurement_start(handle_csi_summary);
+        if (err == ESP_OK) {
+            s_runtime_active = true;
+        }
+        return err;
     }
 
-    return role_control_start_discovery_network();
+    esp_err_t err = role_control_start_discovery_network();
+    if (err == ESP_OK) {
+        s_runtime_active = true;
+    }
+    return err;
 }
 
 static esp_err_t stop_rx_runtime(bool onboarded)
@@ -69,34 +98,65 @@ static esp_err_t stop_rx_runtime(bool onboarded)
     (void)onboarded;
     if (s_runtime_rx_onboarded_mode) {
         ESP_ERROR_CHECK(data_sender_deinit());
-        return csi_measurement_stop();
+        esp_err_t err = csi_measurement_stop();
+        if (err == ESP_OK) {
+            s_runtime_active = false;
+        }
+        return err;
     }
 
-    return role_control_stop_discovery_network();
+    esp_err_t err = role_control_stop_discovery_network();
+    if (err == ESP_OK) {
+        s_runtime_active = false;
+    }
+    return err;
+}
+
+static esp_err_t stop_current_runtime(void)
+{
+    if (!s_runtime_active) {
+        return ESP_OK;
+    }
+
+    if (s_runtime_role == NODE_ROLE_TX) {
+        esp_err_t err = signal_transmitter_stop();
+        if (err == ESP_OK) {
+            s_runtime_active = false;
+        }
+        return err;
+    }
+
+    return stop_rx_runtime(role_control_is_onboarded());
 }
 
 static esp_err_t apply_runtime_role(node_role_t new_role)
 {
     bool onboarded = role_control_is_onboarded();
 
-    if (s_runtime_role == new_role) {
+    if (s_runtime_role == new_role && s_runtime_active) {
         return ESP_OK;
     }
 
-    if (s_runtime_role == NODE_ROLE_TX) {
-        ESP_ERROR_CHECK(signal_transmitter_stop());
-    } else {
-        ESP_ERROR_CHECK(stop_rx_runtime(onboarded));
+    if (s_runtime_active) {
+        if (s_runtime_role == NODE_ROLE_TX) {
+            ESP_ERROR_CHECK(signal_transmitter_stop());
+            s_runtime_active = false;
+        } else {
+            ESP_ERROR_CHECK(stop_rx_runtime(onboarded));
+        }
     }
 
     if (new_role == NODE_ROLE_TX) {
         ESP_ERROR_CHECK(signal_transmitter_start());
+        s_runtime_active = true;
     } else {
         ESP_ERROR_CHECK(start_rx_runtime(onboarded));
     }
 
     s_runtime_role = new_role;
-    ESP_LOGI(TAG, "runtime role switched to %s", role_manager_role_name(new_role));
+    ESP_LOGI(TAG, "runtime role switched to %s esp_num=%s",
+             role_manager_role_name(new_role),
+             current_esp_num_label());
     return ESP_OK;
 }
 
@@ -124,22 +184,29 @@ void app_main(void)
     node_role_t boot_override_role = NODE_ROLE_RX;
     if (role_control_consume_boot_role_override(&boot_override_role)) {
         role = boot_override_role;
-        ESP_LOGI(TAG, "boot role override applied: %s", role_manager_role_name(role));
+        ESP_LOGI(TAG, "boot role override applied: %s esp_num=%s",
+                 role_manager_role_name(role),
+                 current_esp_num_label());
     }
 
     bool onboarded = role_control_is_onboarded();
-    ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
+    ESP_LOGI(TAG, "booting as %s esp_num=%s",
+             role_manager_role_name(role),
+             current_esp_num_label());
     ESP_LOGI(TAG, "onboarded=%s", onboarded ? "true" : "false");
     log_network_config(role);
 
     s_runtime_role = role;
     if (role == NODE_ROLE_TX) {
         ESP_ERROR_CHECK(signal_transmitter_start());
+        s_runtime_active = true;
     } else {
         ESP_ERROR_CHECK(start_rx_runtime(onboarded));
     }
 
     role_control_set_role_change_callback(apply_runtime_role);
+    role_control_set_stop_callback(stop_current_runtime);
+    role_control_set_debug_logging_callback(set_runtime_debug_logging);
     role_control_start(role);
     role_control_resume_pending_state();
 }

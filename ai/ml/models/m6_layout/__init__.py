@@ -32,6 +32,15 @@ from .rule_based import (
     load_polygon_fixture,
     recommend,
 )
+from .visualize import (
+    KpiSummary,
+    compute_kpi,
+    kpi_to_json,
+    kpi_to_markdown,
+    render_from_request,
+    render_svg,
+    write_synthetic_evidence,
+)
 
 __all__ = [
     "HEURISTIC_KEYS",
@@ -39,12 +48,19 @@ __all__ = [
     "OUTPUT_BREAKDOWN_KEYS",
     "SEMANTIC_FACTORS",
     "Candidate",
+    "KpiSummary",
     "LayoutGeometry",
     "M6AlgorithmError",
     "M6Error",
     "M6InsufficientGeometryError",
     "M6InvalidInputError",
     "RoomGeometry",
+    "compute_kpi",
+    "kpi_to_json",
+    "kpi_to_markdown",
     "load_polygon_fixture",
     "recommend",
+    "render_from_request",
+    "render_svg",
+    "write_synthetic_evidence",
 ]

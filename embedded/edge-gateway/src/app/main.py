@@ -24,7 +24,6 @@ from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
 from pipeline.frame_grouper import FrameGrouper
 from pipeline.inference import InferenceEngine
-from uplink.baseline_recorder import BaselineRecorder
 from uplink.mqtt_client import MQTTClient
 from uplink.ws_uploader import BaselineUploader
 
@@ -34,6 +33,13 @@ logging.basicConfig(
     datefmt="%Y-%m-%dT%H:%M:%S",
 )
 log = logging.getLogger(__name__)
+
+_VERBOSE_LOGGERS = (
+    "pipeline.csi_receiver",
+    "nodes.node_discovery",
+    "nodes.node_tracker",
+    "pipeline.frame_grouper",
+)
 
 
 def _start_ap() -> None:
@@ -62,37 +68,44 @@ async def main():
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
-    frame_grouper = FrameGrouper(registry)
+    frame_grouper = FrameGrouper(registry, node_tracker, ready_rx_provider=role_controller.ready_rx_macs)
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
         on_hello=pairing.handle_hello,
         on_provision_request=pairing.handle_provision_request,
+        on_ready=role_controller.observe_ready,
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-    record_queue: asyncio.Queue = asyncio.Queue(maxsize=2000)
 
     if saved_hid := load_home_id():
         state.set_home_id(saved_hid)
 
     loop = asyncio.get_running_loop()
 
+    def on_verbose_logging_change(enabled: bool) -> None:
+        role_controller.set_debug_logging(enabled)
+        level = logging.DEBUG if enabled else logging.INFO
+        for logger_name in _VERBOSE_LOGGERS:
+            logging.getLogger(logger_name).setLevel(level)
+        log.warning("verbose runtime logging %s", "enabled" if enabled else "disabled")
+
     async def on_mode_change(new_mode: str):
         relay.set_mode(new_mode)
         if new_mode == Mode.BASELINE_LEARNING:
+            _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
                 [node.mac for node in candidates],
                 tx_node.mac if tx_node else None,
             )
-            asyncio.create_task(_run_baseline(state, ws_queue, record_queue))
+            asyncio.create_task(_run_baseline(state, ws_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             _assign_roles(registry, role_controller)
         elif new_mode == Mode.IDLE:
             role_controller.stop_all()
             await ws_queue.put(None)
-            await record_queue.put(None)
 
     mqtt = MQTTClient(
         state,
@@ -100,6 +113,7 @@ async def main():
         loop,
         on_mode_change=on_mode_change,
         on_layout_update=lambda layout: pairing.configure(state.home_id, layout),
+        on_verbose_logging_change=on_verbose_logging_change,
     )
     mqtt.connect()
     discovery.start()
@@ -120,16 +134,53 @@ async def main():
             await asyncio.sleep(HEALTHCHECK_SECS)
             mqtt.publish_healthcheck()
 
+    async def boot_role_resync_loop():
+        resynced = False
+        stable_rounds = 0
+        while not resynced:
+            await asyncio.sleep(1.0)
+            paired_alive_nodes = [
+                node for node in registry.alive_nodes() if node.esp_num is not None
+            ]
+            if len(paired_alive_nodes) < 2:
+                stable_rounds = 0
+                continue
+
+            stable_rounds += 1
+            if stable_rounds < 2:
+                continue
+
+            tx_node, candidates = _assign_roles(registry, role_controller)
+            if tx_node is None:
+                stable_rounds = 0
+                continue
+
+            log.info(
+                "boot role resync applied: tx=%s alive_nodes=%s",
+                tx_node.mac,
+                [node.mac for node in candidates],
+            )
+            resynced = True
+
     async def occupancy_loop():
         while True:
             await asyncio.sleep(OCCUPANCY_SECS)
             if state.is_scanning:
                 result = engine.detect(mqtt.baseline, mqtt.layout)
+                alive_nodes = registry.alive_esp_nums()
+                active_csi_nodes = node_tracker.alive_nodes()
+                log.info(
+                    "occupancy snapshot: alive_node=%s active_csi_node=%s status=%s person_count=%d",
+                    alive_nodes,
+                    active_csi_nodes,
+                    result["status"],
+                    result["person_count"],
+                )
                 mqtt.publish_occupancy(
                     person_count=result["person_count"],
                     status=result["status"],
                     location_zone=result["location_zone"],
-                    alive_node=node_tracker.alive_nodes(),
+                    alive_node=alive_nodes,
                 )
 
     async def tx_rotation_loop():
@@ -144,11 +195,12 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper)
+    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, frame_grouper)
     log.info("gateway running - mode: IDLE")
 
     try:
         await asyncio.gather(
+            boot_role_resync_loop(),
             healthcheck_loop(),
             occupancy_loop(),
             tx_rotation_loop(),
@@ -162,13 +214,17 @@ async def main():
         log.info("gateway stopped")
 
 
-async def _run_baseline(state: State, ws_queue: asyncio.Queue, record_queue: asyncio.Queue):
+def _drain_queue(q: asyncio.Queue) -> None:
+    while not q.empty():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+
+
+async def _run_baseline(state: State, ws_queue: asyncio.Queue):
     uploader = BaselineUploader(state)
-    recorder = BaselineRecorder(state)
-    await asyncio.gather(
-        uploader.run(ws_queue),
-        recorder.run(record_queue),
-    )
+    await uploader.run(ws_queue)
     state.transition("STOP_SCAN", "IDLE")
     log.info("baseline session complete - mode -> IDLE")
 

@@ -22,9 +22,25 @@ class MongoIndexConfiguration(
 
     @PostConstruct
     fun initIndexes() {
+        migrateStaleIndexes()
         initFloorPlansIndexes()
         initBaselineValuesIndexes()
         initRawCsiChunksIndexes()
+    }
+
+    /** 구버전 잘못된 인덱스를 제거하여 ensureIndex 충돌 방지 */
+    private fun migrateStaleIndexes() {
+        // uq_session_id: sessionId(camelCase) → session_id(snake_case) 마이그레이션
+        listOf("raw_csi_chunks", "baseline_values").forEach { col ->
+            runCatching {
+                mongoTemplate.indexOps(col).dropIndex("uq_session_id")
+            }
+            // 구버전이 없으면 무시, 신버전은 ensureIndex에서 생성
+        }
+        // uq_building_category_type: floor_plans에서 완전 제거
+        runCatching {
+            mongoTemplate.indexOps("floor_plans").dropIndex("uq_building_category_type")
+        }
     }
 
     private fun initFloorPlansIndexes() {

@@ -95,9 +95,36 @@ class M4Pipeline:
         return self._ocr_wrapper
 
     def process(self, image_path: Path) -> dict:
-        """도면 이미지 → preview pipeline 결과 dict.
+        """도면 이미지 → BE/FE/M6 polygon_json (5-13d).
 
-        반환: FloorplanPreviewResult.model_dump() (Pydantic) — MongoDB 저장 가능.
+        반환 shape (운영 contract = ``OcrResultMessage.polygon_json``):
+          {
+            "schemaVersion": "floorplan_polygon_v2",
+            "width": <int>,
+            "height": <int>,
+            "zones": [
+              {"id", "label", "points", "source", "confidence",
+               "rawClassName", "rawClassId", "regionId",
+               "matchedText", "matchedAlias"}, ...
+            ],
+            "rawPreview": <FloorplanPreviewResult.model_dump()>
+          }
+
+        FE/M6 는 top-level ``zones[]`` 만으로 소비 가능하고, AI trace/
+        evidence/재가공 입력은 ``rawPreview`` 에 보존된다.
+
+        SPA 모델 ``class_name`` / ``class_id`` 는 zone 의 ``rawClassName`` /
+        ``rawClassId`` 로 그대로 전달되며 변형/덮어쓰기 X (5-13 일관 정책).
+
+        producer/runner 메시지 contract 는 변경 없음 — payload shape 만
+        본 어댑터 결과로 전환.
+
+        Fallback 보존:
+          - ``run_preview_pipeline`` 이 예외적으로 ``dict`` 를 반환하면
+            그 dict 를 그대로 반환 (기존 동작과 동일).
+          - ``FloorplanPreviewResult`` 인스턴스면 ``preview_to_polygon_json``
+            을 통해 view 변환.
+          - 그 외 ``model_dump`` 가 가능한 객체는 dict 로 캐스팅.
         """
         try:
             from ml.serve.preview_pipeline import run_preview_pipeline
@@ -121,11 +148,38 @@ class M4Pipeline:
                 f"cause={type(exc).__name__}: {exc}"
             ) from exc
 
-        # Pydantic v2 model_dump → dict (camelCase 변환은 mongo_writer 가 처리)
+        return self._to_polygon_json(result)
+
+    @staticmethod
+    def _to_polygon_json(result: Any) -> dict:
+        """run_preview_pipeline 결과 → polygon_json dict (운영 contract).
+
+        분기:
+          1. ``FloorplanPreviewResult``           → preview_to_polygon_json view
+          2. ``dict``                              → 그대로 (기존 fallback)
+          3. ``model_dump`` 가능 (다른 Pydantic)   → model_dump dict
+          4. 그 외                                  → AttributeError
+        """
+        # 1. FloorplanPreviewResult — adapter 호출
+        try:
+            from ml.serve.floorplan_zone_adapter import preview_to_polygon_json
+            from ml.serve.preview_schema import FloorplanPreviewResult
+        except ImportError as exc:   # pragma: no cover - import 실패 시 raw dump fallback
+            log.warning(
+                "floorplan_zone_adapter import 실패: %s. raw model_dump fallback.", exc
+            )
+            FloorplanPreviewResult = None  # type: ignore[assignment]
+            preview_to_polygon_json = None  # type: ignore[assignment]
+
+        if FloorplanPreviewResult is not None and isinstance(result, FloorplanPreviewResult):
+            return preview_to_polygon_json(result)
+
+        # 2. dict fallback (기존 보존)
+        if isinstance(result, dict):
+            return result
+
+        # 3. 그 외 Pydantic-like — model_dump 시도
         try:
             return result.model_dump(mode="python")
         except AttributeError:
-            # 혹시 dict 반환이면 그대로
-            if isinstance(result, dict):
-                return result
             raise

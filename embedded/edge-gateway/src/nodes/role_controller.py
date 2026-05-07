@@ -48,6 +48,10 @@ class RoleController:
         self._lock = threading.Lock()
         self._pending_tx_mac: str | None = None
         self._pending_deadline: float = 0.0
+        self._pending_tx_observed = False
+        self._pending_expected_rx: set[str] = set()
+        self._pending_ready_rx: set[str] = set()
+        self._ready_rx_by_tx: dict[str, set[str]] = {}
 
     def switch_role(
         self,
@@ -84,6 +88,10 @@ class RoleController:
             with self._lock:
                 self._pending_tx_mac = tx_mac
                 self._pending_deadline = time.monotonic() + TX_REBOOT_BUDGET_S
+                self._pending_tx_observed = False
+                self._pending_expected_rx = set(rx_macs)
+                self._pending_ready_rx = set()
+                self._ready_rx_by_tx[tx_mac] = set()
         except OSError as exc:
             logger.error("SWITCH_ROLE broadcast failed: %s", exc)
 
@@ -94,6 +102,20 @@ class RoleController:
             logger.info("STOP broadcast sent")
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
+
+    def set_debug_logging(self, enabled: bool) -> None:
+        payload = json.dumps(
+            {
+                "cmd": "SET_DEBUG_LOGGING",
+                "enabled": enabled,
+                "device_serial": DEVICE_SERIAL,
+            }
+        ).encode()
+        try:
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            logger.warning("SET_DEBUG_LOGGING: enabled=%s", enabled)
+        except OSError as exc:
+            logger.error("SET_DEBUG_LOGGING broadcast failed: %s", exc)
 
     def set_role(self, target_mac: str, role: NodeRole, persistent: bool = True) -> None:
         target_mac = target_mac.strip().upper()
@@ -126,9 +148,29 @@ class RoleController:
         with self._lock:
             if role == NodeRole.TX and self._pending_tx_mac == mac:
                 logger.info("handoff observed via HELLO: tx=%s", mac)
-                self._pending_tx_mac = None
-                self._pending_deadline = 0.0
+                self._pending_tx_observed = True
                 self._state.observe_baseline_tx(mac)
+                self._maybe_finish_pending_switch_locked()
+
+    def observe_ready(self, rx_mac: str, tx_mac: str) -> None:
+        rx_mac = rx_mac.strip().upper()
+        tx_mac = tx_mac.strip().upper()
+        with self._lock:
+            ready = self._ready_rx_by_tx.setdefault(tx_mac, set())
+            if rx_mac not in ready:
+                ready.add(rx_mac)
+                logger.info("RX ready observed: tx=%s rx=%s", tx_mac, rx_mac)
+
+            if self._pending_tx_mac != tx_mac:
+                return
+
+            self._pending_ready_rx.add(rx_mac)
+            self._maybe_finish_pending_switch_locked()
+
+    def ready_rx_macs(self, tx_mac: str) -> set[str]:
+        tx_mac = tx_mac.strip().upper()
+        with self._lock:
+            return set(self._ready_rx_by_tx.get(tx_mac, set()))
 
     def is_switch_in_progress(self) -> bool:
         return self._switch_in_progress()
@@ -142,14 +184,23 @@ class RoleController:
             return False
 
         if time.monotonic() <= pending_deadline:
-            logger.info("rotate_tx: waiting for AP handoff to tx=%s", pending_tx_mac)
+            with self._lock:
+                missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
+                tx_observed = self._pending_tx_observed
+            logger.info(
+                "rotate_tx: waiting for handoff/ready tx=%s tx_observed=%s missing_ready=%s",
+                pending_tx_mac,
+                tx_observed,
+                missing_ready,
+            )
             return True
 
-        logger.warning("rotate_tx: AP handoff timeout for tx=%s", pending_tx_mac)
+        with self._lock:
+            missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
+        logger.warning("rotate_tx: AP handoff timeout for tx=%s missing_ready=%s", pending_tx_mac, missing_ready)
         with self._lock:
             if self._pending_tx_mac == pending_tx_mac:
-                self._pending_tx_mac = None
-                self._pending_deadline = 0.0
+                self._clear_pending_switch_locked()
         return False
 
     def rotate_tx(self) -> str | None:
@@ -186,3 +237,20 @@ class RoleController:
         self.switch_role(new_tx.mac, new_rx_macs)
         logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
         return new_tx.mac
+
+    def _maybe_finish_pending_switch_locked(self) -> None:
+        if not self._pending_tx_mac or not self._pending_tx_observed:
+            return
+
+        if not self._pending_expected_rx.issubset(self._pending_ready_rx):
+            return
+
+        logger.info("handoff ready complete: tx=%s ready_rx=%s", self._pending_tx_mac, sorted(self._pending_ready_rx))
+        self._clear_pending_switch_locked()
+
+    def _clear_pending_switch_locked(self) -> None:
+        self._pending_tx_mac = None
+        self._pending_deadline = 0.0
+        self._pending_tx_observed = False
+        self._pending_expected_rx = set()
+        self._pending_ready_rx = set()

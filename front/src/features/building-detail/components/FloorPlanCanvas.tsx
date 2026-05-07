@@ -97,6 +97,15 @@ export function FloorPlanCanvas({
         const dimmed = dimmedSet.has(zone.id)
         const interactive = !!onZoneClick
 
+        // zone 너비·높이 기반 동적 fontSize (라벨 길이 고려)
+        const xs = zone.points.map(([x]) => x)
+        const ys = zone.points.map(([, y]) => y)
+        const zw = Math.max(...xs) - Math.min(...xs)
+        const zh = Math.max(...ys) - Math.min(...ys)
+        const label = zoneLabelOverrides?.[zone.id] ?? zone.label
+        const maxChars = Math.max(label.length, 1)
+        const fontSize = Math.min(zw / maxChars * 1.2, zh * 0.25, zw * 0.18)
+
         const fill = dimmed
           ? 'rgba(15,22,35,0.65)'
           : status
@@ -133,18 +142,18 @@ export function FloorPlanCanvas({
               <>
                 <text
                   x={centroidX(zone.points)}
-                  y={centroidY(zone.points) - 1.2}
-                  fontSize={1.5}
+                  y={centroidY(zone.points) - fontSize * 0.7}
+                  fontSize={fontSize}
                   fill="#3A4558"
                   textAnchor="middle"
                   dominantBaseline="middle"
                 >
-                  {zoneLabelOverrides?.[zone.id] ?? zone.label}
+                  {label}
                 </text>
                 <text
                   x={centroidX(zone.points)}
-                  y={centroidY(zone.points) + 1.2}
-                  fontSize={1.4}
+                  y={centroidY(zone.points) + fontSize * 0.7}
+                  fontSize={fontSize * 0.9}
                   fill="#2E3D52"
                   textAnchor="middle"
                   dominantBaseline="middle"
@@ -156,13 +165,13 @@ export function FloorPlanCanvas({
               <text
                 x={centroidX(zone.points)}
                 y={centroidY(zone.points)}
-                fontSize={1.8}
+                fontSize={fontSize}
                 fontWeight={600}
                 fill={status ? ZONE_STROKE[status] : '#3A4558'}
                 textAnchor="middle"
                 dominantBaseline="middle"
               >
-                {zoneLabelOverrides?.[zone.id] ?? zone.label}
+                {label}
               </text>
             )}
           </g>

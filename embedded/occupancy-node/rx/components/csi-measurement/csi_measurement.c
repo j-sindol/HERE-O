@@ -18,8 +18,10 @@ static const char *TAG = "csi_rx";
 static csi_measurement_callback_t s_callback = NULL;
 static esp_netif_t *s_sta_netif = NULL;
 static bool s_wifi_started = false;
+static bool s_debug_logging_enabled = false;
 
 static void csi_cb(void *ctx, wifi_csi_info_t *data);
+void csi_measurement_set_debug_logging(bool enabled);
 
 static bool parse_mac_string_local(const char *text, uint8_t mac[6])
 {
@@ -88,6 +90,10 @@ static void enable_csi(void)
 
 static void log_iq_sample(const int8_t *buf, int len)
 {
+    if (!s_debug_logging_enabled) {
+        return;
+    }
+
     const occupancy_csi_debug_config_t *dbg = node_config_get_csi_debug_config();
     if (dbg->mode == OCCUPANCY_CSI_DEBUG_DISABLED || buf == NULL || len < 2) {
         return;
@@ -116,14 +122,31 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
         return;
     }
 
+    if (!wifi_frame_sync_is_data_frame(&frame_info)) {
+        return;
+    }
+
+    // Update expected transmitter from the most recent SWITCH_ROLE.
+    // WPA2 infrastructure mode: TX ESP sends as STA, so addr2 = TX MAC (not AP BSSID).
+    uint8_t current_tx_mac[6] = {0};
+    static const uint8_t s_zero_mac[6] = {0};
+    role_control_get_current_tx_mac(current_tx_mac);
+    if (memcmp(current_tx_mac, s_zero_mac, 6) != 0) {
+        wifi_frame_sync_set_expected_transmitter(current_tx_mac);
+    }
+
     if (!wifi_frame_sync_is_expected_transmitter(frame_info.transmitter_mac)) {
         return;
     }
+
+    // Burst signature check omitted: WPA2 encrypts the payload, so the
+    // plaintext "HEREO_BURST_V1" marker is never visible in raw frame bytes.
 
     wifi_frame_sync_record_frame(&frame_info);
 
     csi_measurement_summary_t summary = {
         .rssi           = data->rx_ctrl.rssi,
+        .noise_floor    = data->rx_ctrl.noise_floor,
         .sequence_number = frame_info.sequence_number,
         .csi_len        = (data->len < CSI_IQ_MAX_LEN) ? data->len : CSI_IQ_MAX_LEN,
     };
@@ -136,9 +159,11 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
         memcpy(summary.raw_csi, data->buf, (size_t)summary.csi_len);
     }
 
-    ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d seq=%u",
-             MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.sequence_number);
-    log_iq_sample(summary.raw_csi, summary.csi_len);
+    if (s_debug_logging_enabled) {
+        ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d noise_floor=%d seq=%u",
+                 MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.noise_floor, summary.sequence_number);
+        log_iq_sample(summary.raw_csi, summary.csi_len);
+    }
 
     if (s_callback != NULL) {
         s_callback(&summary);
@@ -160,8 +185,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
-        // Lock CSI filter to the AP BSSID so only TX frames contribute.
-        wifi_frame_sync_set_expected_transmitter(ev->bssid);
+        // Expected transmitter is set dynamically in csi_cb() from role_control_get_current_tx_mac().
+        // Setting AP BSSID here was wrong for WPA2 infra mode: TX ESP addr2 = TX MAC, not AP BSSID.
         ESP_LOGI(TAG, "connected: bssid=" MACSTR " ch=%u", MAC2STR(ev->bssid), ev->channel);
 
         const occupancy_radio_config_t *radio = node_config_get_radio_config();
@@ -169,6 +194,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
             ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
         }
         enable_csi();
+        role_control_send_ready_for_tx();
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         if (!s_wifi_started) {
             return;
@@ -256,4 +282,9 @@ esp_err_t csi_measurement_stop(void)
     wifi_frame_sync_reset();
     ESP_LOGI(TAG, "RX runtime stopped");
     return ESP_OK;
+}
+
+void csi_measurement_set_debug_logging(bool enabled)
+{
+    s_debug_logging_enabled = enabled;
 }
