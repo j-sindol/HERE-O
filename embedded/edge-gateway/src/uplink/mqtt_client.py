@@ -171,6 +171,24 @@ class MQTTClient:
             qos=1,
         )
 
+    def publish_breathing(self, result) -> None:
+        hid = self.state.home_id
+        if not hid:
+            return
+        payload = json.dumps(
+            {
+                "home_id": hid,
+                "breathing_detected": result.breathing_detected,
+                "confidence": result.confidence,
+                "estimated_bpm": result.estimated_bpm,
+                "spectral_peak_hz": result.spectral_peak_hz,
+                "model_version": result.model_version,
+                "inference_latency_ms": result.inference_latency_ms,
+                "timestamp": _ts(),
+            }
+        )
+        self._client.publish(f"hereo/{hid}/event/breathing", payload, qos=0)
+
     def publish_occupancy(
         self,
         person_count: int,

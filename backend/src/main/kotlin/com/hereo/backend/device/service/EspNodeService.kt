@@ -1,11 +1,13 @@
 package com.hereo.backend.device.service
 
 import com.hereo.backend.common.exception.BusinessException
+import com.hereo.backend.device.dto.EspPowerOnResponse
 import com.hereo.backend.device.dto.RegisterEspNodesRequest
 import com.hereo.backend.device.dto.RegisterEspNodesResponse
 import com.hereo.backend.device.dto.UpdateEspNodeRequest
 import com.hereo.backend.device.dto.UpdateEspNodeResponse
 import com.hereo.backend.device.exception.DeviceErrorCode
+import com.hereo.backend.device.messaging.ControlEspPowerPublisher
 import com.hereo.backend.device.messaging.ControlLayoutPublisher
 import com.hereo.backend.entity.EspNode
 import com.hereo.backend.entity.EspNodeId
@@ -25,6 +27,7 @@ class EspNodeService(
     private val floorPlanRepository: FloorPlanRepository,
     private val floorPlanMongoRepository: FloorPlanMongoRepository,
     private val controlLayoutPublisher: ControlLayoutPublisher,
+    private val controlEspPowerPublisher: ControlEspPowerPublisher,
 ) {
 
     @Transactional
@@ -103,6 +106,17 @@ class EspNodeService(
         val remaining = espNodeRepository.findAllByHomeIdIn(listOf(home.homeId))
             .filter { it.espNum != espNum }
         publishLayout(home, remaining)
+    }
+
+    fun powerOn(homeId: String): EspPowerOnResponse {
+        val home = homeRepository.findByHomeIdAndDeletedAtIsNull(homeId)
+            ?: throw BusinessException(DeviceErrorCode.HOME_NOT_FOUND)
+        val nodes = espNodeRepository.findAllByHomeIdIn(listOf(homeId))
+        if (nodes.isEmpty()) {
+            throw BusinessException(DeviceErrorCode.ESP_NODE_NOT_FOUND)
+        }
+        val published = controlEspPowerPublisher.publishOn(home.homeId)
+        return EspPowerOnResponse(homeId = home.homeId, espPowerOnPublished = published)
     }
 
     private fun requireHomeWithPlan(homeId: String): Home {

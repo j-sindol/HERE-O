@@ -36,9 +36,8 @@ export function CameraRig({ center, mode = 'orbit', enabled = true }: Props) {
       enablePan={true}
       enableZoom={true}
       maxPolarAngle={Math.PI / 2.1}
-      minDistance={3}
+      minDistance={1}
       maxDistance={40}
-      target={[cx, 0, cz]}
     />
   )
 }

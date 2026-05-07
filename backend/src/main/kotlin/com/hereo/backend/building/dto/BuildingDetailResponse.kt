@@ -1,13 +1,14 @@
 package com.hereo.backend.building.dto
 
 import java.math.BigDecimal
+import java.time.OffsetDateTime
 
 data class BuildingDetailResponse(
     val buildingId: Long,
     val name: String,
     val address: String,
     val floorCount: Int,
-    val activeIncident: Any?,
+    val activeIncident: ActiveIncidentInfo?,
     val floors: List<FloorDetail>,
     val floorPlans: Map<String, FloorPlanInfo>,
     val homePlans: Map<String, FloorPlanInfo>,
@@ -49,5 +50,11 @@ data class BuildingDetailResponse(
         val typeCode: String,
         val ocrStatus: String,
         val polygonJson: Any?,
+    )
+
+    data class ActiveIncidentInfo(
+        val incidentId: Long,
+        val mode: String,
+        val startedAt: OffsetDateTime,
     )
 }
