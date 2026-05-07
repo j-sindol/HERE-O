@@ -202,6 +202,27 @@ static bool set_status_rgb_led(uint8_t red, uint8_t green, uint8_t blue)
     return true;
 }
 
+static void blink_status_rgb_pattern(void)
+{
+    static const uint8_t pattern[][3] = {
+        {96, 0, 0},
+        {0, 96, 0},
+        {0, 0, 96},
+    };
+
+    if (!initialize_status_rgb_led()) {
+        return;
+    }
+
+    ESP_LOGI(TAG, "pairing blink via RGB LED on GPIO48");
+    for (size_t i = 0; i < sizeof(pattern) / sizeof(pattern[0]); i++) {
+        set_status_rgb_led(pattern[i][0], pattern[i][1], pattern[i][2]);
+        vTaskDelay(pdMS_TO_TICKS(220));
+        set_status_rgb_led(0, 0, 0);
+        vTaskDelay(pdMS_TO_TICKS(180));
+    }
+}
+
 static void set_status_led_level(bool on)
 {
     if (set_status_rgb_led(on ? 24 : 0, on ? 24 : 0, on ? 24 : 0)) {
@@ -236,6 +257,11 @@ static void initialize_status_led(void)
 
 static void blink_pairing_complete_led(void)
 {
+    if (initialize_status_rgb_led()) {
+        blink_status_rgb_pattern();
+        return;
+    }
+
     initialize_status_led();
     for (int i = 0; i < 3; i++) {
         set_status_led_level(true);

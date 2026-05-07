@@ -69,14 +69,14 @@ class RelayController:
     def close_contact(self) -> None:
         if not self._enabled or not self._device:
             return
-        self._device.on()
-        log.info("Relay GPIO%d -> ON (contact closed)", self._gpio_pin)
+        self._device.off()
+        log.info("Relay GPIO%d -> OFF (contact closed)", self._gpio_pin)
 
     def open_contact(self) -> None:
         if not self._enabled or not self._device:
             return
-        self._device.off()
-        log.info("Relay GPIO%d -> OFF (contact open)", self._gpio_pin)
+        self._device.on()
+        log.info("Relay GPIO%d -> ON (contact open)", self._gpio_pin)
 
     def cleanup(self) -> None:
         """프로그램 종료 시 자원 해제"""
