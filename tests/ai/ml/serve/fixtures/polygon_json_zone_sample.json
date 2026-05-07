@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "floorplan_polygon_v2",
+  "width": 1289,
+  "height": 709,
+  "zones": [
+    {
+      "id": "region_0:spa:0",
+      "label": "lecture_room",
+      "points": [
+        [
+          10,
+          10
+        ],
+        [
+          110,
+          10
+        ],
+        [
+          110,
+          90
+        ],
+        [
+          10,
+          90
+        ]
+      ],
+      "source": "ocr_text_match",
+      "confidence": 0.86,
+      "rawClassName": "bedroom",
+      "rawClassId": 5,
+      "regionId": "region_0",
+      "matchedText": "강의장 #1 75석",
+      "matchedAlias": "강의장"
+    }
+  ],
+  "rawPreview": {
+    "source_image": "/tmp/8F.png",
+    "original_shape": [
+      709,
+      1289,
+      3
+    ],
+    "is_multi_unit": false,
+    "regions": [
+      {
+        "region_id": "region_0",
+        "bbox": [
+          0.0,
+          0.0,
+          1000.0,
+          800.0
+        ],
+        "metadata": {
+          "complex_name": "SSAFY",
+          "drawing_title": "8F 평면도",
+          "building_type": "EDU",
+          "unit_type": "8F",
+          "area_sqm": null,
+          "pyeong": null,
+          "household_or_unit_id": null,
+          "field_confidence": {},
+          "overall_confidence": 0.0,
+          "needs_review": false,
+          "source": "ocr",
+          "raw_ocr_text": []
+        },
+        "polygons": {
+          "STR": [],
+          "SPA": [
+            {
+              "class_id": 5,
+              "class_name": "bedroom",
+              "area": 8000.0,
+              "points": [
+                [
+                  10,
+                  10
+                ],
+                [
+                  110,
+                  10
+                ],
+                [
+                  110,
+                  90
+                ],
+                [
+                  10,
+                  90
+                ]
+              ],
+              "semantic_label": "lecture_room",
+              "semantic_label_source": "ocr_text_match",
+              "semantic_label_confidence": 0.86,
+              "semantic_label_matched_text": "강의장 #1 75석",
+              "semantic_label_matched_alias": "강의장"
+            }
+          ]
+        },
+        "needs_review": false,
+        "crop_path": null,
+        "crop_info": null,
+        "semantic_label": "lecture_room",
+        "label_source": "ocr_text_match",
+        "label_matched_text": "강의장 #1 75석",
+        "label_confidence": 0.86
+      }
+    ],
+    "split_algorithm": "anchor_living_room"
+  }
+}
