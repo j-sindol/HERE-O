@@ -99,6 +99,8 @@ CSI_STATS_LOG_INTERVAL_S = 5.0
 SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
 SWITCH_INTERVAL_MS = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
 SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "3"))
+SWITCHING_MODE = "frame" if os.getenv("SWITCHING_MODE", "time").lower() == "frame" else "time"
+FRAME_COMPLETE_ROTATE_COUNT = int(os.getenv("FRAME_COMPLETE_ROTATE_COUNT", "1"))
 TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
 # ESP reboot + AP handoff + wlan0 reconnect 에 필요한 여유 시간
 TX_REBOOT_BUDGET_S = int(os.getenv("TX_REBOOT_BUDGET_S", "15"))

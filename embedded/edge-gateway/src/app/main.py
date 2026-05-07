@@ -18,8 +18,10 @@ except Exception as _be_exc:
     _BREATHING_AVAILABLE = False
 
 from core.config import (
+    FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
     OCCUPANCY_SECS,
+    SWITCHING_MODE,
     TX_ROTATION_INTERVAL_S,
     TX_REBOOT_BUDGET_S,
     TDM_PACKET_COUNT,
@@ -81,7 +83,9 @@ async def main():
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
-    frame_grouper = FrameGrouper(registry, node_tracker, ready_rx_provider=role_controller.ready_rx_macs)
+    frame_complete_count = 0
+    frame_complete_tx_mac: str | None = None
+    frame_rotate_scheduled = False
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
@@ -109,6 +113,45 @@ async def main():
 
     loop = asyncio.get_running_loop()
 
+    def _run_frame_rotate() -> None:
+        nonlocal frame_rotate_scheduled
+        frame_rotate_scheduled = False
+        if state.rotates_tx:
+            role_controller.rotate_tx()
+
+    def on_frame_complete(frame_set) -> None:
+        nonlocal frame_complete_count, frame_complete_tx_mac, frame_rotate_scheduled
+        if SWITCHING_MODE != "frame" or not state.rotates_tx:
+            return
+        if frame_rotate_scheduled or role_controller.is_switch_in_progress():
+            return
+
+        tx_mac = frame_set.tx_mac.strip().upper()
+        if frame_complete_tx_mac != tx_mac:
+            frame_complete_tx_mac = tx_mac
+            frame_complete_count = 0
+
+        frame_complete_count += 1
+        log.info(
+            "frame rotate progress: tx=%s complete_count=%d threshold=%d",
+            tx_mac,
+            frame_complete_count,
+            FRAME_COMPLETE_ROTATE_COUNT,
+        )
+        if frame_complete_count < FRAME_COMPLETE_ROTATE_COUNT:
+            return
+
+        frame_complete_count = 0
+        frame_rotate_scheduled = True
+        loop.call_soon(_run_frame_rotate)
+
+    frame_grouper = FrameGrouper(
+        registry,
+        node_tracker,
+        ready_rx_provider=role_controller.ready_rx_macs,
+        on_complete=on_frame_complete,
+    )
+
     def on_verbose_logging_change(enabled: bool) -> None:
         role_controller.set_debug_logging(enabled)
         level = logging.DEBUG if enabled else logging.INFO
@@ -117,18 +160,28 @@ async def main():
         log.warning("verbose runtime logging %s", "enabled" if enabled else "disabled")
 
     async def on_mode_change(new_mode: str):
+        nonlocal frame_complete_count, frame_complete_tx_mac, frame_rotate_scheduled
         relay.set_mode(new_mode)
         if new_mode == Mode.BASELINE_LEARNING:
+            frame_complete_count = 0
+            frame_rotate_scheduled = False
             _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
                 [node.mac for node in candidates],
                 tx_node.mac if tx_node else None,
             )
+            frame_complete_tx_mac = tx_node.mac.strip().upper() if tx_node else None
             asyncio.create_task(_run_baseline(state, ws_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
-            _assign_roles(registry, role_controller)
+            frame_complete_count = 0
+            frame_rotate_scheduled = False
+            tx_node, _ = _assign_roles(registry, role_controller)
+            frame_complete_tx_mac = tx_node.mac.strip().upper() if tx_node else None
         elif new_mode == Mode.IDLE:
+            frame_complete_count = 0
+            frame_complete_tx_mac = None
+            frame_rotate_scheduled = False
             role_controller.stop_all()
             await ws_queue.put(None)
 
@@ -160,6 +213,7 @@ async def main():
             mqtt.publish_healthcheck()
 
     async def boot_role_resync_loop():
+        nonlocal frame_complete_count, frame_complete_tx_mac
         resynced = False
         stable_rounds = 0
         while not resynced:
@@ -179,6 +233,9 @@ async def main():
             if tx_node is None:
                 stable_rounds = 0
                 continue
+
+            frame_complete_tx_mac = tx_node.mac.strip().upper()
+            frame_complete_count = 0
 
             log.info(
                 "boot role resync applied: tx=%s alive_nodes=%s",
@@ -224,12 +281,20 @@ async def main():
                 )
 
     async def tx_rotation_loop():
+        if SWITCHING_MODE == "frame":
+            log.info(
+                "TX rotation mode: frame complete (threshold=%d)",
+                FRAME_COMPLETE_ROTATE_COUNT,
+            )
+            while True:
+                await asyncio.sleep(3600)
+
         interval = TX_ROTATION_INTERVAL_S
         if interval <= 0:
             # burst 시간 + ESP 재부팅/AP 전환/wlan0 재연결 여유
             burst_s = (TDM_PACKET_COUNT * TDM_INTERVAL_MS + TDM_GUARD_TIME_MS) / 1000
             interval = burst_s + TX_REBOOT_BUDGET_S
-        log.info("TX rotation interval: %.2fs", interval)
+        log.info("TX rotation mode: time interval=%.2fs", interval)
         while True:
             await asyncio.sleep(interval)
             if state.rotates_tx:
