@@ -12,6 +12,7 @@
 #include "lwip/sockets.h"
 
 #include "node_config.h"
+#include "role_control.h"
 
 static const char *TAG = "data_uplink";
 static int s_sock = -1;
@@ -68,6 +69,16 @@ esp_err_t data_sender_init(void)
     return ESP_OK;
 }
 
+esp_err_t data_sender_deinit(void)
+{
+    if (s_sock >= 0) {
+        close(s_sock);
+        s_sock = -1;
+    }
+    memset(&s_dest, 0, sizeof(s_dest));
+    return ESP_OK;
+}
+
 void data_sender_send_csi_summary(
     const csi_measurement_summary_t *summary,
     const uint8_t tx_mac[6],
@@ -78,14 +89,21 @@ void data_sender_send_csi_summary(
     }
 
     char timestamp[32];
+    char device_serial[32] = {0};
     format_iso8601_utc(unix_ms, timestamp, sizeof(timestamp));
+    if (!role_control_get_device_serial(device_serial, sizeof(device_serial))) {
+        ESP_LOGW(TAG, "uplink skipped: onboarding device_serial unavailable");
+        return;
+    }
 
     int pos = snprintf(
         s_json_buf,
         sizeof(s_json_buf),
-        "{\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        device_serial,
         MAC2STR(summary->rx_mac),
         MAC2STR(tx_mac),
+        (unsigned int)summary->sequence_number,
         summary->rssi,
         timestamp
     );
@@ -110,11 +128,13 @@ void data_sender_send_csi_summary(
 
     sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
 
-    ESP_LOGD(
+    ESP_LOGI(
         TAG,
-        "uplink sent: rx=" MACSTR " tx=" MACSTR " len=%d rssi=%d",
+        "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d",
+        device_serial,
         MAC2STR(summary->rx_mac),
         MAC2STR(tx_mac),
+        (unsigned int)summary->sequence_number,
         summary->csi_len,
         summary->rssi
     );

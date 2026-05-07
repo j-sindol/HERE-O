@@ -55,9 +55,14 @@ class NodeRegistry:
             self._esp_num_by_mac.clear()
             for esp_num, mac in mappings.items():
                 norm = mac.strip().upper()
+                esp_num = int(esp_num)
                 self._esp_num_by_mac[norm] = esp_num
                 node = self._by_mac.get(norm)
-                if node is not None:
+                if node is None:
+                    node = Node(ip="", mac=norm, role=NodeRole.RX, esp_num=esp_num)
+                    node.last_seen = 0.0  # stale until HELLO arrives
+                    self._by_mac[norm] = node
+                else:
                     node.esp_num = esp_num
 
     def set_role(self, mac: str, role: NodeRole) -> None:

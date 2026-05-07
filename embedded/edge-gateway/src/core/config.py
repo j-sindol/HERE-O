@@ -59,6 +59,22 @@ def _resolve_serial() -> str:
 
 
 DEVICE_SERIAL = _resolve_serial()
+
+
+def _resolve_ap_bssid() -> str:
+    try:
+        mac = open("/sys/class/net/wlan0/address").read().strip().upper()
+        if mac and mac != "00:00:00:00:00:00":
+            return mac
+    except OSError:
+        pass
+    return ""
+
+
+AP_SSID = os.getenv("AP_SSID", "CSI_TEST_AP")
+AP_PASSWORD = os.getenv("AP_PASSWORD", "12345678")
+AP_BSSID = os.getenv("AP_BSSID") or _resolve_ap_bssid()
+
 WS_SERVER = os.getenv("WS_SERVER", os.getenv("SERVER_WS_URL", "ws://localhost:8080"))
 
 CSI_UDP_PORT = int(os.getenv("CSI_PORT", "5001"))

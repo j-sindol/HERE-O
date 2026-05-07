@@ -144,8 +144,15 @@ class BuildingService(
         )
         val homesByFloor = homes.groupBy { it.floorNumber }
 
-        val floorPlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
-        val homePlansUsed = mutableMapOf<String, BuildingDetailResponse.FloorPlanInfo>()
+        // 건물에 속한 모든 도면을 카테고리별로 분류 (층/세대 매핑 여부 무관)
+        val floorPlansUsed = plans
+            .filter { it.category == FloorPlan.Category.FLOOR }
+            .associate { fp -> planRefOf(fp) to planInfoOf(fp, polygonByDocId) }
+            .toMutableMap()
+        val homePlansUsed = plans
+            .filter { it.category == FloorPlan.Category.HOME }
+            .associate { hp -> planRefOf(hp) to planInfoOf(hp, polygonByDocId) }
+            .toMutableMap()
 
         val floorDetails = floors.map { floor ->
             val floorPlan = floor.floorPlanId?.let { plansById[it] }
@@ -207,6 +214,7 @@ class BuildingService(
             floorPlanId = plan.floorPlanId!!,
             category = plan.category.name,
             typeCode = plan.typeCode,
+            ocrStatus = plan.ocrStatus.name,
             polygonJson = plan.mongoDocId?.let { polygonByDocId[it] },
         )
 

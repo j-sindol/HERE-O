@@ -237,36 +237,48 @@ export function buildBuildingDetailResponse(buildingId: number) {
     ? (db.incidents.get(building.activeIncidentId) ?? null)
     : null
 
-  const floorPlansMap: Record<string, object> = {}
-  const homePlansMap: Record<string, object> = {}
+  // 건물에 속한 모든 도면을 카테고리별로 분류 (매핑 여부 무관)
+  const allBuildingPlans = Array.from(db.floorPlans.values()).filter(
+    (p) => p.buildingId === buildingId,
+  )
+  const floorPlansMap: Record<string, object> = Object.fromEntries(
+    allBuildingPlans
+      .filter((p) => p.category === 'FLOOR')
+      .map((p) => [
+        p.planRef,
+        {
+          floorPlanId: p.floorPlanId,
+          category: p.category,
+          typeCode: p.typeCode,
+          ocrStatus: p.ocrStatus,
+          polygonJson: p.polygonJson,
+        },
+      ]),
+  )
+  const homePlansMap: Record<string, object> = Object.fromEntries(
+    allBuildingPlans
+      .filter((p) => p.category === 'HOME')
+      .map((p) => [
+        p.planRef,
+        {
+          floorPlanId: p.floorPlanId,
+          category: p.category,
+          typeCode: p.typeCode,
+          ocrStatus: p.ocrStatus,
+          polygonJson: p.polygonJson,
+        },
+      ]),
+  )
 
   const floors = building.floors.map((f) => {
     const floorPlan = f.floorPlanId ? db.floorPlans.get(f.floorPlanId) : null
     const floorPlanRef = floorPlan?.planRef ?? null
-
-    if (floorPlan && floorPlanRef) {
-      floorPlansMap[floorPlanRef] = {
-        floorPlanId: floorPlan.floorPlanId,
-        category: floorPlan.category,
-        typeCode: floorPlan.typeCode,
-        polygonJson: floorPlan.polygonJson,
-      }
-    }
 
     const floorHomes = Array.from(homes.values())
       .filter((h) => h.buildingId === buildingId && h.floorNumber === f.floorNumber)
       .map((h) => {
         const homePlan = h.homePlanId ? db.floorPlans.get(h.homePlanId) : null
         const homePlanRef = homePlan?.planRef ?? null
-
-        if (homePlan && homePlanRef) {
-          homePlansMap[homePlanRef] = {
-            floorPlanId: homePlan.floorPlanId,
-            category: homePlan.category,
-            typeCode: homePlan.typeCode,
-            polygonJson: homePlan.polygonJson,
-          }
-        }
 
         return {
           homeId: h.homeId,

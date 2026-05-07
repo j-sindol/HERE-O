@@ -22,6 +22,7 @@ from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.node_tracker import NodeTracker
 from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
+from pipeline.frame_grouper import FrameGrouper
 from pipeline.inference import InferenceEngine
 from uplink.baseline_recorder import BaselineRecorder
 from uplink.mqtt_client import MQTTClient
@@ -35,19 +36,22 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 
-def _start_watch_csi_ap() -> None:
-    script = Path(__file__).parents[2] / "scripts" / "watch_csi_ap.sh"
+def _start_ap() -> None:
+    script = Path(__file__).parents[2] / "scripts" / "start_ap.sh"
     if not script.exists():
         return
     if os.geteuid() != 0:
-        log.warning("watch_csi_ap skipped: root required for nmcli control; run scripts/connect_csi_ap.sh with sudo or start gateway as root")
+        log.warning("start_ap skipped: root required for nmcli; run scripts/start_ap.sh with sudo or start gateway as root")
         return
-    subprocess.Popen(
+    result = subprocess.run(
         ["bash", str(script)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
     )
-    log.info("watch_csi_ap started")
+    if result.returncode == 0:
+        log.info("AP hotspot up:\n%s", result.stdout.strip())
+    else:
+        log.error("start_ap failed:\n%s", result.stderr.strip())
 
 
 async def main():
@@ -58,10 +62,12 @@ async def main():
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
     pairing = PairingManager(registry, role_controller)
+    frame_grouper = FrameGrouper(registry)
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
         on_hello=pairing.handle_hello,
+        on_provision_request=pairing.handle_provision_request,
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
@@ -98,7 +104,7 @@ async def main():
     mqtt.connect()
     discovery.start()
 
-    _start_watch_csi_ap()
+    _start_ap()
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)
@@ -138,7 +144,7 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue)
+    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper)
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -179,10 +185,5 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
     candidates = [node for node in nodes if node.esp_num is not None] or nodes
     tx_node = next((node for node in candidates if node.role == NodeRole.TX), candidates[0])
     rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
-    if tx_node.role == NodeRole.TX and all(
-        node.mac == tx_node.mac or node.role == NodeRole.RX for node in candidates
-    ):
-        log.info("role assignment skipped: current TX/RX layout already matches")
-        return tx_node, candidates
     role_controller.switch_role(tx_node.mac, rx_macs)
     return tx_node, candidates

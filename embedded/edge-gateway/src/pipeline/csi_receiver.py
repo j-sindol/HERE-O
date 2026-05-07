@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 
-from core.config import CSI_UDP_PORT
+from core.config import CSI_UDP_PORT, DEVICE_SERIAL
 from core.state import Mode, State
 from nodes.node_registry import NodeRegistry
 from nodes.node_tracker import NodeTracker
@@ -20,6 +20,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         state: State,
         ws_queue: asyncio.Queue,
         record_queue: asyncio.Queue,
+        frame_grouper=None,
     ):
         self._tracker = node_tracker
         self._registry = registry
@@ -27,6 +28,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._state = state
         self._ws_queue = ws_queue
         self._record_queue = record_queue
+        self._frame_grouper = frame_grouper
 
     def datagram_received(self, data: bytes, addr):
         try:
@@ -41,13 +43,30 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if not tx or not rx or not csi:
             return
 
+        # device_serial 소속 검증: onboarding 이후 uplink는 반드시 포함
+        ds = str(frame.get("device_serial", "")).strip()
+        if ds and ds.lower() != DEVICE_SERIAL.lower():
+            log.debug("CSI rejected: device_serial mismatch (got=%s)", ds)
+            return
+
+        # sequence 없는 uplink는 v2 기준 거부
+        sequence = frame.get("sequence")
+        if sequence is None:
+            log.debug("CSI rejected: missing sequence field (tx=%s rx=%s)", tx, rx)
+            return
+
         tx_esp = self._registry.resolve_esp_num(tx)
         rx_esp = self._registry.resolve_esp_num(rx)
         if tx_esp is None or rx_esp is None:
             return
 
         self._tracker.update(rx_esp)
+        log.info("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)  # 추가
+
         self._engine.push(tx_esp, rx_esp, csi)
+
+        if self._frame_grouper is not None:
+            self._frame_grouper.push(tx, rx, int(sequence))
 
         if self._state.mode == Mode.BASELINE_LEARNING:
             frame["tx_esp_num"] = tx_esp
@@ -75,10 +94,13 @@ async def start_csi_receiver(
     state: State,
     ws_queue: asyncio.Queue,
     record_queue: asyncio.Queue,
+    frame_grouper=None,
 ):
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(
-        lambda: _CsiProtocol(node_tracker, registry, engine, state, ws_queue, record_queue),
+        lambda: _CsiProtocol(
+            node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper
+        ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
     )
     log.info("CSI receiver on UDP %d", CSI_UDP_PORT)
