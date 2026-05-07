@@ -39,8 +39,6 @@ export function normalizePolygonJson(raw: unknown): FloorPlanPolygonShape | null
 
     // 픽셀 → 미터 단위로 정규화 (Three.js 카메라 스케일 맞춤, 목 데이터 기준 ~20m)
     const scale = 20 / pxW
-    const width = pxW * scale   // 20
-    const height = pxH * scale  // 비율 유지
 
     const zones: PolygonZone[] = []
     for (const region of r.regions as Record<string, unknown>[]) {
