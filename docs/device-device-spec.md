@@ -207,6 +207,43 @@ ESP가 자신의 현재 sensing role 상태를 광고한다.
 
 ---
 
+## 1.3.1 [Up] READY_FOR_TX
+
+RX ESP가 AP connect 및 CSI enable 완료 후, 현재 TX 기준 handoff readiness를 RPi에 알리는 메시지입니다.
+
+- **Transport**: UDP broadcast
+- **Port**: `9000`
+
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `type` | string | O | 고정값 `READY_FOR_TX` | `"READY_FOR_TX"` |
+| `mac` | string | O | canonical ESP MAC | `"1c:db:d4:9d:91:5c"` |
+| `tx_mac` | string | O | 현재 cycle의 TX MAC | `"1c:db:d4:9d:90:58"` |
+| `esp_num` | integer | X | onboarding 된 경우 포함되는 노드 번호 | `2` |
+| `device_serial` | string | O | 게이트웨이 식별자 | `"RPI-MAC-aa:bb:cc:dd:ee:ff"` |
+
+### 예시
+
+```json
+{
+  "type": "READY_FOR_TX",
+  "mac": "1c:db:d4:9d:91:5c",
+  "tx_mac": "1c:db:d4:9d:90:58",
+  "esp_num": 2,
+  "device_serial": "RPI-MAC-aa:bb:cc:dd:ee:ff"
+}
+```
+
+### 규칙
+
+- RX는 `SWITCH_ROLE` 적용 후 AP connect + CSI enable이 완료되면 `READY_FOR_TX`를 전송합니다.
+- RPi는 `tx_mac`별 ready RX 집합을 구성해 handoff 완료 판정 보조 신호로 사용합니다.
+- `device_serial`이 현재 게이트웨이와 일치하는 메시지만 처리합니다.
+
+---
+
 ## 1.4 Pairing Flow
 
 ### 1.4.1 신규 보드 onboarding + pairing
@@ -390,6 +427,39 @@ RX 노드가 CSI 요약 데이터를 RPi로 전송한다.
 - RPi는 자신의 `device_serial` 과 일치하지 않는 uplink 를 폐기한다.
 - RPi는 `tx_mac + sequence` 기준으로 frame set 을 그룹핑한다.
 - RPi는 `rx_mac` / `tx_mac` 을 `esp_num` 으로 역매핑한다.
+
+---
+
+## 1.8.1 [Down] SET_DEBUG_LOGGING
+
+RPi가 ESP runtime debug logging을 켜고 끄기 위해 보내는 제어 명령입니다.
+
+- **Transport**: UDP broadcast
+- **Port**: `5002`
+
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 | 예시 |
+|---|---|---|---|---|
+| `cmd` | string | O | 고정값 `SET_DEBUG_LOGGING` | `"SET_DEBUG_LOGGING"` |
+| `enabled` | boolean | O | debug logging on/off | `true` |
+| `device_serial` | string | O | 게이트웨이 식별자 | `"RPI-MAC-aa:bb:cc:dd:ee:ff"` |
+
+### 예시
+
+```json
+{
+  "cmd": "SET_DEBUG_LOGGING",
+  "enabled": true,
+  "device_serial": "RPI-MAC-aa:bb:cc:dd:ee:ff"
+}
+```
+
+### 규칙
+
+- `enabled=true`이면 ESP의 CSI 상세 로그, uplink per-frame 로그, HELLO debug 로그를 활성화합니다.
+- `enabled=false`이면 경량 stats 로그 중심으로 유지하고 per-frame detailed log는 비활성화합니다.
+- `device_serial`이 현재 게이트웨이와 일치하는 제어만 수용합니다.
 
 ---
 
