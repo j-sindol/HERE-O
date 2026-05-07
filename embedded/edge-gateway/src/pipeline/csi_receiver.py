@@ -19,7 +19,6 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         engine: InferenceEngine,
         state: State,
         ws_queue: asyncio.Queue,
-        record_queue: asyncio.Queue,
         frame_grouper=None,
     ):
         self._tracker = node_tracker
@@ -27,7 +26,6 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._engine = engine
         self._state = state
         self._ws_queue = ws_queue
-        self._record_queue = record_queue
         self._frame_grouper = frame_grouper
 
     def datagram_received(self, data: bytes, addr):
@@ -76,10 +74,6 @@ class _CsiProtocol(asyncio.DatagramProtocol):
                 self._ws_queue.put_nowait(frame)
             except asyncio.QueueFull:
                 log.debug("ws_queue full - frame dropped")
-            try:
-                self._record_queue.put_nowait(frame.copy())
-            except asyncio.QueueFull:
-                log.debug("record_queue full - frame dropped")
 
     def error_received(self, exc):
         log.error("UDP error: %s", exc)
@@ -91,13 +85,12 @@ async def start_csi_receiver(
     engine: InferenceEngine,
     state: State,
     ws_queue: asyncio.Queue,
-    record_queue: asyncio.Queue,
     frame_grouper=None,
 ):
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(
         lambda: _CsiProtocol(
-            node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper
+            node_tracker, registry, engine, state, ws_queue, frame_grouper
         ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
     )

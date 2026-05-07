@@ -24,7 +24,6 @@ from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
 from pipeline.frame_grouper import FrameGrouper
 from pipeline.inference import InferenceEngine
-from uplink.baseline_recorder import BaselineRecorder
 from uplink.mqtt_client import MQTTClient
 from uplink.ws_uploader import BaselineUploader
 
@@ -79,7 +78,6 @@ async def main():
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
-    record_queue: asyncio.Queue = asyncio.Queue(maxsize=2000)
 
     if saved_hid := load_home_id():
         state.set_home_id(saved_hid)
@@ -96,18 +94,18 @@ async def main():
     async def on_mode_change(new_mode: str):
         relay.set_mode(new_mode)
         if new_mode == Mode.BASELINE_LEARNING:
+            _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
                 [node.mac for node in candidates],
                 tx_node.mac if tx_node else None,
             )
-            asyncio.create_task(_run_baseline(state, ws_queue, record_queue))
+            asyncio.create_task(_run_baseline(state, ws_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             _assign_roles(registry, role_controller)
         elif new_mode == Mode.IDLE:
             role_controller.stop_all()
             await ws_queue.put(None)
-            await record_queue.put(None)
 
     mqtt = MQTTClient(
         state,
@@ -197,7 +195,7 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper)
+    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, frame_grouper)
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -216,13 +214,17 @@ async def main():
         log.info("gateway stopped")
 
 
-async def _run_baseline(state: State, ws_queue: asyncio.Queue, record_queue: asyncio.Queue):
+def _drain_queue(q: asyncio.Queue) -> None:
+    while not q.empty():
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            break
+
+
+async def _run_baseline(state: State, ws_queue: asyncio.Queue):
     uploader = BaselineUploader(state)
-    recorder = BaselineRecorder(state)
-    await asyncio.gather(
-        uploader.run(ws_queue),
-        recorder.run(record_queue),
-    )
+    await uploader.run(ws_queue)
     state.transition("STOP_SCAN", "IDLE")
     log.info("baseline session complete - mode -> IDLE")
 

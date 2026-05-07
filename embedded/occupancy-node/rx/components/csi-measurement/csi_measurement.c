@@ -126,13 +126,21 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
         return;
     }
 
+    // Update expected transmitter from the most recent SWITCH_ROLE.
+    // WPA2 infrastructure mode: TX ESP sends as STA, so addr2 = TX MAC (not AP BSSID).
+    uint8_t current_tx_mac[6] = {0};
+    static const uint8_t s_zero_mac[6] = {0};
+    role_control_get_current_tx_mac(current_tx_mac);
+    if (memcmp(current_tx_mac, s_zero_mac, 6) != 0) {
+        wifi_frame_sync_set_expected_transmitter(current_tx_mac);
+    }
+
     if (!wifi_frame_sync_is_expected_transmitter(frame_info.transmitter_mac)) {
         return;
     }
 
-    if (!wifi_frame_sync_has_burst_signature(data->hdr, data->rx_ctrl.sig_len)) {
-        return;
-    }
+    // Burst signature check omitted: WPA2 encrypts the payload, so the
+    // plaintext "HEREO_BURST_V1" marker is never visible in raw frame bytes.
 
     wifi_frame_sync_record_frame(&frame_info);
 
@@ -177,8 +185,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
-        // Lock CSI filter to the AP BSSID so only TX frames contribute.
-        wifi_frame_sync_set_expected_transmitter(ev->bssid);
+        // Expected transmitter is set dynamically in csi_cb() from role_control_get_current_tx_mac().
+        // Setting AP BSSID here was wrong for WPA2 infra mode: TX ESP addr2 = TX MAC, not AP BSSID.
         ESP_LOGI(TAG, "connected: bssid=" MACSTR " ch=%u", MAC2STR(ev->bssid), ev->channel);
 
         const occupancy_radio_config_t *radio = node_config_get_radio_config();

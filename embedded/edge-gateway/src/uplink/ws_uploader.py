@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timezone
 
 import websockets
+import websockets.exceptions
 
 from core.config import FREQ_MHZ, WS_SERVER
 from core.state import State
@@ -13,6 +14,10 @@ log = logging.getLogger(__name__)
 
 def _ts() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
+class BaselineSessionError(Exception):
+    """Raised when the server reports a session failure."""
 
 
 class BaselineUploader:
@@ -29,6 +34,9 @@ class BaselineUploader:
         while True:
             try:
                 await self._session(url, hid, queue)
+                return
+            except BaselineSessionError as exc:
+                log.error("baseline session failed: %s - not retrying", exc)
                 return
             except websockets.exceptions.WebSocketException as exc:
                 log.error("WS error: %s - retry in %ds", exc, backoff)
@@ -60,8 +68,7 @@ class BaselineUploader:
 
             ack = json.loads(await asyncio.wait_for(ws.recv(), timeout=10.0))
             if ack.get("type") != "session_ack":
-                log.error("expected session_ack, got: %s", ack.get("type"))
-                return
+                raise BaselineSessionError(f"expected session_ack, got: {ack.get('type')}")
             log.info("session_ack: %s", ack.get("session_id"))
 
             recv_task = asyncio.create_task(self._recv_loop(ws))
@@ -93,13 +100,28 @@ class BaselineUploader:
                     }
                 )
             )
+            log.info("session_end sent (frames=%d)", self._sent)
 
-            closed = json.loads(await asyncio.wait_for(ws.recv(), timeout=30.0))
-            if closed.get("type") == "session_closed":
-                log.info(
-                    "session_closed - server received %d frames",
-                    closed.get("received_frames"),
-                )
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=30.0)
+                msg = json.loads(raw)
+                msg_type = msg.get("type")
+                if msg_type == "session_closed":
+                    log.info(
+                        "session_closed - server received %d frames",
+                        msg.get("received_frames"),
+                    )
+                elif msg_type == "error":
+                    code = msg.get("code", "UNKNOWN")
+                    message = msg.get("message", "")
+                    log.error("server error after session_end [%s]: %s", code, message)
+                    raise BaselineSessionError(f"{code}: {message}")
+                else:
+                    log.warning("unexpected message after session_end: type=%s", msg_type)
+            except websockets.exceptions.ConnectionClosedError as exc:
+                if exc.code == 1011:
+                    raise BaselineSessionError(f"server closed with 1011 (internal error): {exc.reason}")
+                log.warning("WS closed unexpectedly after session_end: code=%s reason=%s", exc.code, exc.reason)
 
     async def _recv_loop(self, ws):
         try:
