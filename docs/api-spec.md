@@ -551,7 +551,39 @@ Response `204 No Content`
 
 ---
 
-### 4.5 `POST /homes/{homeId}/fire-sensor` — 화재경보기 등록
+### 4.5 `POST /homes/{homeId}/esp-nodes/power-on` — ESP 전원 켜기
+
+관리자가 ESP 노드 배치 완료 후 RPi에 ESP 하드웨어 전원을 켜라고 명령.  
+서버는 MQTT `hereo/{homeId}/control/esp/on` 토픽을 RPi에 발신한다.
+
+**Request body**: 없음
+
+**Response `200 OK`**
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `homeId` | string | 세대 ID |
+| `espPowerOnPublished` | boolean | MQTT 발신 성공 여부 |
+
+```json
+{
+  "homeId": "HOME-101-1201",
+  "espPowerOnPublished": true
+}
+```
+
+- `espPowerOnPublished: false` 이면 MQTT 브로커 연결 실패. RPi가 미수신할 수 있으므로 FE는 경고 토스트 표시.
+
+**Error**
+
+| 코드 | HTTP | 설명 |
+|---|---|---|
+| `HOME_NOT_FOUND` | 404 | homeId 미존재 |
+| `ESP_NODE_NOT_FOUND` | 409 | 등록된 ESP 노드 없음 |
+
+---
+
+### 4.6 `POST /homes/{homeId}/fire-sensor` — 화재경보기 등록
 
 집당 1개만 등록 가능. 화재경보기는 자체 MQTT 통신 디바이스이며, 서버가 등록 후 시리얼 토픽으로 home_id를 알려줌.
 
@@ -582,7 +614,7 @@ Response `204 No Content`
 
 ---
 
-### 4.6 `DELETE /homes/{homeId}/fire-sensor` — 화재경보기 등록 해제
+### 4.7 `DELETE /homes/{homeId}/fire-sensor` — 화재경보기 등록 해제
 
 Response `204 No Content`
 
@@ -1035,6 +1067,7 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 | 기기 | POST | `/homes/{homeId}/esp-nodes` | ESP **일괄** 등록 (+ control/layout 발신) |
 | 기기 | PATCH | `/homes/{homeId}/esp-nodes/{espNum}` | ESP 좌표 수정 (단건) |
 | 기기 | DELETE | `/homes/{homeId}/esp-nodes/{espNum}` | ESP 삭제 |
+| 기기 | POST | `/homes/{homeId}/esp-nodes/power-on` | ESP 전원 켜기 (→ MQTT control/esp/on) |
 | 기기 | POST | `/homes/{homeId}/fire-sensor` | 화재경보기 등록 (+ home-assignment 발신) |
 | 기기 | DELETE | `/homes/{homeId}/fire-sensor` | 화재경보기 등록 해제 |
 | Baseline | POST | `/homes/{homeId}/baseline/trigger` | 재수집 |

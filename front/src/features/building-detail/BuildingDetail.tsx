@@ -29,6 +29,7 @@ import { triggerBaseline } from '@/features/building-install/api/triggerBaseline
 import { getBaseline } from '@/features/building-install/api/getBaseline'
 import { getBaselineHistory } from '@/features/building-install/api/getBaselineHistory'
 import { startRescue } from '@/features/building-install/api/startRescue'
+import { powerOnEsp } from '@/features/building-install/api/powerOnEsp'
 import { type DraftEspNode } from './components/EspPlacementCanvas'
 import { Esp3DPlacementCanvas } from './components/Esp3DPlacementCanvas'
 import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
@@ -1036,6 +1037,24 @@ type EspSectionProps = {
 
 function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
   const hasHomePlan = home.homePlanRef !== null
+  const hasNodes = home.espNodes.length > 0
+  const [poweringOn, setPoweringOn] = useState(false)
+
+  async function handlePowerOn() {
+    setPoweringOn(true)
+    try {
+      const res = await powerOnEsp(home.homeId)
+      if (!res.espPowerOnPublished) {
+        toast.error('ESP 켜기 명령 전송 실패 — MQTT 브로커를 확인해 주세요.')
+      } else {
+        toast.success('ESP 전원 켜기 명령을 RPi에 전송했습니다.')
+      }
+    } catch (err) {
+      handleApiError(err)
+    } finally {
+      setPoweringOn(false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -1043,15 +1062,27 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
         <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
           ESP ({home.espNodes.length}개)
         </span>
-        {hasHomePlan && (
-          <button
-            type="button"
-            onClick={onStartEspEdit}
-            className="rounded border border-border-default px-2 py-0.5 text-[11px] text-text-secondary transition hover:border-action-primary hover:text-action-primary"
-          >
-            배치 시작
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {hasHomePlan && (
+            <button
+              type="button"
+              onClick={onStartEspEdit}
+              className="rounded border border-border-default px-2 py-0.5 text-[11px] text-text-secondary transition hover:border-action-primary hover:text-action-primary"
+            >
+              배치 시작
+            </button>
+          )}
+          {hasNodes && (
+            <button
+              type="button"
+              onClick={handlePowerOn}
+              disabled={poweringOn}
+              className="rounded border border-action-secondary/60 px-2 py-0.5 text-[11px] text-action-secondary transition hover:bg-action-secondary/10 disabled:opacity-40"
+            >
+              {poweringOn ? '전송 중…' : 'ESP 켜기'}
+            </button>
+          )}
+        </div>
       </div>
 
       {!hasHomePlan && (

@@ -50,6 +50,7 @@ FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
 | `hereo/{home_id}/control/system` | EC2 → RPi | 1 | 모드 제어 명령 | No | No |
 | `hereo/{home_id}/control/baseline` | EC2 → RPi | 1 | Baseline 최종 값 | **Yes** | No |
 | `hereo/{home_id}/control/layout` | EC2 → RPi | 1 | 도면 + ESP 절대좌표 (분석용) | **Yes** | No |
+| `hereo/{home_id}/control/esp/on` | EC2 → RPi | 1 | ESP 하드웨어 전원 켜기 명령 | No | No |
 | `hereo/device/{serial}/home-assignment` | EC2 → 디바이스 | 1 | 시리얼 → home_id 매핑 | **Yes** | No |
 
 ### QoS 정책 근거
@@ -374,7 +375,39 @@ RuView 프로젝트의 `FieldNormalMode`(`ADR-030`, `field_model.rs`) 구조를 
 
 ---
 
-## 1.8 [Down] Device home-assignment (시리얼 → home_id 매핑)
+## 1.8 [Down] Control — ESP Power On
+
+관리자가 FE에서 "ESP 켜기" 버튼을 누르면 서버가 RPi에 ESP 하드웨어 전원을 켜라고 명령.
+
+- **Topic**: `hereo/{home_id}/control/esp/on`
+- **QoS**: 1
+- **Retained**: **No** (1회성 명령)
+- **발신 시점**: 관리자가 `POST /homes/{homeId}/esp-nodes/power-on` 호출 시
+
+### Payload
+
+| 필드 | 타입 | 필수 | 설명 |
+|---|---|---|---|
+| `home_id` | string | ✔ | 세대 ID |
+| `command` | string | ✔ | 항상 `"ESP_ON"` |
+| `timestamp` | string (ISO 8601) | ✔ | 발신 시각 |
+
+```json
+{
+  "home_id": "HOME-101-1201",
+  "command": "ESP_ON",
+  "timestamp": "2026-05-08T10:00:00.000Z"
+}
+```
+
+### RPi 처리
+
+1. 메시지 수신 시 연결된 ESP 노드 전체에 하드웨어 전원 켜기 신호 전달
+2. 별도 응답 없음 (fire-and-forget)
+
+---
+
+## 1.9 [Down] Device home-assignment (시리얼 → home_id 매핑)
 
 디바이스(RPi 및 화재경보기)가 부팅 후 자기 시리얼 토픽을 구독하여 자기 `home_id`를 받음. RPi는 이 정보가 있어야 `hereo/{home_id}/...` 토픽에 발신·구독할 수 있고, 화재경보기는 firealarm 발신 토픽을 구성할 수 있음.
 
