@@ -137,7 +137,7 @@ async def main():
     def _run_frame_rotate() -> None:
         nonlocal frame_rotate_scheduled
         frame_rotate_scheduled = False
-        if state.rotates_tx:
+        if state.rotates_tx and pairing.has_initial_tx:
             role_controller.rotate_tx()
 
     def on_frame_complete(frame_set) -> None:
@@ -185,6 +185,11 @@ async def main():
         relay.set_mode(new_mode)
         role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
+            if not pairing.has_initial_tx:
+                log.warning("baseline start ignored: initial TX not selected yet")
+                _reset_frame_rotation()
+                role_controller.stop_all()
+                return
             _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
@@ -194,6 +199,11 @@ async def main():
             _reset_frame_rotation(tx_node.mac if tx_node else None)
             asyncio.create_task(_run_baseline(state, ws_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
+            if not pairing.has_initial_tx:
+                log.warning("%s start ignored: initial TX not selected yet", new_mode)
+                _reset_frame_rotation()
+                role_controller.stop_all()
+                return
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
@@ -238,6 +248,9 @@ async def main():
         stable_rounds = 0
         while not resynced:
             await asyncio.sleep(1.0)
+            if not pairing.has_initial_tx:
+                stable_rounds = 0
+                continue
             paired_alive_nodes = [
                 node
                 for node in registry.alive_nodes()
@@ -284,6 +297,8 @@ async def main():
         while True:
             await asyncio.sleep(1.0)
             if not state.rotates_tx:
+                continue
+            if not pairing.has_initial_tx:
                 continue
 
             paired_alive_nodes = [
@@ -359,7 +374,7 @@ async def main():
         log.info("TX rotation mode: time interval=%.2fs", interval)
         while True:
             await asyncio.sleep(interval)
-            if state.rotates_tx:
+            if state.rotates_tx and pairing.has_initial_tx:
                 role_controller.rotate_tx()
 
     await start_csi_receiver(

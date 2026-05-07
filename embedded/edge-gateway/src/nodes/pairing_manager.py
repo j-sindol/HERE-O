@@ -1,6 +1,7 @@
 import json
 import logging
 import socket
+import time
 
 from core.config import AP_BSSID, AP_PASSWORD, AP_SSID, DEVICE_SERIAL, DISCOVERY_PORT
 from core.store import load_initial_tx, load_pairing, save_initial_tx, save_pairing
@@ -8,6 +9,7 @@ from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.role_controller import RoleController
 
 log = logging.getLogger(__name__)
+BUTTON_EVENT_TTL_SECS = 5.0
 
 
 class PairingManager:
@@ -20,8 +22,16 @@ class PairingManager:
         self._active = False
         self._eligible_initial_tx: set[str] = set()
         self._eligible_initial_tx_on_disconnect: set[str] = set()
-        self._pending_button_macs: set[str] = set()
+        self._pending_button_macs: dict[str, float] = {}
         self._selected_initial_tx_mac: str | None = None
+
+    @property
+    def initial_tx_mac(self) -> str | None:
+        return self._selected_initial_tx_mac
+
+    @property
+    def has_initial_tx(self) -> bool:
+        return self._selected_initial_tx_mac is not None
 
     def configure(self, home_id: str | None, layout: dict | None) -> None:
         if home_id:
@@ -64,6 +74,23 @@ class PairingManager:
         self._pending_button_macs.clear()
         self._selected_initial_tx_mac = None
 
+    def _prune_pending_button_macs(self) -> None:
+        now = time.monotonic()
+        stale = [
+            mac for mac, ts in self._pending_button_macs.items()
+            if now - ts > BUTTON_EVENT_TTL_SECS
+        ]
+        for mac in stale:
+            self._pending_button_macs.pop(mac, None)
+
+    def _mark_button_event(self, mac: str) -> None:
+        self._prune_pending_button_macs()
+        self._pending_button_macs[mac] = time.monotonic()
+
+    def _has_recent_button_event(self, mac: str) -> bool:
+        self._prune_pending_button_macs()
+        return mac in self._pending_button_macs
+
     def handle_signal(self, mac: str) -> None:
         if not self._home_id:
             return
@@ -72,7 +99,7 @@ class PairingManager:
         if not mac:
             return
 
-        self._pending_button_macs.add(mac)
+        self._mark_button_event(mac)
         if self._active and mac in self._assigned.values() and mac not in self._eligible_initial_tx:
             log.info(
                 "button event received from already paired mac=%s - waiting for RX restore before TX selection",
@@ -111,7 +138,7 @@ class PairingManager:
                 mac in self._eligible_initial_tx
                 or mac in self._eligible_initial_tx_on_disconnect
             )
-            and mac in self._pending_button_macs
+            and self._has_recent_button_event(mac)
         ):
             self._selected_initial_tx_mac = mac
             self._pending_button_macs.clear()
@@ -138,9 +165,9 @@ class PairingManager:
             return
 
         if self._active and mac not in self._assigned.values():
-            self._pending_button_macs.add(mac)
+            self._mark_button_event(mac)
 
-        if mac not in self._pending_button_macs:
+        if not self._has_recent_button_event(mac):
             return
 
         if self._active:
