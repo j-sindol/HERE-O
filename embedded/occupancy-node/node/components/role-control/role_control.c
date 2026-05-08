@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <ctype.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -35,6 +36,8 @@
 #define PAIRING_POLL_MS 50
 #define PAIRING_DEBOUNCE_MS 80
 #define PAIRING_LONG_PRESS_MS 3000
+#define HELLO_RECOVERY_FAIL_THRESHOLD 3
+#define HELLO_RECOVERY_COOLDOWN_MS 15000
 #define CMD_BUF_SIZE 512
 #define SOCKET_RETRY_DELAY_MS 1000
 
@@ -62,14 +65,24 @@ static role_control_stop_callback_t s_stop_callback = NULL;
 static role_control_scan_active_callback_t s_scan_active_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
+<<<<<<< Updated upstream
 static led_strip_handle_t s_status_rgb_led = NULL;
 static bool s_scan_active = false;
+=======
+static bool s_debug_logging_enabled = false;
+static uint32_t s_hello_send_failures = 0;
+static TickType_t s_last_hello_recovery_tick = 0;
+>>>>>>> Stashed changes
 
 static void send_hello(void);
 static void send_onboarding_request(void);
 bool role_control_get_esp_num(uint32_t *out_esp_num);
 void role_control_send_ready_for_tx(void);
+<<<<<<< Updated upstream
 static void blink_pairing_complete_led(void);
+=======
+static void maybe_recover_hello_broadcast(void);
+>>>>>>> Stashed changes
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -1013,13 +1026,69 @@ static void send_hello(void)
     }
 
     if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
-        ESP_LOGE(TAG, "HELLO broadcast failed on port %u", udp->discovery_port);
+        int err = errno;
+        s_hello_send_failures++;
+        ESP_LOGE(
+            TAG,
+            "HELLO broadcast failed on port %u: errno=%d (%s) consecutive_failures=%lu",
+            udp->discovery_port,
+            err,
+            strerror(err),
+            (unsigned long)s_hello_send_failures
+        );
         close(sock);
+        maybe_recover_hello_broadcast();
         return;
     }
 
     close(sock);
+<<<<<<< Updated upstream
     (void)msg;
+=======
+    if (s_hello_send_failures > 0) {
+        ESP_LOGI(
+            TAG,
+            "HELLO broadcast recovered after %lu consecutive failure(s)",
+            (unsigned long)s_hello_send_failures
+        );
+        s_hello_send_failures = 0;
+    }
+    if (s_debug_logging_enabled) {
+        ESP_LOGI(TAG, "HELLO: %s", msg);
+    }
+>>>>>>> Stashed changes
+}
+
+static void maybe_recover_hello_broadcast(void)
+{
+    if (s_hello_send_failures < HELLO_RECOVERY_FAIL_THRESHOLD) {
+        return;
+    }
+
+    TickType_t now = xTaskGetTickCount();
+    if (
+        s_last_hello_recovery_tick != 0 &&
+        (now - s_last_hello_recovery_tick) < pdMS_TO_TICKS(HELLO_RECOVERY_COOLDOWN_MS)
+    ) {
+        return;
+    }
+
+    s_last_hello_recovery_tick = now;
+    ESP_LOGW(
+        TAG,
+        "HELLO recovery triggered after %lu consecutive failure(s) - attempting Wi-Fi reconnect",
+        (unsigned long)s_hello_send_failures
+    );
+
+    esp_err_t err = esp_wifi_disconnect();
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
+        ESP_LOGW(TAG, "HELLO recovery: esp_wifi_disconnect failed: %s", esp_err_to_name(err));
+    }
+
+    err = esp_wifi_connect();
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
+        ESP_LOGW(TAG, "HELLO recovery: esp_wifi_connect failed: %s", esp_err_to_name(err));
+    }
 }
 
 void role_control_send_ready_for_tx(void)
