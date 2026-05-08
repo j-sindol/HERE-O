@@ -87,14 +87,18 @@ class BaselineUploader:
                         log.info("baseline duration reached - ending session (frames=%d)", self._sent)
                         break
 
-                    frame = await asyncio.wait_for(queue.get(), timeout=min(1.0, remaining))
+                    try:
+                        frame = await asyncio.wait_for(
+                            queue.get(),
+                            timeout=min(1.0, remaining),
+                        )
+                    except asyncio.TimeoutError:
+                        continue
                     if frame is None:
                         log.info("baseline session received stop sentinel - ending session (frames=%d)", self._sent)
                         break
                     await ws.send(json.dumps(self._make_frame(frame, hid)))
                     self._sent += 1
-            except asyncio.TimeoutError:
-                pass
             finally:
                 recv_task.cancel()
                 try:
