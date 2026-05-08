@@ -39,7 +39,7 @@ import type {
   FloorPlanRefMapEntry,
   Home,
 } from '@/types/building'
-import type { FloorPlanCategory, FloorPlanPolygonJson } from '@/types/floorPlan'
+import type { FloorPlanPolygonJson } from '@/types/floorPlan'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
 type Props = {
