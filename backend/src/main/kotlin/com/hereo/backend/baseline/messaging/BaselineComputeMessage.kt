@@ -6,7 +6,7 @@ import java.util.UUID
 data class BaselineComputeMessage(
     val sessionId: UUID,
     val homeId: String,
-    val rawCsiMongoDocId: String,
+    val s3RawCsiKey: String,
     val nFrames: Int,
     val nNodes: Int,
     val nSubcarriers: Int,
