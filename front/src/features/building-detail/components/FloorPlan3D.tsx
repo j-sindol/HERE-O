@@ -79,8 +79,10 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
       {/* Zone label */}
       <Text
         position={[cx, 0.18, cy]}
-        fontSize={0.55}
+        fontSize={0.6}
         color={dimmed ? '#8A9AAA' : '#FFFFFF'}
+        outlineColor="#000000"
+        outlineWidth={0.04}
         anchorX="center"
         anchorY="middle"
         renderOrder={1}
@@ -90,8 +92,10 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
       {dimmed && (
         <Text
           position={[cx, 0.18, cy + 0.8]}
-          fontSize={0.45}
+          fontSize={0.48}
           color="#8A9AAA"
+          outlineColor="#000000"
+          outlineWidth={0.03}
           anchorX="center"
           anchorY="middle"
           renderOrder={1}
