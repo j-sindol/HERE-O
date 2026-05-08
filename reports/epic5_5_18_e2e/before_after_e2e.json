@@ -1,0 +1,121 @@
+{
+  "_doc": "5-18 E2E visual evidence (fixture-based). Real M4Pipeline.process() was not run because STR/SPA model weights are absent on this Worker host. Per Semi-Master task 'Acceptable fallback', the 5-13c canonical sample (a production-equivalent floorplan_polygon_v2 dict already carrying 5-13 OCR semantic labels) is fed into polygon_rectifier.refine_polygon_json(), which is the same production function called by M4Pipeline.process(). This is synthetic / fixture evidence, not a production KPI claim.",
+  "input_source": "C:\\Users\\SSAFY\\Desktop\\LJY_workspace\\S14P31A206_epic5_followup\\tests\\ai\\ml\\serve\\fixtures\\polygon_json_zone_sample.json",
+  "model_used": false,
+  "ocr_used": false,
+  "m4pipeline_process_direct": false,
+  "production_kpi_claim": "none",
+  "pipeline_path": "fixture(floorplan_polygon_v2) -> polygon_rectifier.refine_polygon_json()",
+  "fallback_reason": "STR/SPA model weights at ~/data/models/STR_FP_test_model.pth and ~/data/models/SPA_FP_test_model.pth are not present on this Worker host. FloorplanConverter weight load fails, so M4Pipeline.process() cannot run end-to-end. The 5-13c canonical sample is the closest production-equivalent input that exercises the exact same downstream function (refine_polygon_json) used by M4Pipeline.process().",
+  "config": {
+    "dedup_eps": 1.0,
+    "min_edge_length": 2.0,
+    "collinear_angle_deg": 5.0,
+    "snap_angle_deg": 5.0,
+    "area_drift_max": 0.05,
+    "min_vertex_count": 3
+  },
+  "scenarios": [
+    {
+      "scenario_id": "A_canonical_sample",
+      "input_label": "polygon_json_zone_sample.json",
+      "schemaVersion_in": "floorplan_polygon_v2",
+      "schemaVersion_out": "floorplan_polygon_v2",
+      "schema_preserved": true,
+      "width_preserved": true,
+      "height_preserved": true,
+      "rawPreview_preserved": true,
+      "zones": [
+        {
+          "zone_id": "region_0:spa:0",
+          "label": "lecture_room",
+          "rawClassName": "bedroom",
+          "rawClassId": 5,
+          "vertex_before": 4,
+          "vertex_after": 4,
+          "area_before": 8000.0,
+          "area_after": 8000.0,
+          "drift_pct": 0.0,
+          "keys_in": [
+            "confidence",
+            "id",
+            "label",
+            "matchedAlias",
+            "matchedText",
+            "points",
+            "rawClassId",
+            "rawClassName",
+            "regionId",
+            "source"
+          ],
+          "keys_out": [
+            "confidence",
+            "id",
+            "label",
+            "matchedAlias",
+            "matchedText",
+            "points",
+            "rawClassId",
+            "rawClassName",
+            "regionId",
+            "source"
+          ],
+          "keys_diff_added": [],
+          "non_points_fields_preserved": true,
+          "verdict": "noop_or_fallback"
+        }
+      ]
+    },
+    {
+      "scenario_id": "B_synthetic_noisy_variant",
+      "input_label": "polygon_json_zone_sample.json",
+      "schemaVersion_in": "floorplan_polygon_v2",
+      "schemaVersion_out": "floorplan_polygon_v2",
+      "schema_preserved": true,
+      "width_preserved": true,
+      "height_preserved": true,
+      "rawPreview_preserved": true,
+      "zones": [
+        {
+          "zone_id": "region_0:spa:0",
+          "label": "lecture_room",
+          "rawClassName": "bedroom",
+          "rawClassId": 5,
+          "vertex_before": 8,
+          "vertex_after": 4,
+          "area_before": 8085.647,
+          "area_after": 7987.606,
+          "drift_pct": 1.2125,
+          "keys_in": [
+            "confidence",
+            "id",
+            "label",
+            "matchedAlias",
+            "matchedText",
+            "points",
+            "rawClassId",
+            "rawClassName",
+            "regionId",
+            "source"
+          ],
+          "keys_out": [
+            "confidence",
+            "id",
+            "label",
+            "matchedAlias",
+            "matchedText",
+            "points",
+            "rawClassId",
+            "rawClassName",
+            "regionId",
+            "source"
+          ],
+          "keys_diff_added": [],
+          "non_points_fields_preserved": true,
+          "verdict": "rectified"
+        }
+      ]
+    }
+  ],
+  "production_payload_keys_added_anywhere": []
+}
