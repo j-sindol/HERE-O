@@ -25,3 +25,12 @@ menu "MQTT Configuration"
         string "Default home_id (used until server assigns one)"
         default "HOME-A206-0101"
 endmenu
+
+menu "Relay Configuration"
+    config RELAY_GPIO_NUM
+        int "Relay GPIO number"
+        default 23
+        help
+            GPIO pin connected to the relay that powers the ESP nodes.
+            Set HIGH to turn on power.
+endmenu
