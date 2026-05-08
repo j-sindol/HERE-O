@@ -22,7 +22,6 @@ from core.config import (
     FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
     OCCUPANCY_SECS,
-    RESCUE_ROTATES_TX,
     ROLE_SWITCH_NODE_TIMEOUT_SECS,
     SWITCHING_MODE,
     TX_ROTATION_INTERVAL_S,
@@ -70,13 +69,7 @@ def _paired_alive_nodes_for_switching(registry: NodeRegistry):
 
 
 def _rotation_enabled(state: State) -> bool:
-    if state.mode == Mode.BASELINE_LEARNING:
-        return True
-    if state.mode == Mode.FIRE:
-        return True
-    if state.mode == Mode.RESCUE:
-        return RESCUE_ROTATES_TX
-    return False
+    return state.rotates_tx
 
 
 def _start_ap() -> None:
@@ -248,6 +241,7 @@ async def main():
         node_tracker,
         loop,
         on_mode_change=on_mode_change,
+        on_home_assignment=lambda hid: pairing.configure(hid, mqtt.layout),
         on_layout_update=lambda layout: pairing.configure(
             state.home_id, layout
         ),
@@ -324,7 +318,7 @@ async def main():
     async def role_maintenance_loop():
         while True:
             await asyncio.sleep(1.0)
-            if not _rotation_enabled(state):
+            if not (state.is_scanning or state.mode == Mode.BASELINE_LEARNING):
                 continue
             if not pairing.has_initial_tx:
                 continue

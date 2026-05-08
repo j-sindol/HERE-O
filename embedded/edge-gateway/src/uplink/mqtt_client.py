@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 
 OnModeChange = Callable[[str], Awaitable[None]]
 OnLayoutUpdate = Callable[[dict], None]
+OnHomeAssignment = Callable[[str], None]
 
 
 def _ts() -> str:
@@ -30,12 +31,14 @@ class MQTTClient:
         loop: asyncio.AbstractEventLoop,
         on_mode_change: OnModeChange | None = None,
         on_layout_update: OnLayoutUpdate | None = None,
+        on_home_assignment: OnHomeAssignment | None = None,
     ):
         self.state = state
         self.node_tracker = node_tracker
         self._loop = loop
         self._on_mode_change = on_mode_change
         self._on_layout_update = on_layout_update
+        self._on_home_assignment = on_home_assignment
 
         self.baseline: dict | None = load_baseline()
         self.layout: dict | None = None
@@ -116,9 +119,18 @@ class MQTTClient:
         hid = data.get("home_id")
         if not hid:
             return
+        previous_hid = self.state.home_id
         self.state.set_home_id(hid)
         save_home_id(hid)
         self._set_lwt(hid)
+        if previous_hid and previous_hid != hid:
+            self._client.unsubscribe(
+                [
+                    f"hereo/{previous_hid}/control/system",
+                    f"hereo/{previous_hid}/control/baseline",
+                    f"hereo/{previous_hid}/control/layout",
+                ]
+            )
         self._client.subscribe(
             [
                 (f"hereo/{hid}/control/system", 1),
@@ -126,6 +138,8 @@ class MQTTClient:
                 (f"hereo/{hid}/control/layout", 1),
             ]
         )
+        if self._on_home_assignment:
+            self._on_home_assignment(hid)
         log.info("home_id -> %s", hid)
 
     async def _handle_system(self, data: dict):
