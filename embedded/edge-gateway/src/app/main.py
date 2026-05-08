@@ -42,6 +42,7 @@ from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
 from pipeline.frame_grouper import FrameGrouper
 from pipeline.inference import InferenceEngine
+from pipeline.raw_csi_recorder import RawCsiRecorder
 from uplink.mqtt_client import MQTTClient
 from uplink.ws_uploader import BaselineUploader
 
@@ -134,6 +135,8 @@ async def main():
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+    raw_queue: asyncio.Queue = asyncio.Queue()
+    raw_recorder = RawCsiRecorder(state, registry)
 
     breathing_engine = None
     breathing_queue: asyncio.Queue | None = None
@@ -405,10 +408,12 @@ async def main():
         engine,
         state,
         ws_queue,
+        raw_queue,
         frame_grouper,
         breathing_engine=breathing_engine,
         breathing_queue=breathing_queue,
     )
+    raw_recorder_task = asyncio.create_task(raw_recorder.run(raw_queue))
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -423,6 +428,8 @@ async def main():
     except asyncio.CancelledError:
         pass
     finally:
+        await raw_queue.put(None)
+        await raw_recorder_task
         relay.cleanup()
         discovery.stop()
         mqtt.disconnect()

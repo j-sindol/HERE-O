@@ -100,6 +100,12 @@ STORE_DIR = _resolve_store_dir()
 BASELINE_RECORDINGS_DIR = Path(
     os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
 )
+RAW_CSI_COLLECTIONS_DIR = Path(
+    os.getenv("RAW_CSI_COLLECTIONS_DIR", str(STORE_DIR / "hereo-csi-collections"))
+)
+RAW_CSI_ROOM_ID = os.getenv("RAW_CSI_ROOM_ID", "").strip()
+RAW_CSI_NODE_ID = os.getenv("RAW_CSI_NODE_ID", DEVICE_SERIAL).strip() or DEVICE_SERIAL
+RAW_CSI_ROTATE_MB = int(os.getenv("RAW_CSI_ROTATE_MB", "256"))
 
 NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "13"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))

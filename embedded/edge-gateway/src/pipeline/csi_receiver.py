@@ -1,14 +1,40 @@
 import asyncio
 import json
 import logging
+from datetime import datetime, timezone
 
-from core.config import CSI_STATS_LOG_INTERVAL_S, CSI_UDP_PORT, DEVICE_SERIAL
+from core.config import (
+    BASELINE_SAMPLING_RATE_HZ,
+    CSI_STATS_LOG_INTERVAL_S,
+    CSI_UDP_PORT,
+    DEVICE_SERIAL,
+)
 from core.state import Mode, State
 from nodes.node_registry import NodeRegistry
 from nodes.node_tracker import NodeTracker
 from pipeline.inference import InferenceEngine
 
 log = logging.getLogger(__name__)
+
+
+def _timestamp_to_ms(value) -> int:
+    if value is None:
+        return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+    if isinstance(value, (int, float)):
+        return int(value)
+    text = str(value).strip()
+    if not text:
+        return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        return int(
+            datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000
+        )
+    except ValueError:
+        return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
 
 
 class _CsiProtocol(asyncio.DatagramProtocol):
@@ -19,6 +45,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         engine: InferenceEngine,
         state: State,
         ws_queue: asyncio.Queue,
+        raw_queue: asyncio.Queue | None = None,
         frame_grouper=None,
         breathing_engine=None,
         breathing_queue: asyncio.Queue | None = None,
@@ -28,6 +55,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._engine = engine
         self._state = state
         self._ws_queue = ws_queue
+        self._raw_queue = raw_queue
         self._frame_grouper = frame_grouper
         self._breathing_engine = breathing_engine
         self._breathing_queue = breathing_queue
@@ -61,6 +89,17 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if tx_esp is None or rx_esp is None:
             return
 
+        frame["timestamp_ms"] = _timestamp_to_ms(frame.get("timestamp"))
+        frame["tx_esp_num"] = tx_esp
+        frame["rx_esp_num"] = rx_esp
+        frame["link_id"] = f"tx{tx_esp:02d}-rx{rx_esp:02d}"
+        frame["node_id"] = DEVICE_SERIAL
+        frame["fs_hz"] = float(
+            frame.get("sampling_rate_hz")
+            or frame.get("sample_rate_hz")
+            or BASELINE_SAMPLING_RATE_HZ
+        )
+
         self._received_frames += 1
         self._tracker.update(rx_esp)
         log.debug("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)
@@ -81,10 +120,10 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if self._frame_grouper is not None:
             self._frame_grouper.push(tx, rx, int(sequence))
 
+        if self._raw_queue is not None:
+            self._raw_queue.put_nowait(dict(frame))
+
         if self._state.mode == Mode.BASELINE_LEARNING:
-            frame["tx_esp_num"] = tx_esp
-            frame["rx_esp_num"] = rx_esp
-            frame["link_id"] = f"link_{tx_esp}_to_{rx_esp}"
             frame["cycle_index"] = self._state.baseline_cycle_index
             frame["cycle_tx_mac"] = self._state.baseline_current_tx_mac or tx
             try:
@@ -122,6 +161,7 @@ async def start_csi_receiver(
     engine: InferenceEngine,
     state: State,
     ws_queue: asyncio.Queue,
+    raw_queue: asyncio.Queue | None = None,
     frame_grouper=None,
     breathing_engine=None,
     breathing_queue: asyncio.Queue | None = None,
@@ -129,7 +169,7 @@ async def start_csi_receiver(
     loop = asyncio.get_running_loop()
     _, protocol = await loop.create_datagram_endpoint(
         lambda: _CsiProtocol(
-            node_tracker, registry, engine, state, ws_queue, frame_grouper,
+            node_tracker, registry, engine, state, ws_queue, raw_queue, frame_grouper,
             breathing_engine, breathing_queue,
         ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
