@@ -68,6 +68,7 @@ class NodeDiscovery:
                     continue
 
                 if msg_type == "READY_FOR_TX":
+                    mac = msg.get("mac", "")
                     tx_mac = msg.get("tx_mac", "")
                     ds = msg.get("device_serial", "")
                     if ds and ds.lower() != DEVICE_SERIAL.lower():
