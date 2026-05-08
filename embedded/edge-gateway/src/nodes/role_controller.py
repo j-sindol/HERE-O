@@ -72,6 +72,7 @@ class RoleController:
                 "interval_ms": interval_ms,
                 "guard_time_ms": guard_time_ms,
                 "server_time_ms": int(time.time() * 1000),
+                "scan_active": self._state.is_scanning,
                 "device_serial": DEVICE_SERIAL,
             }
         ).encode()
@@ -103,19 +104,19 @@ class RoleController:
         except OSError as exc:
             logger.error("STOP broadcast failed: %s", exc)
 
-    def set_debug_logging(self, enabled: bool) -> None:
+    def set_scan_active(self, active: bool) -> None:
         payload = json.dumps(
             {
-                "cmd": "SET_DEBUG_LOGGING",
-                "enabled": enabled,
+                "cmd": "SET_SCAN_ACTIVE",
+                "active": active,
                 "device_serial": DEVICE_SERIAL,
             }
         ).encode()
         try:
             self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-            logger.warning("SET_DEBUG_LOGGING: enabled=%s", enabled)
+            logger.info("SET_SCAN_ACTIVE broadcast sent: active=%s", active)
         except OSError as exc:
-            logger.error("SET_DEBUG_LOGGING broadcast failed: %s", exc)
+            logger.error("SET_SCAN_ACTIVE broadcast failed: %s", exc)
 
     def set_role(self, target_mac: str, role: NodeRole, persistent: bool = True) -> None:
         target_mac = target_mac.strip().upper()
@@ -125,6 +126,7 @@ class RoleController:
                 "target_mac": target_mac,
                 "role": role.value,
                 "persist": persistent,
+                "scan_active": self._state.is_scanning,
                 "device_serial": DEVICE_SERIAL,
             }
         ).encode()
@@ -171,6 +173,36 @@ class RoleController:
         tx_mac = tx_mac.strip().upper()
         with self._lock:
             return set(self._ready_rx_by_tx.get(tx_mac, set()))
+
+    def reconcile_alive_nodes(self, alive_macs: set[str]) -> bool:
+        alive_macs = {mac.strip().upper() for mac in alive_macs}
+        with self._lock:
+            if not self._pending_tx_mac:
+                return False
+
+            if self._pending_tx_mac not in alive_macs:
+                logger.warning(
+                    "pending switch cleared: target tx dropped tx=%s alive=%s",
+                    self._pending_tx_mac,
+                    sorted(alive_macs),
+                )
+                self._clear_pending_switch_locked()
+                return True
+
+            dropped_rx = sorted(self._pending_expected_rx - alive_macs)
+            if not dropped_rx:
+                return False
+
+            self._pending_expected_rx &= alive_macs
+            self._pending_ready_rx &= alive_macs
+            logger.warning(
+                "pending switch pruned dropped rx: tx=%s dropped_rx=%s remaining_expected_rx=%s",
+                self._pending_tx_mac,
+                dropped_rx,
+                sorted(self._pending_expected_rx),
+            )
+            self._maybe_finish_pending_switch_locked()
+            return True
 
     def is_switch_in_progress(self) -> bool:
         return self._switch_in_progress()

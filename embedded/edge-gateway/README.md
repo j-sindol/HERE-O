@@ -145,7 +145,7 @@ Pairing is one-time logical registration, not per-switch re-registration.
 - RPi immediately sends persistent `SET_ROLE -> RX` to return that board to `RX` (3회 재시도)
 - if that board keeps advertising `HELLO(role=TX)`, RPi retries `SET_ROLE -> RX`
 - pairing does not require `layout` in advance; `esp_num` is assigned sequentially as `1, 2, 3, ...`
-- result is persisted in `/tmp/edge-gateway/esp_pairings.json`
+- result is persisted in `/var/lib/edge-gateway/esp_pairings.json`
 - button-driven `RX -> TX` 는 NVS에 TX가 저장되지만, RPi의 `SET_ROLE RX (persist=true)` 가 덮어씀
 - initial TX selection is persistent and is stored in NVS
 

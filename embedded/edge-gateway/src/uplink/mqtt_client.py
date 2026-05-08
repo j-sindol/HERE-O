@@ -16,7 +16,6 @@ log = logging.getLogger(__name__)
 
 OnModeChange = Callable[[str], Awaitable[None]]
 OnLayoutUpdate = Callable[[dict], None]
-OnVerboseLoggingChange = Callable[[bool], None]
 
 
 def _ts() -> str:
@@ -31,14 +30,12 @@ class MQTTClient:
         loop: asyncio.AbstractEventLoop,
         on_mode_change: OnModeChange | None = None,
         on_layout_update: OnLayoutUpdate | None = None,
-        on_verbose_logging_change: OnVerboseLoggingChange | None = None,
     ):
         self.state = state
         self.node_tracker = node_tracker
         self._loop = loop
         self._on_mode_change = on_mode_change
         self._on_layout_update = on_layout_update
-        self._on_verbose_logging_change = on_verbose_logging_change
 
         self.baseline: dict | None = load_baseline()
         self.layout: dict | None = None
@@ -132,9 +129,6 @@ class MQTTClient:
         log.info("home_id -> %s", hid)
 
     async def _handle_system(self, data: dict):
-        verbose_logging = data.get("verbose_logging")
-        if isinstance(verbose_logging, bool) and self._on_verbose_logging_change:
-            self._on_verbose_logging_change(verbose_logging)
         cmd = data.get("command", "")
         mode = data.get("mode", "")
         if not cmd and not mode:

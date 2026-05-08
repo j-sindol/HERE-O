@@ -71,6 +71,20 @@ def _resolve_ap_bssid() -> str:
     return ""
 
 
+def _resolve_store_dir() -> Path:
+    if configured := os.getenv("STORE_DIR"):
+        return Path(configured)
+
+    if os.geteuid() == 0:
+        return Path("/var/lib/edge-gateway")
+
+    state_home = os.getenv("XDG_STATE_HOME")
+    if state_home:
+        return Path(state_home) / "edge-gateway"
+
+    return Path.home() / ".local" / "state" / "edge-gateway"
+
+
 AP_SSID = os.getenv("AP_SSID", "CSI_TEST_AP")
 AP_PASSWORD = os.getenv("AP_PASSWORD", "12345678")
 AP_BSSID = os.getenv("AP_BSSID") or _resolve_ap_bssid()
@@ -82,16 +96,16 @@ CTRL_UDP_PORT = int(os.getenv("CONTROL_PORT", "5002"))
 CTRL_BROADCAST = os.getenv("CTRL_BROADCAST", "255.255.255.255")
 DISCOVERY_PORT = int(os.getenv("DISCOVERY_PORT", "9000"))
 
-STORE_DIR = Path(os.getenv("STORE_DIR", "/tmp/edge-gateway"))
+STORE_DIR = _resolve_store_dir()
 BASELINE_RECORDINGS_DIR = Path(
     os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
 )
 
-NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "30"))
+NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "13"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))
 OCCUPANCY_SECS = float(os.getenv("OCCUPANCY_SECS", "0.5"))
 FREQ_MHZ = int(os.getenv("FREQ_MHZ", "2412"))
-VERBOSE_RUNTIME_LOGS = False
+VERBOSE_RUNTIME_LOGS = os.getenv("VERBOSE_RUNTIME_LOGS", "false").lower() == "true"
 FRAME_GROUPER_WARMUP_MS = 1500
 BASELINE_DURATION_S = 30.0
 CSI_STATS_LOG_INTERVAL_S = 5.0
@@ -99,6 +113,8 @@ CSI_STATS_LOG_INTERVAL_S = 5.0
 SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
 SWITCH_INTERVAL_MS = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
 SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "3"))
+SWITCHING_MODE = "frame" if os.getenv("SWITCHING_MODE", "time").lower() == "frame" else "time"
+FRAME_COMPLETE_ROTATE_COUNT = int(os.getenv("FRAME_COMPLETE_ROTATE_COUNT", "1"))
 TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
 # ESP reboot + AP handoff + wlan0 reconnect 에 필요한 여유 시간
 TX_REBOOT_BUDGET_S = int(os.getenv("TX_REBOOT_BUDGET_S", "15"))
