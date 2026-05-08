@@ -65,24 +65,18 @@ static role_control_stop_callback_t s_stop_callback = NULL;
 static role_control_scan_active_callback_t s_scan_active_callback = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
-<<<<<<< Updated upstream
 static led_strip_handle_t s_status_rgb_led = NULL;
 static bool s_scan_active = false;
-=======
-static bool s_debug_logging_enabled = false;
 static uint32_t s_hello_send_failures = 0;
 static TickType_t s_last_hello_recovery_tick = 0;
->>>>>>> Stashed changes
+static bool s_debug_logging_enabled = false;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
 bool role_control_get_esp_num(uint32_t *out_esp_num);
 void role_control_send_ready_for_tx(void);
-<<<<<<< Updated upstream
 static void blink_pairing_complete_led(void);
-=======
 static void maybe_recover_hello_broadcast(void);
->>>>>>> Stashed changes
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -1042,9 +1036,6 @@ static void send_hello(void)
     }
 
     close(sock);
-<<<<<<< Updated upstream
-    (void)msg;
-=======
     if (s_hello_send_failures > 0) {
         ESP_LOGI(
             TAG,
@@ -1056,7 +1047,6 @@ static void send_hello(void)
     if (s_debug_logging_enabled) {
         ESP_LOGI(TAG, "HELLO: %s", msg);
     }
->>>>>>> Stashed changes
 }
 
 static void maybe_recover_hello_broadcast(void)
@@ -1672,13 +1662,13 @@ static void command_listener_task(void *pv)
                     clear_temp_tx_advertise();
                     clear_pending_tx_burst();
                     clear_switch_role_sync();
-                    if (s_stop_callback != NULL) {
+                    if (s_stop_callback != NULL && !role_control_is_onboarded()) {
                         esp_err_t err = s_stop_callback();
                         if (err != ESP_OK) {
                             ESP_LOGE(TAG, "STOP runtime shutdown failed: %s", esp_err_to_name(err));
                         }
                     }
-                    ESP_LOGI(TAG, "STOP applied: runtime stopped and CSI uplink sync disabled");
+                    ESP_LOGI(TAG, "STOP applied: control plane kept alive and CSI uplink sync disabled");
                 }
             }
 

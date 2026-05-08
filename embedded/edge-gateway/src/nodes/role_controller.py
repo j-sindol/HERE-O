@@ -9,6 +9,7 @@ from core.config import (
     CONTROL_PORT,
     CTRL_BROADCAST,
     DEVICE_SERIAL,
+    ROLE_SWITCH_NODE_TIMEOUT_SECS,
     TDM_GUARD_TIME_MS,
     TDM_INTERVAL_MS,
     TDM_PACKET_COUNT,
@@ -240,7 +241,9 @@ class RoleController:
             return None
 
         alive_nodes = [
-            node for node in self._registry.alive_nodes() if node.esp_num is not None
+            node
+            for node in self._registry.alive_nodes(ROLE_SWITCH_NODE_TIMEOUT_SECS)
+            if node.esp_num is not None
         ]
         if not alive_nodes:
             logger.warning("rotate_tx: no alive paired nodes")

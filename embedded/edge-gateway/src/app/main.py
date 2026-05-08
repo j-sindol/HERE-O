@@ -22,6 +22,7 @@ from core.config import (
     FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
     OCCUPANCY_SECS,
+    ROLE_SWITCH_NODE_TIMEOUT_SECS,
     SWITCHING_MODE,
     TX_ROTATION_INTERVAL_S,
     TX_REBOOT_BUDGET_S,
@@ -57,6 +58,14 @@ _VERBOSE_LOGGERS = (
     "nodes.node_tracker",
     "pipeline.frame_grouper",
 )
+
+
+def _paired_alive_nodes_for_switching(registry: NodeRegistry):
+    return [
+        node
+        for node in registry.alive_nodes(ROLE_SWITCH_NODE_TIMEOUT_SECS)
+        if node.esp_num is not None
+    ]
 
 
 def _start_ap() -> None:
@@ -251,11 +260,7 @@ async def main():
             if not pairing.has_initial_tx:
                 stable_rounds = 0
                 continue
-            paired_alive_nodes = [
-                node
-                for node in registry.alive_nodes()
-                if node.esp_num is not None
-            ]
+            paired_alive_nodes = _paired_alive_nodes_for_switching(registry)
             if len(paired_alive_nodes) < 2:
                 stable_rounds = 0
                 continue
@@ -301,11 +306,7 @@ async def main():
             if not pairing.has_initial_tx:
                 continue
 
-            paired_alive_nodes = [
-                node
-                for node in registry.alive_nodes()
-                if node.esp_num is not None
-            ]
+            paired_alive_nodes = _paired_alive_nodes_for_switching(registry)
             alive_macs = {
                 node.mac.strip().upper() for node in paired_alive_nodes
             }
@@ -423,9 +424,7 @@ async def _run_baseline(state: State, ws_queue: asyncio.Queue):
 
 
 def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
-    alive_nodes = [
-        node for node in registry.alive_nodes() if node.esp_num is not None
-    ]
+    alive_nodes = _paired_alive_nodes_for_switching(registry)
     nodes = sorted(
         alive_nodes,
         key=lambda node: (node.esp_num is None, node.esp_num or 0, node.mac),
