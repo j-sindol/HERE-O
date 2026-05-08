@@ -528,8 +528,8 @@ Sec-WebSocket-Protocol: hereo.baseline.v1
     │  ── session_start ───────────────────▶ │  (세션 파라미터 선언)
     │  ◀── session_ack ───────────────────── │  (session_id 발급)
     │                                       │
-    │  ── csi_frame ───────────────────────▶ │  (N회 반복, 20 Hz × 10분 ≈ 12000)
-    │  ── csi_frame ───────────────────────▶ │
+    │  ── csi_frame ───────────────────────▶ │  (N회 반복, 20 Hz × 연속)
+    │  ── csi_frame ───────────────────────▶ │  버퍼 5 MB 초과 시 S3 Part 비동기 업로드
     │     ...                                │
     │  ◀── progress ────────────────────── ─ │  (주기적, 선택)
     │                                       │
@@ -539,7 +539,8 @@ Sec-WebSocket-Protocol: hereo.baseline.v1
     │     (RPi: mode=IDLE 자동 복귀)          │
     │     (healthcheck만 유지, STOP_SCAN 불필요)
     │                                       │
-    │                                       │  (EC2 → RabbitMQ → GPU 계산)
+    │                                       │  (EC2: S3 Multipart Complete → RabbitMQ)
+    │                                       │  (GPU: S3에서 raw CSI 다운로드 후 계산)
     │                                       │  (수 초 ~ 수 분)
     │                                       │
     │  ◀── MQTT control/baseline (retained) ─ │  (최종 baseline 값)
@@ -761,17 +762,29 @@ RPi 측 수집 종료 통지.
 
 ### 3.2.1 `hereo.baseline.compute` — 요청
 
-EC2가 WebSocket 세션 종료 시 발행. Raw CSI는 **MongoDB `raw_csi_chunks` 컬렉션**에 이미 저장된 상태이며, 여기서는 해당 문서의 `_id`를 참조로 전달.
+EC2가 WebSocket 세션 종료 시 발행. Raw CSI는 **S3 (`baseline/{homeId}/{sessionId}/raw_csi.jsonl`)** 에 JSONL 형식으로 저장되어 있으며, GPU는 S3 key로 직접 다운로드한다.
+
+> **변경 이력 (5-13)**: 기존 `raw_csi_mongo_doc_id` (MongoDB 직접 참조) → `s3_raw_csi_key` (S3 key) 로 변경.  
+> 근거: GPU 서버 아웃바운드가 80/443 포트만 허용되어 MongoDB(27017) 직접 접속 불가. S3는 HTTPS(443)로 접근 가능.
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `session_id` | string | WebSocket 세션 ID |
 | `home_id` | string | 세대 ID |
-| `raw_csi_mongo_doc_id` | string | MongoDB `raw_csi_chunks` 컬렉션의 `_id` |
-| `n_frames` | integer | 총 프레임 수 |
+| `s3_raw_csi_key` | string | S3 오브젝트 키 (`baseline/{homeId}/{sessionId}/raw_csi.jsonl`) |
+| `n_frames` | integer | 총 수신 프레임 수 |
 | `n_nodes` | integer | ESP 노드 수 |
 | `n_subcarriers` | integer | 서브캐리어 수 |
 | `requested_at` | string | UTC 타임스탬프 |
+
+#### S3 파일 형식 (JSONL)
+
+프레임 1개 = JSON 1줄. GPU는 전체 파일을 S3에서 다운로드 후 줄 단위로 파싱.
+
+```jsonl
+{"esp_num":1,"sequence":1,"freq_mhz":2412,"rssi":-26,"noise_floor":-90,"iq":[...],"timestamp":"2026-05-08T10:00:00.000Z"}
+{"esp_num":2,"sequence":1,"freq_mhz":2412,"rssi":-30,"noise_floor":-90,"iq":[...],"timestamp":"2026-05-08T10:00:00.050Z"}
+```
 
 #### 예시
 
@@ -779,7 +792,7 @@ EC2가 WebSocket 세션 종료 시 발행. Raw CSI는 **MongoDB `raw_csi_chunks`
 {
   "session_id": "a3f2c1d8-9b5e-4f23-8c11-7e6a9d4f5b21",
   "home_id": "HOME-101-1201",
-  "raw_csi_mongo_doc_id": "65a3f2c1d8b5e4f238c117e6",
+  "s3_raw_csi_key": "baseline/HOME-101-1201/a3f2c1d8-9b5e-4f23-8c11-7e6a9d4f5b21/raw_csi.jsonl",
   "n_frames": 11997,
   "n_nodes": 4,
   "n_subcarriers": 56,
@@ -937,8 +950,9 @@ EC2는 이 메시지 수신 후 (1) MongoDB `floor_plans` 에 polygon_json 저�
 | `location_zone` x/y 단위 | **미터 (m)** |
 | `location_zone` 방 단위 변환 | **서버 책임** |
 | `status` enum 값 | `STABLE` / `WEAK` / `NONE` / `UNKNOWN` (4종) |
-| Raw CSI 저장소 | **MongoDB `raw_csi_chunks` 컬렉션** |
-| Raw CSI 저장 TTL | **30일** |
+| Raw CSI 저장소 | **S3 (`baseline/{homeId}/{sessionId}/raw_csi.jsonl`, JSONL)** + MongoDB `raw_csi_chunks`에 세션 메타(frames 배열 없음) |
+| Raw CSI 저장 TTL | **30일** (S3 lifecycle 정책 적용) |
+| Raw CSI S3 업로드 방식 | **S3 Multipart Upload** — 5 MB 단위 Part 비동기 업로드, 세션 종료 시 Complete |
 | Baseline 저장 위치 | **PG `baseline` 메타 + MongoDB `baseline_values` 본체** (S3 아카이브 안 함) |
 | `control/baseline` Retained | **Yes** |
 | `control/system` Retained | **No** (RPi 재부팅 시 IDLE로 시작, 이벤트 자동 복원 안 함) |
