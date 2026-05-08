@@ -96,14 +96,16 @@ class FrameGrouper:
         return active_rx_macs
 
     def _expected_rx_macs(self, tx_mac: str) -> set[str]:
-        """Prefer READY RX nodes, then recently CSI-active RX nodes, over HELLO-only nodes."""
+        """Prefer CSI-active RX nodes over stale READY state, then fall back to HELLO-alive nodes."""
         alive_rx = self._alive_rx_macs(tx_mac)
         ready_rx = set(self._ready_rx_provider(tx_mac)) if self._ready_rx_provider else set()
-        if ready_rx:
-            return alive_rx & ready_rx
         active_csi_rx = self._active_csi_rx_macs(tx_mac)
         if active_csi_rx:
-            return alive_rx & active_csi_rx
+            active_alive_rx = alive_rx & active_csi_rx
+            if active_alive_rx:
+                return active_alive_rx
+        if ready_rx:
+            return alive_rx & ready_rx
         return alive_rx
 
     def _update_tx_window(self, tx_mac: str) -> None:
