@@ -1,0 +1,32 @@
+{
+  "_doc": "5-18 fixture — 후처리 (HV-snap) 가 큰 area drift 를 만들도록 매우 작은 사각형에 큰 wiggling. 5% 이상 변화 시 fallback 트리거.",
+  "schemaVersion": "floorplan_polygon_v2",
+  "width": 100,
+  "height": 100,
+  "zones": [
+    {
+      "id": "region_0:spa:0",
+      "label": "test_area_drift",
+      "points": [
+        [10, 10],
+        [50, 10],
+        [50, 12],
+        [10, 12]
+      ],
+      "source": "spa_model_fallback",
+      "confidence": 0.5,
+      "rawClassName": "other",
+      "rawClassId": 12,
+      "regionId": "region_0",
+      "matchedText": null,
+      "matchedAlias": null
+    }
+  ],
+  "rawPreview": {
+    "source_image": "/tmp/synthetic_ad.png",
+    "original_shape": [100, 100, 3],
+    "is_multi_unit": false,
+    "regions": [],
+    "split_algorithm": "single_region"
+  }
+}

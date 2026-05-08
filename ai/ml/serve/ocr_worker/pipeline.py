@@ -148,7 +148,18 @@ class M4Pipeline:
                 f"cause={type(exc).__name__}: {exc}"
             ) from exc
 
-        return self._to_polygon_json(result)
+        polygon_json = self._to_polygon_json(result)
+
+        # 5-18 (S14P31A206-516) — zones[].points 직선화 후처리.
+        # rectifier import 실패 시 graceful — 그대로 반환 (정책: production 무영향).
+        try:
+            from ml.serve.polygon_rectifier import refine_polygon_json
+        except ImportError as exc:   # pragma: no cover - dep import 실패는 환경 문제
+            log.warning(
+                "polygon_rectifier import 실패: %s. raw polygon_json fallback.", exc
+            )
+            return polygon_json
+        return refine_polygon_json(polygon_json)
 
     @staticmethod
     def _to_polygon_json(result: Any) -> dict:

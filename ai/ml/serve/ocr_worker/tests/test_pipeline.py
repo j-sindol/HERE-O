@@ -261,3 +261,89 @@ def test_process_str_polygons_not_in_zones(monkeypatch):
     assert out["zones"][0]["rawClassName"] == "bedroom"
     # rawPreview 의 STR polygon 은 그대로 보존
     assert out["rawPreview"]["regions"][0]["polygons"]["STR"][0]["class_name"] == "wall"
+
+
+# ─── (8) 5-18 polygon rectifier 통합 (S14P31A206-516) ──────────────────────
+
+
+def _noisy_rectangle_points() -> list[list[float]]:
+    """1~3 px wiggling 사각형 (16 vertex). 5-18 후처리로 4 vertex 정사각형 예상."""
+    return [
+        [10, 10], [55, 11], [100, 9], [150, 10], [199, 10.5],
+        [200, 60], [199.5, 110], [200, 160],
+        [199, 199], [150, 198.5], [100, 200], [50, 199.2], [11, 200],
+        [10, 150], [10.5, 100], [9.5, 50],
+    ]
+
+
+def test_process_applies_rectifier_to_noisy_polygon(monkeypatch):
+    """5-18 — process() 출력의 zones[].points 가 후처리 직선화 결과여야 함."""
+    spa = _spa("bedroom", 5, _noisy_rectangle_points(),
+               semantic_label="lecture_room",
+               semantic_label_source="ocr_text_match",
+               semantic_label_confidence=0.86)
+    pr = _preview_result([spa], height=200, width=200)
+
+    p = _make_pipeline_with_stubs(monkeypatch, pr)
+    out = p.process(Path("dummy.png"))
+
+    pts = out["zones"][0]["points"]
+    # 입력 vertex 16 → 후처리 후 < 16 (직선화로 collinear / dedup 진행)
+    assert len(pts) < 16
+    # 4-vertex 정사각형 근처로 수렴
+    assert len(pts) <= 6
+    # rawClassName / rawClassId 보존
+    assert out["zones"][0]["rawClassName"] == "bedroom"
+    assert out["zones"][0]["rawClassId"] == 5
+
+
+def test_process_fallback_zone_returns_original_points(monkeypatch):
+    """후처리 fallback 발생 zone 도 valid polygon_json 으로 반환되어야 함.
+    hourglass (self-intersection) 입력 → fallback → 원본 그대로."""
+    hourglass = [[10, 10], [90, 90], [90, 10], [10, 90]]
+    spa = _spa("other", 12, hourglass)
+    pr = _preview_result([spa], height=100, width=100)
+
+    p = _make_pipeline_with_stubs(monkeypatch, pr)
+    out = p.process(Path("dummy.png"))
+
+    # fallback — 원본 그대로
+    assert out["zones"][0]["points"] == hourglass
+    # 전체 payload 는 valid (다른 필드 보존)
+    assert out["schemaVersion"] == "floorplan_polygon_v2"
+    assert out["zones"][0]["rawClassName"] == "other"
+
+
+def test_process_no_production_trace_keys_added(monkeypatch):
+    """5-18 production 정책 — pointsOriginal / refineSource 등 추가 키 0."""
+    spa = _spa("bedroom", 5, _noisy_rectangle_points(),
+               semantic_label="lecture_room")
+    pr = _preview_result([spa], height=200, width=200)
+
+    p = _make_pipeline_with_stubs(monkeypatch, pr)
+    out = p.process(Path("dummy.png"))
+
+    z = out["zones"][0]
+    assert "pointsOriginal" not in z
+    assert "refineSource" not in z
+    assert "rulesApplied" not in z
+    # 기존 5-13c 필드만 존재
+    assert set(z.keys()) == {
+        "id", "label", "points", "source", "confidence",
+        "rawClassName", "rawClassId", "regionId",
+        "matchedText", "matchedAlias",
+    }
+
+
+def test_process_rawpreview_unchanged_after_rectifier(monkeypatch):
+    """rawPreview 는 후처리에 의해 수정되지 않음 (5-13 trace 그대로 보존)."""
+    spa = _spa("bedroom", 5, _noisy_rectangle_points())
+    pr = _preview_result([spa], height=200, width=200)
+
+    p = _make_pipeline_with_stubs(monkeypatch, pr)
+    out = p.process(Path("dummy.png"))
+
+    # rawPreview 의 SPA polygon 은 noisy 원본 그대로 (rectifier 가 zones 만 건드림)
+    rp_spa = out["rawPreview"]["regions"][0]["polygons"]["SPA"][0]
+    assert rp_spa["points"] == _noisy_rectangle_points()
+    assert rp_spa["class_name"] == "bedroom"

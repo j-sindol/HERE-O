@@ -1,0 +1,32 @@
+{
+  "_doc": "5-18 fixture — 후처리 결과가 self-intersection 발생하도록 hourglass 형태 입력. fallback 트리거 검증.",
+  "schemaVersion": "floorplan_polygon_v2",
+  "width": 100,
+  "height": 100,
+  "zones": [
+    {
+      "id": "region_0:spa:0",
+      "label": "test_self_intersect",
+      "points": [
+        [10, 10],
+        [90, 90],
+        [90, 10],
+        [10, 90]
+      ],
+      "source": "spa_model_fallback",
+      "confidence": 0.5,
+      "rawClassName": "other",
+      "rawClassId": 12,
+      "regionId": "region_0",
+      "matchedText": null,
+      "matchedAlias": null
+    }
+  ],
+  "rawPreview": {
+    "source_image": "/tmp/synthetic_si.png",
+    "original_shape": [100, 100, 3],
+    "is_multi_unit": false,
+    "regions": [],
+    "split_algorithm": "single_region"
+  }
+}

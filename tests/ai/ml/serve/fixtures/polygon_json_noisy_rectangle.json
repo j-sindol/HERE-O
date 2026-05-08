@@ -1,0 +1,45 @@
+{
+  "_doc": "5-18 fixture — 1~3 px wiggling 사각형. 후처리 결과 = 4 vertex 정사각형, area drift < 1%.",
+  "schemaVersion": "floorplan_polygon_v2",
+  "width": 200,
+  "height": 200,
+  "zones": [
+    {
+      "id": "region_0:spa:0",
+      "label": "lecture_room",
+      "points": [
+        [10, 10],
+        [55, 11],
+        [100, 9],
+        [150, 10],
+        [199, 10.5],
+        [200, 60],
+        [199.5, 110],
+        [200, 160],
+        [199, 199],
+        [150, 198.5],
+        [100, 200],
+        [50, 199.2],
+        [11, 200],
+        [10, 150],
+        [10.5, 100],
+        [9.5, 50],
+        [10, 11]
+      ],
+      "source": "ocr_text_match",
+      "confidence": 0.86,
+      "rawClassName": "bedroom",
+      "rawClassId": 5,
+      "regionId": "region_0",
+      "matchedText": "강의장",
+      "matchedAlias": "강의장"
+    }
+  ],
+  "rawPreview": {
+    "source_image": "/tmp/synthetic.png",
+    "original_shape": [200, 200, 3],
+    "is_multi_unit": false,
+    "regions": [],
+    "split_algorithm": "single_region"
+  }
+}
