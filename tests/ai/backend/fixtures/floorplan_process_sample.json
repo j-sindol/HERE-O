@@ -1,0 +1,9 @@
+{
+  "schema_version": "1.0.0",
+  "floor_plan_id": 42,
+  "building_id": 7,
+  "s3_image_key": "floor_plans/42/plan.png",
+  "requested_at": "2026-05-06T12:34:56+00:00",
+  "s3_image_url": "https://example.s3.ap-northeast-2.amazonaws.com/floor_plans/42/plan.png",
+  "s3ImageUrl": "https://example.s3.ap-northeast-2.amazonaws.com/floor_plans/42/plan.png"
+}
