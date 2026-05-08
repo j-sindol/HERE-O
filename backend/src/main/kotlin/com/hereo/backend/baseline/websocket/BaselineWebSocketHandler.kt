@@ -219,12 +219,20 @@ class BaselineWebSocketHandler(
         }
 
         // baseline.compute MQ 발행
+        val s3Url = runCatching {
+            baselineCsiS3Uploader.generatePresignedGetUrl(state.s3Key)
+        }.getOrElse {
+            log.warn("presigned URL 생성 실패: s3Key={}", state.s3Key, it)
+            ""
+        }
+
         runCatching {
             baselineComputeProducer.publish(
                 BaselineComputeMessage(
                     sessionId = state.sessionId,
                     homeId = state.homeId,
                     s3RawCsiKey = state.s3Key,
+                    s3RawCsiUrl = s3Url,
                     nFrames = state.receivedFrameCount.get(),
                     nNodes = state.nNodes,
                     nSubcarriers = state.nSubcarriers,

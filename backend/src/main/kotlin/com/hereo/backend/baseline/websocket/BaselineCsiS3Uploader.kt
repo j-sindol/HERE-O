@@ -12,11 +12,16 @@ import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload
 import software.amazon.awssdk.services.s3.model.CompletedPart
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest
 import software.amazon.awssdk.services.s3.model.UploadPartRequest
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest
+import software.amazon.awssdk.services.s3.model.GetObjectRequest
+import java.time.Duration
 import java.util.UUID
 
 @Component
 class BaselineCsiS3Uploader(
     private val s3Client: S3Client,
+    private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
 ) {
     private val log = LoggerFactory.getLogger(BaselineCsiS3Uploader::class.java)
@@ -106,6 +111,17 @@ class BaselineCsiS3Uploader(
         )
         log.info("multipart completed: s3Key={}, parts={}", s3Key, sortedParts.size)
     }
+
+    /** Multipart Complete 후 presigned GET URL 생성 (유효 1시간) */
+    fun generatePresignedGetUrl(s3Key: String): String =
+        s3Presigner.presignGetObject(
+            GetObjectPresignRequest.builder()
+                .signatureDuration(Duration.ofHours(1))
+                .getObjectRequest(
+                    GetObjectRequest.builder().bucket(bucket).key(s3Key).build()
+                )
+                .build()
+        ).url().toString()
 
     /** WebSocket 비정상 종료 시 Multipart Abort */
     fun abortMultipart(s3Key: String, uploadId: String) {

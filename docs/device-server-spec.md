@@ -772,10 +772,13 @@ EC2가 WebSocket 세션 종료 시 발행. Raw CSI는 **S3 (`baseline/{homeId}/{
 | `session_id` | string | WebSocket 세션 ID |
 | `home_id` | string | 세대 ID |
 | `s3_raw_csi_key` | string | S3 오브젝트 키 (`baseline/{homeId}/{sessionId}/raw_csi.jsonl`) |
+| `s3_raw_csi_url` | string | S3 pre-signed GET URL (유효 1시간) — GPU 가 이 URL 로 JSONL 다운로드 |
 | `n_frames` | integer | 총 수신 프레임 수 |
 | `n_nodes` | integer | ESP 노드 수 |
 | `n_subcarriers` | integer | 서브캐리어 수 |
 | `requested_at` | string | UTC 타임스탬프 |
+
+> **GPU → S3 접근**: `s3_raw_csi_url` 은 서명된 임시 URL 이므로 GPU 서버에 AWS 자격증명이 없어도 HTTP GET 으로 JSONL 파일을 내려받을 수 있다. MQ 메시지 수신 즉시 다운로드한다고 가정하므로 1시간 유효.
 
 #### S3 파일 형식 (JSONL)
 
@@ -793,6 +796,7 @@ EC2가 WebSocket 세션 종료 시 발행. Raw CSI는 **S3 (`baseline/{homeId}/{
   "session_id": "a3f2c1d8-9b5e-4f23-8c11-7e6a9d4f5b21",
   "home_id": "HOME-101-1201",
   "s3_raw_csi_key": "baseline/HOME-101-1201/a3f2c1d8-9b5e-4f23-8c11-7e6a9d4f5b21/raw_csi.jsonl",
+  "s3_raw_csi_url": "https://hereo-bucket.s3.ap-northeast-2.amazonaws.com/baseline/HOME-101-1201/.../raw_csi.jsonl?X-Amz-Algorithm=...",
   "n_frames": 11997,
   "n_nodes": 4,
   "n_subcarriers": 56,
