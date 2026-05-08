@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -54,13 +55,23 @@ class OcrResultPublishError(Exception):
 class OcrResultProducer:
     """ocr.result STOMP destination publisher."""
 
-    def __init__(self, settings: WssSettings, *, _connection=None) -> None:
+    def __init__(
+        self,
+        settings: WssSettings,
+        *,
+        _connection=None,
+        publish_attempts: int = 3,
+        retry_delay_sec: float = 0.2,
+    ) -> None:
         self.settings = settings
         self._connection = _connection
+        self.publish_attempts = max(1, publish_attempts)
+        self.retry_delay_sec = max(0.0, retry_delay_sec)
 
     def _connection_lazy(self):
-        if self._connection is not None:
+        if self._connection is not None and self._is_connected(self._connection):
             return self._connection
+        self._drop_connection()
         conn = _make_wss_connection(self.settings)
         # (heartbeats 는 _make_wss_connection 의 Connection 생성자에 설정됨)
         conn.connect(
@@ -72,6 +83,23 @@ class OcrResultProducer:
         self._connection = conn
         return self._connection
 
+    @staticmethod
+    def _is_connected(conn) -> bool:
+        try:
+            return bool(conn.is_connected())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _drop_connection(self) -> None:
+        conn = self._connection
+        self._connection = None
+        if conn is None:
+            return
+        try:
+            conn.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+
     def publish(self, message: OcrResultMessage) -> None:
         """OcrResultMessage → JSON → STOMP SEND.
 
@@ -80,19 +108,43 @@ class OcrResultProducer:
         - datetime ISO 8601
         """
         body = self._serialize(message)
-        try:
-            conn = self._connection_lazy()
-            conn.send(
-                destination=self.settings.ocr_result_destination,
-                body=body,
-                content_type="application/json",
-                headers={"persistent": "true"},
-            )
-        except Exception as exc:  # noqa: BLE001
+        last_exc: Exception | None = None
+        for attempt in range(1, self.publish_attempts + 1):
+            try:
+                conn = self._connection_lazy()
+                conn.send(
+                    destination=self.settings.ocr_result_destination,
+                    body=body,
+                    content_type="application/json",
+                    headers={"persistent": "true"},
+                )
+                last_exc = None
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_exc = exc
+                self._drop_connection()
+                if attempt >= self.publish_attempts:
+                    break
+                log.warning(
+                    "ocr.result publish retry: floor_plan_id=%d status=%s "
+                    "attempt=%d/%d destination=%s cause=%s: %s",
+                    message.floor_plan_id,
+                    message.status,
+                    attempt + 1,
+                    self.publish_attempts,
+                    self.settings.ocr_result_destination,
+                    type(exc).__name__,
+                    exc,
+                )
+                if self.retry_delay_sec:
+                    time.sleep(self.retry_delay_sec)
+
+        if last_exc is not None:
             raise OcrResultPublishError(
                 f"STOMP publish fail: destination={self.settings.ocr_result_destination!r} "
-                f"cause={type(exc).__name__}: {exc}"
-            ) from exc
+                f"attempts={self.publish_attempts} "
+                f"cause={type(last_exc).__name__}: {last_exc}"
+            ) from last_exc
         log.info(
             "ocr.result publish ok: floor_plan_id=%d status=%s "
             "(polygon_json=%s, mongo_doc_id=%s)",

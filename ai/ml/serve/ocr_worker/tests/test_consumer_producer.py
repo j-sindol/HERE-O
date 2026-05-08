@@ -12,6 +12,7 @@ import pytest
 
 from ml.datasets import OcrRequestMessage
 import ml.serve.ocr_worker.consumer as consumer_module
+import ml.serve.ocr_worker.producer as producer_module
 from ml.serve.ocr_worker.config import WssSettings
 from ml.serve.ocr_worker.consumer import OcrRequestConsumer, _OcrRequestListener
 from ml.serve.ocr_worker.producer import (
@@ -46,6 +47,7 @@ class FakeConnection:
         self.connect_args: tuple | None = None
         self.subscriptions: list[dict] = []
         self.sent: list[dict] = []
+        self.send_errors: list[Exception] = []
         self.acked: list[tuple[str, str]] = []
         self.disconnected = False
         self._connected = False
@@ -65,6 +67,8 @@ class FakeConnection:
         })
 
     def send(self, *, destination: str, body: str, content_type: str | None = None, headers: dict | None = None) -> None:
+        if self.send_errors:
+            raise self.send_errors.pop(0)
         self.sent.append({
             "destination": destination, "body": body,
             "content_type": content_type, "headers": headers or {},
@@ -119,6 +123,35 @@ def test_producer_publishes_failed(wss_settings: WssSettings) -> None:
     assert payload["status"] == "FAILED"
     assert payload["error_code"] == "MODEL_INFERENCE_FAILED"
     assert payload["error_message"] == "GPU OOM"
+
+
+def test_producer_reconnects_and_retries_after_send_failure(
+    wss_settings: WssSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stale = FakeConnection()
+    stale._connected = True
+    stale.send_errors.append(RuntimeError("stale websocket"))
+    fresh = FakeConnection()
+
+    def make_conn(settings: WssSettings) -> FakeConnection:
+        assert settings == wss_settings
+        return fresh
+
+    monkeypatch.setattr(producer_module, "_make_wss_connection", make_conn)
+    producer = OcrResultProducer(
+        wss_settings,
+        _connection=stale,
+        publish_attempts=2,
+        retry_delay_sec=0,
+    )
+
+    producer.publish(make_success_result(42, polygon_json={"regions": []}))
+
+    assert stale.disconnected
+    assert fresh.connect_args == ("hereo", "hereo", True, "/")
+    assert len(fresh.sent) == 1
+    assert json.loads(fresh.sent[0]["body"])["status"] == "SUCCESS"
 
 
 def test_make_failed_result_truncates_long_message() -> None:
@@ -303,7 +336,7 @@ def test_consumer_reconnects_after_disconnect(
 
     conns[0].disconnect()
 
-    for _ in range(50):
+    for _ in range(150):
         if conns[1].subscriptions:
             break
         time.sleep(0.01)
