@@ -118,6 +118,12 @@ FRAME_COMPLETE_ROTATE_COUNT = int(os.getenv("FRAME_COMPLETE_ROTATE_COUNT", "1"))
 TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
 # ESP reboot + AP handoff + wlan0 reconnect 에 필요한 여유 시간
 TX_REBOOT_BUDGET_S = int(os.getenv("TX_REBOOT_BUDGET_S", "15"))
+ROLE_SWITCH_NODE_TIMEOUT_SECS = float(
+    os.getenv(
+        "ROLE_SWITCH_NODE_TIMEOUT_SECS",
+        str(max(NODE_TIMEOUT_SECS, TX_REBOOT_BUDGET_S + 12)),
+    )
+)
 
 # Compatibility aliases for the refactored gateway modules.
 CSI_PORT = CSI_UDP_PORT
