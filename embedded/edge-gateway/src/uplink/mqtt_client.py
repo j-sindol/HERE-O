@@ -168,6 +168,8 @@ class MQTTClient:
         mode = data.get("mode", "")
         if not cmd and not mode:
             return
+        if mode == "BASELINE_LEARNING":
+            self.state.set_baseline_trigger(data.get("trigger"))
         if not self.state.transition(cmd, mode):
             log.warning("invalid command/mode: %s/%s - ignored", cmd, mode)
             return

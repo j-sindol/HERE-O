@@ -22,6 +22,7 @@ class State:
         self.home_id: str | None = None
         self.mode: Mode = Mode.IDLE
         self._home_event = asyncio.Event()
+        self._baseline_trigger: str = "INSTALL"
         self._baseline_tx_order: list[str] = []
         self._baseline_current_tx_mac: str | None = None
         self._baseline_cycle_index: int = 1
@@ -40,6 +41,10 @@ class State:
         if self.mode == Mode.IDLE:
             self.reset_baseline_cycle()
         return True
+
+    def set_baseline_trigger(self, trigger: str | None) -> None:
+        normalized = str(trigger or "").strip().upper()
+        self._baseline_trigger = normalized or "INSTALL"
 
     @property
     def is_scanning(self) -> bool:
@@ -93,3 +98,7 @@ class State:
     @property
     def baseline_current_tx_mac(self) -> str | None:
         return self._baseline_current_tx_mac
+
+    @property
+    def baseline_trigger(self) -> str:
+        return self._baseline_trigger

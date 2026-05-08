@@ -11,6 +11,8 @@
 typedef struct {
     uint8_t rx_mac[6];                   // this node's canonical MAC
     uint8_t tx_mac[6];                   // TX AP BSSID (802.11 addr2)
+    uint8_t rx_antenna_index;            // active RX antenna index reported by Wi-Fi metadata
+    uint8_t n_antennas;                  // CSI capture chain count for this frame
     int8_t  rssi;
     int8_t  noise_floor;
     uint16_t sequence_number;

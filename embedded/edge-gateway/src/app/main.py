@@ -222,7 +222,7 @@ async def main():
                 tx_node.mac if tx_node else None,
             )
             _reset_frame_rotation(tx_node.mac if tx_node else None)
-            asyncio.create_task(_run_baseline(state, ws_queue))
+            asyncio.create_task(_run_baseline(state, registry, ws_queue))
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             if not pairing.has_initial_tx:
                 log.warning("%s start ignored: initial TX not selected yet", new_mode)
@@ -437,8 +437,12 @@ def _drain_queue(q: asyncio.Queue) -> None:
             break
 
 
-async def _run_baseline(state: State, ws_queue: asyncio.Queue):
-    uploader = BaselineUploader(state)
+async def _run_baseline(
+    state: State,
+    registry: NodeRegistry,
+    ws_queue: asyncio.Queue,
+):
+    uploader = BaselineUploader(state, registry)
     await uploader.run(ws_queue)
     state.transition("STOP_SCAN", "IDLE")
     log.info("baseline session complete - mode -> IDLE")
