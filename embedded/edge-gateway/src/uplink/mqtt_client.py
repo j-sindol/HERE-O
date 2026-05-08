@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 
 OnModeChange = Callable[[str], Awaitable[None]]
 OnLayoutUpdate = Callable[[dict], None]
+OnEspOn = Callable[[], Awaitable[None]]
 
 
 def _ts() -> str:
@@ -30,12 +31,14 @@ class MQTTClient:
         loop: asyncio.AbstractEventLoop,
         on_mode_change: OnModeChange | None = None,
         on_layout_update: OnLayoutUpdate | None = None,
+        on_esp_on: OnEspOn | None = None,
     ):
         self.state = state
         self.node_tracker = node_tracker
         self._loop = loop
         self._on_mode_change = on_mode_change
         self._on_layout_update = on_layout_update
+        self._on_esp_on = on_esp_on
 
         self.baseline: dict | None = load_baseline()
         self.layout: dict | None = None
@@ -83,6 +86,7 @@ class MQTTClient:
                     (f"hereo/{hid}/control/system", 1),
                     (f"hereo/{hid}/control/baseline", 1),
                     (f"hereo/{hid}/control/layout", 1),
+                    (f"hereo/{hid}/control/esp/on", 1),
                 ]
             )
             log.info("re-subscribed to control topics (home_id=%s)", hid)
@@ -111,6 +115,8 @@ class MQTTClient:
             await self._handle_baseline(data)
         elif hid and topic == f"hereo/{hid}/control/layout":
             await self._handle_layout(data)
+        elif hid and topic == f"hereo/{hid}/control/esp/on":
+            await self._handle_esp_on()
 
     async def _handle_home_assignment(self, data: dict):
         hid = data.get("home_id")
@@ -124,6 +130,7 @@ class MQTTClient:
                 (f"hereo/{hid}/control/system", 1),
                 (f"hereo/{hid}/control/baseline", 1),
                 (f"hereo/{hid}/control/layout", 1),
+                (f"hereo/{hid}/control/esp/on", 1),
             ]
         )
         log.info("home_id -> %s", hid)
@@ -154,6 +161,11 @@ class MQTTClient:
         save_layout(data)
         if self._on_layout_update:
             self._on_layout_update(data)
+
+    async def _handle_esp_on(self):
+        log.info("esp/on received — turning relay ON")
+        if self._on_esp_on:
+            await self._on_esp_on()
 
     def publish_healthcheck(self):
         hid = self.state.home_id
