@@ -196,7 +196,7 @@ class PairingManager:
         esp_num = len(self._assigned) + 1
         self._assigned[esp_num] = mac
         self._registry.assign_esp_num(mac, esp_num)
-        self._pending_button_macs.discard(mac)
+        self._pending_button_macs.pop(mac, None)
         log.info("paired esp_num=%d -> mac=%s", esp_num, mac)
         self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
         save_pairing(self._home_id, self._assigned)
