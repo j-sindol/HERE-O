@@ -30,7 +30,7 @@ import { getBaseline } from '@/features/building-install/api/getBaseline'
 import { getBaselineHistory } from '@/features/building-install/api/getBaselineHistory'
 import { startRescue } from '@/features/building-install/api/startRescue'
 import { powerOnEsp } from '@/features/building-install/api/powerOnEsp'
-import { type DraftEspNode } from './components/EspPlacementCanvas'
+import { EspPlacementCanvas, type DraftEspNode } from './components/EspPlacementCanvas'
 import { Esp3DPlacementCanvas } from './components/Esp3DPlacementCanvas'
 import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
 import type {
@@ -167,7 +167,6 @@ type InstallViewProps = {
 
 function InstallView({ detail, onRefresh }: InstallViewProps) {
   const [selectedFloor, setSelectedFloor] = useState<number>(detail.floors[0]?.floorNumber ?? 0)
-  const [planCategory, setPlanCategory] = useState<FloorPlanCategory>('FLOOR')
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null)
   const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null)
   const [espEditHomeId, setEspEditHomeId] = useState<string | null>(null)
@@ -182,7 +181,6 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
   const floor = detail.floors.find((f) => f.floorNumber === selectedFloor) ?? detail.floors[0]
   const floorPlanEntries = Object.values(detail.floorPlans)
   const homePlanEntries = Object.values(detail.homePlans)
-  const currentEntries = planCategory === 'FLOOR' ? floorPlanEntries : homePlanEntries
 
   function handleFloorSelect(floorNumber: number) {
     setSelectedFloor(floorNumber)
@@ -193,51 +191,57 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
 
   return (
     <div className="flex flex-1 flex-col gap-8">
-      {/* Section 1: Floor Plan Upload */}
+      {/* Section 1: Floor Plan Upload — 층/집 도면 좌우 분할 */}
       <section className="flex flex-col gap-3">
         <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
           도면 관리
         </h3>
-
-        <div className="flex gap-0 border-b border-border-subtle">
-          {(['FLOOR', 'HOME'] as const).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setPlanCategory(cat)}
-              className={`-mb-px border-b-2 px-4 py-1.5 text-[12px] font-semibold transition ${
-                planCategory === cat
-                  ? 'border-action-secondary text-action-secondary'
-                  : 'border-transparent text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              {cat === 'FLOOR' ? '층 도면' : '집 도면'}
-            </button>
-          ))}
-        </div>
-
-        {currentEntries.length > 0 && (
-          <div className="flex flex-col gap-1">
-            <span className="text-[11px] text-text-muted">등록된 타입</span>
-            <div className="flex flex-wrap gap-2">
-              {currentEntries.map((plan) => (
-                <span
-                  key={plan.floorPlanId}
-                  className="rounded border border-border-subtle bg-surface-base px-2 py-0.5 font-mono text-[11px] text-text-secondary"
-                >
-                  {planCategory === 'FLOOR' ? 'FP' : 'HP'}-{detail.buildingId}-{plan.typeCode}
-                </span>
-              ))}
-            </div>
+        <div className="grid grid-cols-2 gap-4">
+          {/* 왼쪽: 층 도면 */}
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-semibold text-text-secondary">층 도면</span>
+            {floorPlanEntries.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {floorPlanEntries.map((plan) => (
+                  <span
+                    key={plan.floorPlanId}
+                    className="rounded border border-border-subtle bg-surface-base px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                  >
+                    FP-{detail.buildingId}-{plan.typeCode}
+                  </span>
+                ))}
+              </div>
+            )}
+            <FloorPlanUploadCard
+              buildingId={detail.buildingId}
+              category="FLOOR"
+              label="층 도면 업로드"
+              onUploaded={onRefresh}
+            />
           </div>
-        )}
-
-        <FloorPlanUploadCard
-          buildingId={detail.buildingId}
-          category={planCategory}
-          label={`${planCategory === 'FLOOR' ? '층 도면' : '집 도면'} 업로드`}
-          onUploaded={onRefresh}
-        />
+          {/* 오른쪽: 집 도면 */}
+          <div className="flex flex-col gap-2">
+            <span className="text-[12px] font-semibold text-text-secondary">집 도면</span>
+            {homePlanEntries.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {homePlanEntries.map((plan) => (
+                  <span
+                    key={plan.floorPlanId}
+                    className="rounded border border-border-subtle bg-surface-base px-2 py-0.5 font-mono text-[11px] text-text-secondary"
+                  >
+                    HP-{detail.buildingId}-{plan.typeCode}
+                  </span>
+                ))}
+              </div>
+            )}
+            <FloorPlanUploadCard
+              buildingId={detail.buildingId}
+              category="HOME"
+              label="집 도면 업로드"
+              onUploaded={onRefresh}
+            />
+          </div>
+        </div>
       </section>
 
       {/* Section 2: Floor mapping [304 + 305] */}
@@ -1164,6 +1168,7 @@ function EspPlacementPanel({
       null)
     : null
 
+  const [espRenderMode, setEspRenderMode] = useState<'2d' | '3d'>('2d')
   const [draftNodes, setDraftNodes] = useState<DraftEspNode[]>([])
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
   const [pendingUpdates, setPendingUpdates] = useState<Map<number, { x: number; y: number }>>(
@@ -1243,23 +1248,47 @@ function EspPlacementPanel({
         </button>
       </div>
 
-      <p className="text-[11px] text-text-muted">
-        도면 클릭 → 새 ESP 추가(파란 점). 기존 ESP(주황 점)는 드래그해서 위치 수정.
-      </p>
+      <div className="flex items-center justify-between">
+        <p className="text-[11px] text-text-muted">
+          도면 클릭 → ESP 추가(파란). 주황 점 드래그 → 위치 수정.
+        </p>
+        <button
+          type="button"
+          onClick={() => setEspRenderMode((m) => (m === '2d' ? '3d' : '2d'))}
+          className="rounded border border-border-subtle bg-surface-panel/80 px-2 py-0.5 text-[11px] text-text-secondary hover:border-action-primary hover:text-action-primary"
+        >
+          {espRenderMode === '3d' ? '2D' : '3D'}
+        </button>
+      </div>
 
       <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-        <Esp3DPlacementCanvas
-          polygonJson={polygonJson}
-          existingNodes={home.espNodes}
-          draftNodes={draftNodes}
-          selectedDraftId={selectedDraftId}
-          onAddNode={handleAddNode}
-          onSelectDraft={setSelectedDraftId}
-          onRemoveDraft={removeDraft}
-          onUpdateExistingNode={(espNum, x, y) => {
-            setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
-          }}
-        />
+        {espRenderMode === '2d' ? (
+          <EspPlacementCanvas
+            polygonJson={polygonJson}
+            existingNodes={home.espNodes}
+            draftNodes={draftNodes}
+            selectedDraftId={selectedDraftId}
+            onAddNode={handleAddNode}
+            onSelectDraft={setSelectedDraftId}
+            onRemoveDraft={removeDraft}
+            onUpdateExistingNode={(espNum, x, y) => {
+              setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
+            }}
+          />
+        ) : (
+          <Esp3DPlacementCanvas
+            polygonJson={polygonJson}
+            existingNodes={home.espNodes}
+            draftNodes={draftNodes}
+            selectedDraftId={selectedDraftId}
+            onAddNode={handleAddNode}
+            onSelectDraft={setSelectedDraftId}
+            onRemoveDraft={removeDraft}
+            onUpdateExistingNode={(espNum, x, y) => {
+              setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
+            }}
+          />
+        )}
       </div>
 
       {draftNodes.length > 0 && (
@@ -1606,6 +1635,11 @@ type FloorViewProps = {
 
 function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorViewProps) {
   const { mode: renderMode, toggle: toggleRenderMode } = useRenderMode()
+  const [modalOpen, setModalOpen] = useState(false)
+  const [modalRenderMode, setModalRenderMode] = useState<'2d' | '3d'>('3d')
+  const [modalHomePlan, setModalHomePlan] = useState<FloorPlanPolygonJson>(null)
+  const [modalHomeLabel, setModalHomeLabel] = useState('')
+
   const floorPlan = floor.floorPlanRef ? detail.floorPlans[floor.floorPlanRef] : null
 
   const zoneStatuses: ZoneStatus[] = floor.homes
@@ -1615,7 +1649,6 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       status: (h.liveState?.status ?? 'UNKNOWN') as LiveStatus,
     }))
 
-  // RESCUE: non-target zones (liveState=null) are dimmed on the floor plan
   const dimmedZoneIds =
     mode === 'RESCUE'
       ? floor.homes
@@ -1627,10 +1660,18 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
   const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
   const homePlan = selectedHome?.homePlanRef ? detail.homePlans[selectedHome.homePlanRef] : null
 
+  function openModal(polygonJson: FloorPlanPolygonJson, label: string) {
+    setModalHomePlan(polygonJson)
+    setModalHomeLabel(label)
+    setModalOpen(true)
+  }
+
   function handleZoneClick(zoneId: string) {
     const home = homeByZone.get(zoneId)
     if (!home) return
     onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)
+    const plan = home.homePlanRef ? detail.homePlans[home.homePlanRef] : null
+    if (plan?.polygonJson) openModal(plan.polygonJson, home.homeNumber)
   }
 
   return (
@@ -1682,7 +1723,57 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
 
       {/* HOME plan detail panel */}
       {selectedHome && (
-        <HomePlanPanel home={selectedHome} homePlan={homePlan?.polygonJson ?? null} />
+        <HomePlanPanel
+          home={selectedHome}
+          homePlan={homePlan?.polygonJson ?? null}
+          onOpenModal={() =>
+            homePlan?.polygonJson && openModal(homePlan.polygonJson, selectedHome.homeNumber)
+          }
+        />
+      )}
+
+      {/* HOME plan modal */}
+      {modalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+          onClick={() => setModalOpen(false)}
+        >
+          <div
+            className="relative flex w-[70vw] flex-col gap-3 rounded-xl border border-border-default bg-surface-raised p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal header */}
+            <div className="flex items-center justify-between">
+              <span className="text-[15px] font-semibold text-text-primary">
+                {modalHomeLabel} — 집 도면
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalRenderMode((m) => (m === '2d' ? '3d' : '2d'))}
+                  className="rounded border border-border-subtle px-2 py-0.5 text-[12px] text-text-secondary hover:border-action-primary hover:text-action-primary"
+                >
+                  {modalRenderMode === '3d' ? '2D' : '3D'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="text-[20px] leading-none text-text-muted hover:text-text-secondary"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            {/* Canvas */}
+            <div className="aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
+              {modalRenderMode === '3d' ? (
+                <FloorPlan3D polygonJson={modalHomePlan} className="h-full w-full" />
+              ) : (
+                <FloorPlanCanvas polygonJson={modalHomePlan} className="h-full w-full" />
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )
@@ -1694,9 +1785,10 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
 type HomePlanPanelProps = {
   home: Home
   homePlan: FloorPlanPolygonJson
+  onOpenModal?: () => void
 }
 
-function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
+function HomePlanPanel({ home, homePlan, onOpenModal }: HomePlanPanelProps) {
   return (
     <div className="flex w-72 flex-shrink-0 flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4">
       <div className="flex items-center justify-between">
@@ -1708,14 +1800,21 @@ function HomePlanPanel({ home, homePlan }: HomePlanPanelProps) {
         )}
       </div>
 
-      {/* HOME plan canvas */}
+      {/* HOME plan canvas — 클릭 시 모달 */}
       {homePlan ? (
-        <div className="aspect-square w-full overflow-hidden rounded border border-border-subtle">
+        <div
+          className="relative aspect-square w-full cursor-pointer overflow-hidden rounded border border-border-subtle"
+          onClick={onOpenModal}
+          title="클릭하면 크게 볼 수 있습니다"
+        >
           <FloorPlan3D
             polygonJson={homePlan}
             liveState={home.liveState}
             className="h-full w-full"
           />
+          <div className="absolute bottom-1 right-1 rounded bg-black/40 px-1.5 py-0.5 text-[10px] text-white/70">
+            클릭하여 확대
+          </div>
         </div>
       ) : (
         <div className="flex aspect-square w-full items-center justify-center rounded border border-border-subtle text-[12px] text-text-muted">
