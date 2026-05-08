@@ -8,7 +8,6 @@
 #include "nvs_flash.h"
 #include "mqtt_client.h"
 #include "esp_crt_bundle.h"
-#include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
@@ -29,31 +28,11 @@ static char s_home_id[64] = CONFIG_MQTT_DEFAULT_HOME_ID;
 static bool s_mqtt_connected = false;
 static bool s_home_assigned  = false; /* true only after server sends home-assignment */
 static bool s_fire_active = false; /* true while temp is above threshold — prevents re-send */
-static char s_esp_on_topic[128] = ""; /* hereo/{home_id}/control/esp/on */
 
 static const char *s_ssid_list[]     = { CONFIG_WIFI_SSID,  CONFIG_WIFI_SSID2  };
 static const char *s_pass_list[]     = { CONFIG_WIFI_PASSWORD, CONFIG_WIFI_PASSWORD2 };
 static int         s_wifi_idx        = 0; /* which SSID we're currently trying */
 static int         s_retry_count     = 0;
-
-static void relay_on(void)
-{
-    gpio_set_level(CONFIG_RELAY_GPIO_NUM, 1);
-    ESP_LOGI(TAG, "Relay ON (GPIO %d)", CONFIG_RELAY_GPIO_NUM);
-}
-
-static void relay_gpio_init(void)
-{
-    gpio_config_t io_conf = {
-        .pin_bit_mask = (1ULL << CONFIG_RELAY_GPIO_NUM),
-        .mode         = GPIO_MODE_OUTPUT,
-        .pull_up_en   = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type    = GPIO_INTR_DISABLE,
-    };
-    gpio_config(&io_conf);
-    gpio_set_level(CONFIG_RELAY_GPIO_NUM, 0);
-}
 
 static void make_serial(void)
 {
@@ -195,11 +174,6 @@ static void handle_home_assignment(const char *data, int data_len)
     s_home_id[len] = '\0';
     s_home_assigned = true;
     ESP_LOGI(TAG, "home_id assigned: %s", s_home_id);
-
-    snprintf(s_esp_on_topic, sizeof(s_esp_on_topic),
-             "hereo/%s/control/esp/on", s_home_id);
-    esp_mqtt_client_subscribe(s_mqtt, s_esp_on_topic, 1);
-    ESP_LOGI(TAG, "Subscribed: %s", s_esp_on_topic);
 }
 
 static void on_mqtt_event(void *arg, esp_event_base_t base,
@@ -225,17 +199,11 @@ static void on_mqtt_event(void *arg, esp_event_base_t base,
         break;
 
     case MQTT_EVENT_DATA: {
-        char topic[128];
+        char topic[96];
         snprintf(topic, sizeof(topic), "hereo/device/%s/home-assignment", s_serial);
         if (ev->topic_len == (int)strlen(topic) &&
             strncmp(ev->topic, topic, ev->topic_len) == 0) {
             handle_home_assignment(ev->data, ev->data_len);
-            break;
-        }
-        if (s_esp_on_topic[0] != '\0' &&
-            ev->topic_len == (int)strlen(s_esp_on_topic) &&
-            strncmp(ev->topic, s_esp_on_topic, ev->topic_len) == 0) {
-            relay_on();
         }
         break;
     }
@@ -272,7 +240,6 @@ static void uplink_task(void *arg)
 
 void event_uplink_init(void)
 {
-    relay_gpio_init();
     make_serial();
     ESP_LOGI(TAG, "Serial: %s", s_serial);
 
