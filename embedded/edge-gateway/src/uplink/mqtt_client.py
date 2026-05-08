@@ -7,20 +7,35 @@ from typing import Awaitable, Callable
 
 import paho.mqtt.client as mqtt
 
-from core.config import DEVICE_SERIAL, MQTT_BROKER, MQTT_PATH, MQTT_PORT, MQTT_USE_TLS
+from core.config import (
+    DEVICE_SERIAL,
+    MQTT_BROKER,
+    MQTT_PATH,
+    MQTT_PORT,
+    MQTT_USE_TLS,
+)
 from core.state import State
-from core.store import load_baseline, load_home_id, save_baseline, save_home_id, save_layout
+from core.store import (
+    load_baseline,
+    load_home_id,
+    save_baseline,
+    save_home_id,
+    save_layout,
+)
 from nodes.node_tracker import NodeTracker
 
 log = logging.getLogger(__name__)
 
 OnModeChange = Callable[[str], Awaitable[None]]
 OnLayoutUpdate = Callable[[dict], None]
+OnEspOn = Callable[[], Awaitable[None]]
 OnHomeAssignment = Callable[[str], None]
 
 
 def _ts() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return (
+        datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    )
 
 
 class MQTTClient:
@@ -32,13 +47,13 @@ class MQTTClient:
         on_mode_change: OnModeChange | None = None,
         on_layout_update: OnLayoutUpdate | None = None,
         on_home_assignment: OnHomeAssignment | None = None,
+        on_esp_on: OnEspOn | None = None,
     ):
         self.state = state
         self.node_tracker = node_tracker
         self._loop = loop
         self._on_mode_change = on_mode_change
         self._on_layout_update = on_layout_update
-        self._on_home_assignment = on_home_assignment
 
         self.baseline: dict | None = load_baseline()
         self.layout: dict | None = None
@@ -79,13 +94,16 @@ class MQTTClient:
             log.error("MQTT connect failed (rc=%d)", rc)
             return
         log.info("MQTT connected to %s:%d", MQTT_BROKER, MQTT_PORT)
-        client.subscribe(f"hereo/device/{DEVICE_SERIAL}/home-assignment", qos=1)
+        client.subscribe(
+            f"hereo/device/{DEVICE_SERIAL}/home-assignment", qos=1
+        )
         if hid := self.state.home_id:
             client.subscribe(
                 [
                     (f"hereo/{hid}/control/system", 1),
                     (f"hereo/{hid}/control/baseline", 1),
                     (f"hereo/{hid}/control/layout", 1),
+                    (f"hereo/{hid}/control/esp/on", 1),
                 ]
             )
             log.info("re-subscribed to control topics (home_id=%s)", hid)
@@ -114,6 +132,8 @@ class MQTTClient:
             await self._handle_baseline(data)
         elif hid and topic == f"hereo/{hid}/control/layout":
             await self._handle_layout(data)
+        elif hid and topic == f"hereo/{hid}/control/esp/on":
+            await self._handle_esp_on()
 
     async def _handle_home_assignment(self, data: dict):
         hid = data.get("home_id")
@@ -136,6 +156,7 @@ class MQTTClient:
                 (f"hereo/{hid}/control/system", 1),
                 (f"hereo/{hid}/control/baseline", 1),
                 (f"hereo/{hid}/control/layout", 1),
+                (f"hereo/{hid}/control/esp/on", 1),
             ]
         )
         if self._on_home_assignment:
@@ -168,6 +189,11 @@ class MQTTClient:
         save_layout(data)
         if self._on_layout_update:
             self._on_layout_update(data)
+
+    async def _handle_esp_on(self):
+        log.info("esp/on received — turning relay ON")
+        if self._on_esp_on:
+            await self._on_esp_on()
 
     def publish_healthcheck(self):
         hid = self.state.home_id

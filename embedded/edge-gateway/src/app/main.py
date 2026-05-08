@@ -236,6 +236,9 @@ async def main():
             role_controller.stop_all()
             await ws_queue.put(None)
 
+    async def on_esp_on():
+        relay.open_contact()
+
     mqtt = MQTTClient(
         state,
         node_tracker,
@@ -245,6 +248,7 @@ async def main():
         on_layout_update=lambda layout: pairing.configure(
             state.home_id, layout
         ),
+        on_esp_on=on_esp_on,
     )
     mqtt.connect()
     discovery.start()

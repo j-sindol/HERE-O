@@ -118,7 +118,9 @@ export function Esp3DPlacementCanvas({
             key={zone.id}
             position={[cx, 0.08, cy]}
             fontSize={0.5}
-            color="#1A2840"
+            color="#FFFFFF"
+            outlineColor="#000000"
+            outlineWidth={0.04}
             anchorX="center"
             anchorY="middle"
           >
