@@ -19,6 +19,19 @@
 #       -v /data/samples:/data/samples:ro \
 #       hereo-ai:gpu \
 #       python -m ml.serve.benchmark --image /data/samples/APT_FP_STR_013947302.PNG --runs 10
+#
+# Build with full PaddleOCR deps when OCR text extraction is required:
+#   docker build --build-arg HEREO_AI_EXTRAS=ocr,floorplan-worker -t hereo-ai:gpu -f ai/Dockerfile.gpu .
+#
+# Run OCR worker against local RabbitMQ Web-STOMP:
+#   docker run --gpus all \
+#       -e WSS_HOST=host.docker.internal -e WSS_PORT=15674 -e WSS_PATH=/ws \
+#       -e WSS_USE_SSL=false -e WSS_USER=hereo -e WSS_PASSWORD=hereo -e WSS_VHOST=/ \
+#       -e AWS_S3_BUCKET=hereo-floor-plans-local -e AWS_REGION=ap-northeast-2 \
+#       -e AWS_ACCESS_KEY=... -e AWS_SECRET_KEY=... \
+#       -v /data/models:/data/models:ro \
+#       hereo-ai:gpu \
+#       python -m ml.serve.ocr_worker.runner
 
 FROM pytorch/pytorch:2.5.1-cuda12.1-cudnn9-runtime
 
@@ -37,10 +50,15 @@ WORKDIR /app
 # 의존성 install 단계 (캐시 layer)
 # pyproject 선 복사 — 빈 패키지 경로만 stub으로 만들어 빌드 가능하게 함.
 COPY ai/pyproject.toml ai/uv.lock ./
+ARG HEREO_AI_EXTRAS=floorplan-worker
 RUN mkdir -p backend ml \
     && : > backend/__init__.py \
     && : > ml/__init__.py \
-    && uv pip install --system --no-cache .
+    && if [ -n "$HEREO_AI_EXTRAS" ]; then \
+         uv pip install --system --no-cache ".[${HEREO_AI_EXTRAS}]"; \
+       else \
+         uv pip install --system --no-cache .; \
+       fi
 
 # 코드 본체 복사 (caсhe invalidate 시점)
 COPY ai/ ./

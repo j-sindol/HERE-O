@@ -27,9 +27,12 @@ services:
     ports:
       - "5672:5672"
       - "15672:15672"
+      - "15674:15674"
     environment:
       RABBITMQ_DEFAULT_USER: hereo
       RABBITMQ_DEFAULT_PASS: hereo
+    volumes:
+      - ./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     restart: unless-stopped
 
   mosquitto:

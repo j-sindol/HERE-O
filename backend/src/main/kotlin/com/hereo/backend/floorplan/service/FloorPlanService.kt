@@ -15,7 +15,7 @@ import com.hereo.backend.floorplan.dto.PresignedUrlRequest
 import com.hereo.backend.floorplan.dto.PresignedUrlResponse
 import com.hereo.backend.floorplan.exception.FloorPlanErrorCode
 import com.hereo.backend.floorplan.messaging.OcrRequestMessage
-import com.hereo.backend.floorplan.messaging.OcrRequestProducer
+import com.hereo.backend.floorplan.messaging.OcrRequestDispatcher
 import com.hereo.backend.repository.BuildingRepository
 import com.hereo.backend.repository.FloorPlanMongoRepository
 import com.hereo.backend.repository.FloorPlanRepository
@@ -44,7 +44,7 @@ class FloorPlanService(
     private val incidentRepository: IncidentRepository,
     private val s3Presigner: S3Presigner,
     private val awsS3Properties: AwsS3Properties,
-    private val ocrRequestProducer: OcrRequestProducer,
+    private val ocrRequestDispatcher: OcrRequestDispatcher,
 ) {
     private val log = LoggerFactory.getLogger(FloorPlanService::class.java)
 
@@ -130,7 +130,7 @@ class FloorPlanService(
         TransactionSynchronizationManager.registerSynchronization(
             object : TransactionSynchronization {
                 override fun afterCommit() {
-                    ocrRequestProducer.publish(message)
+                    ocrRequestDispatcher.dispatch(message)
                 }
             }
         )
