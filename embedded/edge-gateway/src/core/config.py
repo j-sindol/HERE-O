@@ -75,7 +75,7 @@ def _resolve_store_dir() -> Path:
     if configured := os.getenv("STORE_DIR"):
         return Path(configured)
 
-    if os.geteuid() == 0:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
         return Path("/var/lib/edge-gateway")
 
     state_home = os.getenv("XDG_STATE_HOME")
@@ -106,6 +106,10 @@ RAW_CSI_COLLECTIONS_DIR = Path(
 RAW_CSI_ROOM_ID = os.getenv("RAW_CSI_ROOM_ID", "").strip()
 RAW_CSI_NODE_ID = os.getenv("RAW_CSI_NODE_ID", DEVICE_SERIAL).strip() or DEVICE_SERIAL
 RAW_CSI_ROTATE_MB = int(os.getenv("RAW_CSI_ROTATE_MB", "256"))
+COLLECTION_UI_ENABLED = os.getenv("COLLECTION_UI_ENABLED", "true").lower() == "true"
+COLLECTION_UI_HOST = os.getenv("COLLECTION_UI_HOST", "0.0.0.0")
+COLLECTION_UI_PORT = int(os.getenv("COLLECTION_UI_PORT", "8765"))
+COLLECTION_EVENT_GUARD_SECONDS = int(os.getenv("COLLECTION_EVENT_GUARD_SECONDS", "15"))
 
 NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "13"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))

@@ -19,6 +19,7 @@ except Exception as _be_exc:
     _BREATHING_AVAILABLE = False
 
 from core.config import (
+    COLLECTION_UI_ENABLED,
     FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
     OCCUPANCY_SECS,
@@ -34,6 +35,7 @@ from core.config import (
 from core.relay import RelayController
 from core.state import Mode, State
 from core.store import load_home_id, load_layout
+from app.collection_ui import CollectionEventLogger, CollectionUiServer
 from nodes.node_discovery import NodeDiscovery
 from nodes.pairing_manager import PairingManager
 from nodes.node_registry import NodeRegistry, NodeRole
@@ -137,6 +139,7 @@ async def main():
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
     raw_queue: asyncio.Queue = asyncio.Queue()
     raw_recorder = RawCsiRecorder(state, registry)
+    collection_ui_task: asyncio.Task | None = None
 
     breathing_engine = None
     breathing_queue: asyncio.Queue | None = None
@@ -416,6 +419,9 @@ async def main():
         breathing_queue=breathing_queue,
     )
     raw_recorder_task = asyncio.create_task(raw_recorder.run(raw_queue))
+    if COLLECTION_UI_ENABLED:
+        event_logger = CollectionEventLogger(state, registry, node_tracker)
+        collection_ui_task = asyncio.create_task(_run_collection_ui(event_logger))
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -430,8 +436,15 @@ async def main():
     except asyncio.CancelledError:
         pass
     finally:
+        if collection_ui_task is not None:
+            collection_ui_task.cancel()
         await raw_queue.put(None)
         await raw_recorder_task
+        if collection_ui_task is not None:
+            try:
+                await collection_ui_task
+            except asyncio.CancelledError:
+                pass
         relay.cleanup()
         discovery.stop()
         mqtt.disconnect()
@@ -477,3 +490,12 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
     rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
     role_controller.switch_role(tx_node.mac, rx_macs)
     return tx_node, candidates
+
+
+async def _run_collection_ui(event_logger: CollectionEventLogger) -> None:
+    try:
+        await CollectionUiServer(event_logger).run()
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log.error("collection UI stopped: %s", exc, exc_info=True)
