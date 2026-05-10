@@ -42,6 +42,7 @@ from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
 from pipeline.frame_grouper import FrameGrouper
 from pipeline.inference import InferenceEngine
+from pipeline.raw_csi_recorder import RawCsiRecorder
 from uplink.mqtt_client import MQTTClient
 from uplink.ws_uploader import BaselineUploader
 
@@ -66,6 +67,10 @@ def _paired_alive_nodes_for_switching(registry: NodeRegistry):
         for node in registry.alive_nodes(ROLE_SWITCH_NODE_TIMEOUT_SECS)
         if node.esp_num is not None
     ]
+
+
+def _rotation_enabled(state: State) -> bool:
+    return state.rotates_tx
 
 
 def _start_ap() -> None:
@@ -95,9 +100,23 @@ async def main():
     node_tracker = NodeTracker()
     registry = NodeRegistry()
     role_controller = RoleController(registry, state)
+    loop = asyncio.get_running_loop()
+
+    def _start_active_scan_if_ready() -> None:
+        if not state.is_scanning or not pairing.has_initial_tx:
+            return
+        tx_node, _ = _assign_roles(registry, role_controller)
+        _reset_frame_rotation(tx_node.mac if tx_node else None)
+        log.info(
+            "scan activation resumed after initial TX selection: mode=%s tx=%s",
+            state.mode.value,
+            tx_node.mac if tx_node else "none",
+        )
+
     def on_initial_tx_selected(mac: str) -> None:
         relay.close_contact()
         log.info("initial TX finalized -> relay closed (tx=%s)", mac)
+        loop.call_soon_threadsafe(_start_active_scan_if_ready)
 
     pairing = PairingManager(
         registry,
@@ -116,6 +135,8 @@ async def main():
     )
     engine = InferenceEngine()
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
+    raw_queue: asyncio.Queue = asyncio.Queue()
+    raw_recorder = RawCsiRecorder(state, registry)
 
     breathing_engine = None
     breathing_queue: asyncio.Queue | None = None
@@ -135,8 +156,6 @@ async def main():
     if saved_hid := load_home_id():
         state.set_home_id(saved_hid)
 
-    loop = asyncio.get_running_loop()
-
     def _reset_frame_rotation(tx_mac: str | None = None) -> None:
         nonlocal frame_complete_count, frame_complete_tx_mac, frame_rotate_scheduled
         frame_complete_count = 0
@@ -146,12 +165,12 @@ async def main():
     def _run_frame_rotate() -> None:
         nonlocal frame_rotate_scheduled
         frame_rotate_scheduled = False
-        if state.rotates_tx and pairing.has_initial_tx:
+        if _rotation_enabled(state) and pairing.has_initial_tx:
             role_controller.rotate_tx()
 
     def on_frame_complete(frame_set) -> None:
         nonlocal frame_complete_count, frame_complete_tx_mac, frame_rotate_scheduled
-        if SWITCHING_MODE != "frame" or not state.rotates_tx:
+        if SWITCHING_MODE != "frame" or not _rotation_enabled(state):
             return
         if frame_rotate_scheduled or role_controller.is_switch_in_progress():
             return
@@ -206,7 +225,9 @@ async def main():
                 tx_node.mac if tx_node else None,
             )
             _reset_frame_rotation(tx_node.mac if tx_node else None)
-            asyncio.create_task(_run_baseline(state, ws_queue))
+            asyncio.create_task(
+                _run_baseline(state, registry, ws_queue, on_mode_change)
+            )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             if not pairing.has_initial_tx:
                 log.warning("%s start ignored: initial TX not selected yet", new_mode)
@@ -228,6 +249,7 @@ async def main():
         node_tracker,
         loop,
         on_mode_change=on_mode_change,
+        on_home_assignment=lambda hid: pairing.configure(hid, mqtt.layout),
         on_layout_update=lambda layout: pairing.configure(
             state.home_id, layout
         ),
@@ -305,7 +327,7 @@ async def main():
     async def role_maintenance_loop():
         while True:
             await asyncio.sleep(1.0)
-            if not state.rotates_tx:
+            if not (state.is_scanning or state.mode == Mode.BASELINE_LEARNING):
                 continue
             if not pairing.has_initial_tx:
                 continue
@@ -379,7 +401,7 @@ async def main():
         log.info("TX rotation mode: time interval=%.2fs", interval)
         while True:
             await asyncio.sleep(interval)
-            if state.rotates_tx and pairing.has_initial_tx:
+            if _rotation_enabled(state) and pairing.has_initial_tx:
                 role_controller.rotate_tx()
 
     await start_csi_receiver(
@@ -388,10 +410,12 @@ async def main():
         engine,
         state,
         ws_queue,
+        raw_queue,
         frame_grouper,
         breathing_engine=breathing_engine,
         breathing_queue=breathing_queue,
     )
+    raw_recorder_task = asyncio.create_task(raw_recorder.run(raw_queue))
     log.info("gateway running - mode: IDLE")
 
     try:
@@ -406,6 +430,8 @@ async def main():
     except asyncio.CancelledError:
         pass
     finally:
+        await raw_queue.put(None)
+        await raw_recorder_task
         relay.cleanup()
         discovery.stop()
         mqtt.disconnect()
@@ -420,10 +446,16 @@ def _drain_queue(q: asyncio.Queue) -> None:
             break
 
 
-async def _run_baseline(state: State, ws_queue: asyncio.Queue):
-    uploader = BaselineUploader(state)
+async def _run_baseline(
+    state: State,
+    registry: NodeRegistry,
+    ws_queue: asyncio.Queue,
+    on_mode_change,
+):
+    uploader = BaselineUploader(state, registry)
     await uploader.run(ws_queue)
     state.transition("STOP_SCAN", "IDLE")
+    await on_mode_change(Mode.IDLE)
     log.info("baseline session complete - mode -> IDLE")
 
 

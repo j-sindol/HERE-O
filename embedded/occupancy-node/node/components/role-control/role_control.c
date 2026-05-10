@@ -79,6 +79,7 @@ static void blink_pairing_complete_led(void);
 static void maybe_recover_hello_broadcast(void);
 
 static uint8_t s_current_tx_mac[6] = {0};
+static uint32_t s_current_interval_ms = 0;
 static volatile int64_t s_server_time_ms_at_sync = 0;
 static volatile TickType_t s_local_ticks_at_sync = 0;
 static volatile bool s_has_switch_role_sync = false;
@@ -338,6 +339,7 @@ static void clear_switch_role_sync(void)
     s_has_switch_role_sync = false;
     s_server_time_ms_at_sync = 0;
     s_local_ticks_at_sync = 0;
+    s_current_interval_ms = 0;
     memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
 }
 
@@ -956,6 +958,14 @@ void role_control_get_current_tx_mac(uint8_t out_mac[6])
     }
 }
 
+float role_control_get_sampling_rate_hz(void)
+{
+    if (s_current_interval_ms == 0) {
+        return 0.0f;
+    }
+    return 1000.0f / (float)s_current_interval_ms;
+}
+
 bool role_control_has_sync(void)
 {
     return s_has_switch_role_sync;
@@ -1564,6 +1574,7 @@ static void handle_switch_role(const cJSON *root)
         }
     }
     memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
+    s_current_interval_ms = interval_ms;
     s_has_switch_role_sync = true;
 
     bool addressed_as_rx = false;

@@ -103,13 +103,16 @@ static void send_uplink_packet(const uplink_packet_t *packet)
     int pos = snprintf(
         s_json_buf,
         sizeof(s_json_buf),
-        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"noise_floor\":%d,\"timestamp\":\"%s\",\"raw_csi\":[",
+        "{\"device_serial\":\"%s\",\"rx_mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"sequence\":%u,\"rssi\":%d,\"noise_floor\":%d,\"n_antennas\":%u,\"rx_antenna_index\":%u,\"sampling_rate_hz\":%.3f,\"timestamp\":\"%s\",\"raw_csi\":[",
         s_device_serial,
         MAC2STR(summary->rx_mac),
         MAC2STR(packet->tx_mac),
         (unsigned int)summary->sequence_number,
         summary->rssi,
         summary->noise_floor,
+        (unsigned int)summary->n_antennas,
+        (unsigned int)summary->rx_antenna_index,
+        role_control_get_sampling_rate_hz(),
         timestamp
     );
 
@@ -137,14 +140,16 @@ static void send_uplink_packet(const uplink_packet_t *packet)
     if (s_debug_logging_enabled) {
         ESP_LOGI(
             TAG,
-            "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d",
+            "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d noise_floor=%d ant=%u n_ant=%u",
             s_device_serial,
             MAC2STR(summary->rx_mac),
             MAC2STR(packet->tx_mac),
             (unsigned int)summary->sequence_number,
             summary->csi_len,
             summary->rssi,
-            summary->noise_floor
+            summary->noise_floor,
+            (unsigned int)summary->rx_antenna_index,
+            (unsigned int)summary->n_antennas
         );
     }
 }
