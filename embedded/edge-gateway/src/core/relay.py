@@ -67,15 +67,35 @@ class RelayController:
         )
 
     def close_contact(self) -> None:
+        log.info(
+            "close_contact requested: enabled=%s device_present=%s",
+            self._enabled,
+            self._device is not None,
+        )
         if not self._enabled or not self._device:
+            log.warning("close_contact skipped: relay not ready")
             return
-        self._device.off()
+        try:
+            self._device.off()
+        except Exception:
+            log.exception("Relay GPIO%d off() failed", self._gpio_pin)
+            raise
         log.info("Relay GPIO%d -> OFF (contact closed)", self._gpio_pin)
 
     def open_contact(self) -> None:
+        log.info(
+            "open_contact requested: enabled=%s device_present=%s",
+            self._enabled,
+            self._device is not None,
+        )
         if not self._enabled or not self._device:
+            log.warning("open_contact skipped: relay not ready")
             return
-        self._device.on()
+        try:
+            self._device.on()
+        except Exception:
+            log.exception("Relay GPIO%d on() failed", self._gpio_pin)
+            raise
         log.info("Relay GPIO%d -> ON (contact open)", self._gpio_pin)
 
     def cleanup(self) -> None:
