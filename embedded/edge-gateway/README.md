@@ -12,6 +12,11 @@ pip install -r requirements.txt
 python src/main.py
 ```
 
+Current repo note:
+
+- `main.py` runs the gateway process itself.
+- Wi-Fi/AP setup should be prepared with `scripts/start_ap.sh` or an equivalent NetworkManager/systemd step.
+
 `main.py` 시작 시 `watch_csi_ap.sh`가 자동으로 백그라운드 실행됩니다.
 
 ## systemd 등록 (배포용 RPi)
@@ -31,7 +36,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/pi/S14P31A206/embedded/edge-gateway
-ExecStartPre=/bin/bash /home/pi/S14P31A206/embedded/edge-gateway/scripts/connect_csi_ap.sh
+ExecStartPre=/bin/bash /home/pi/S14P31A206/embedded/edge-gateway/scripts/start_ap.sh
 ExecStart=/home/pi/S14P31A206/embedded/edge-gateway/.venv/bin/python src/main.py
 Restart=on-failure
 RestartSec=5
@@ -76,8 +81,8 @@ src/
     ws_uploader.py
 
 scripts/
-  connect_csi_ap.sh
-  watch_csi_ap.sh
+  start_ap.sh
+  test_mqtt_publish.py
 ```
 
 ## Current Network Model
@@ -91,9 +96,14 @@ The current embedded design assumes two separate RPi network roles:
   - must attach to `CSI_TEST_AP`
   - receives ESP broadcast traffic on UDP `9000` and `5001`
 
-This split is important because the Python gateway does not manage Wi-Fi association by itself.
+This split is important because the Python gateway does not fully manage Wi-Fi/AP setup by itself. Prepare `wlan0` with `scripts/start_ap.sh` or an equivalent NetworkManager/systemd step before relying on ESP traffic.
 
 ## wlan0 Setup
+
+Current repo note:
+
+- `connect_csi_ap.sh` and `watch_csi_ap.sh` are not present in this repository.
+- Use `start_ap.sh` as the documented script, or replace it with your own NetworkManager/systemd automation.
 
 RPi는 두 개의 네트워크 인터페이스를 사용합니다:
 
@@ -106,8 +116,8 @@ TX ESP가 없어도 실행 가능합니다. TX가 없으면 프로파일만 등�
 
 ```bash
 cd embedded/edge-gateway/scripts
-chmod +x connect_csi_ap.sh watch_csi_ap.sh
-sudo ./connect_csi_ap.sh
+chmod +x start_ap.sh
+sudo ./start_ap.sh
 ```
 
 systemd 서비스 등록 시 `ExecStartPre`로 자동 실행됩니다.
@@ -131,6 +141,12 @@ ip addr show wlan0
 
 broadcast 주소는 `wlan0`의 현재 IP에서 자동으로 계산됩니다. `.env`에 별도 설정 불필요합니다.
 `wlan0`가 연결되지 않은 경우 fallback으로 `255.255.255.255`를 사용합니다.
+
+Repository status note:
+
+- This repository documents `start_ap.sh` as the AP setup entrypoint.
+- Older references to `connect_csi_ap.sh` or `watch_csi_ap.sh` in this README should be treated as outdated.
+- If automatic AP recovery is required, implement it with NetworkManager or a separate systemd unit around `start_ap.sh`.
 
 ## Pairing Model
 

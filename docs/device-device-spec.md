@@ -1,5 +1,10 @@
 # HERE:O Device-Device 통신 명세
 
+관련 운영 문서:
+
+- [ESP 플래시 및 테스트 가이드](./esp-flash-test-guide.md)
+- [Docs Index](./README.md)
+
 본 문서는 **ESP occupancy node ↔ RPi edge gateway** 사이의 최종 통신 명세를 정의한다.  
 기준은 **occupancy v2 방향**이며, payload 필드명은 기존 구현에서 이미 사용 중인 형식을 최대한 유지한다.
 

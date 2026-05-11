@@ -2,6 +2,15 @@
 
 화재·긴급 구조 상황에서 건물 내 재실 여부·위치·생존 징후를 감지하는 임베디드 시스템.
 
+## Related Docs
+
+- `../docs/esp-flash-test-guide.md`
+  - ESP32-S3 / ESP32-C3 빌드, 플래시, 모니터, 기본 테스트 절차
+- `../docs/device-device-spec.md`
+  - occupancy node와 edge gateway 사이의 D2D 통신 명세
+- `../docs/device-server-spec.md`
+  - gateway / fire node와 서버 사이의 MQTT, WebSocket 통신 명세
+
 ---
 
 ## 폴더 구조
