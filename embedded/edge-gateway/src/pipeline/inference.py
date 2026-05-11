@@ -8,8 +8,8 @@ log = logging.getLogger(__name__)
 _BUFFER = 10
 _HIGH_THRESH = 50.0
 _LOW_THRESH = 10.0
-_FALLBACK_HIGH_THRESH = 12.0
-_FALLBACK_LOW_THRESH = 3.0
+_FALLBACK_HIGH_THRESH = 0.3
+_FALLBACK_LOW_THRESH = 0.05
 
 # HT20 802.11n: 64 subcarriers total, 56 active (exclude 4 lower guards, DC, 3 upper guards)
 _HT20_NULL = {0, 1, 2, 3, 32, 61, 62, 63}
