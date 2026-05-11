@@ -101,9 +101,27 @@ class InferenceEngine:
             )
 
         if not link_energies:
+            log.info(
+                "fallback detect: no usable links (buffered_links=%d)",
+                len(self._bufs),
+            )
             return _result(0, "UNKNOWN", [])
 
         total = sum(link_energies.values())
+        best_link, best_score = max(
+            link_energies.items(),
+            key=lambda item: item[1],
+        )
+        log.info(
+            "fallback detect: usable_links=%d total=%.4f best_link=%s->%s best_score=%.4f thresholds(low=%.2f high=%.2f)",
+            len(link_energies),
+            total,
+            best_link[0],
+            best_link[1],
+            best_score,
+            _FALLBACK_LOW_THRESH,
+            _FALLBACK_HIGH_THRESH,
+        )
         if total >= _FALLBACK_HIGH_THRESH:
             status, count = "STABLE", 1
         elif total >= _FALLBACK_LOW_THRESH:

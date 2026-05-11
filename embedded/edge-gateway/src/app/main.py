@@ -61,6 +61,7 @@ _VERBOSE_LOGGERS = (
     "nodes.node_tracker",
     "pipeline.frame_grouper",
 )
+_FIRE_WARMUP_SECS = 3.0
 
 
 def _paired_alive_nodes_for_switching(registry: NodeRegistry):
@@ -125,6 +126,7 @@ async def main():
         role_controller,
         on_initial_tx_selected=on_initial_tx_selected,
     )
+    fire_started_at: float | None = None
     frame_complete_count = 0
     frame_complete_tx_mac: str | None = None
     frame_rotate_scheduled = False
@@ -213,6 +215,7 @@ async def main():
         )
 
     async def on_mode_change(new_mode: str):
+        nonlocal fire_started_at
         relay.set_mode(new_mode)
         role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
@@ -233,6 +236,10 @@ async def main():
                 _run_baseline(state, registry, ws_queue, on_mode_change)
             )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
+            if new_mode == Mode.FIRE:
+                fire_started_at = loop.time()
+            else:
+                fire_started_at = None
             if not pairing.has_initial_tx:
                 log.warning("%s start ignored: initial TX not selected yet", new_mode)
                 _reset_frame_rotation()
@@ -242,6 +249,7 @@ async def main():
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
+            fire_started_at = None
             engine.reset()
             _reset_frame_rotation()
             role_controller.stop_all()
@@ -372,6 +380,22 @@ async def main():
             await asyncio.sleep(OCCUPANCY_SECS)
             if state.is_scanning:
                 result = engine.detect(mqtt.baseline, mqtt.layout)
+                if (
+                    state.mode == Mode.FIRE
+                    and fire_started_at is not None
+                    and (loop.time() - fire_started_at) < _FIRE_WARMUP_SECS
+                ):
+                    elapsed = loop.time() - fire_started_at
+                    log.info(
+                        "fire warm-up active: elapsed=%.2fs threshold=%.2fs - suppressing occupancy result",
+                        elapsed,
+                        _FIRE_WARMUP_SECS,
+                    )
+                    result = {
+                        "person_count": 0,
+                        "status": "UNKNOWN",
+                        "location_zone": [],
+                    }
                 alive_nodes = registry.alive_esp_nums()
                 active_csi_nodes = node_tracker.alive_nodes()
                 log.info(
