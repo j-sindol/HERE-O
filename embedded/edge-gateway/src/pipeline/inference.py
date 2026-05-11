@@ -1,15 +1,19 @@
 import logging
+import time
 from collections import defaultdict, deque
 
 import numpy as np
 
 log = logging.getLogger(__name__)
 
-_BUFFER = 10
+_BUFFER = 4
 _HIGH_THRESH = 50.0
 _LOW_THRESH = 10.0
-_FALLBACK_HIGH_THRESH = 0.3
-_FALLBACK_LOW_THRESH = 0.05
+_FALLBACK_EMA_ALPHA = 0.65
+_FALLBACK_ON_THRESH = 0.025
+_FALLBACK_STRONG_THRESH = 0.08
+_FALLBACK_OFF_THRESH = 0.012
+_FALLBACK_HOLD_SECS = 1.0
 
 # HT20 802.11n: 64 subcarriers total, 56 active (exclude 4 lower guards, DC, 3 upper guards)
 _HT20_NULL = {0, 1, 2, 3, 32, 61, 62, 63}
@@ -23,6 +27,9 @@ class InferenceEngine:
         self._bufs: dict[tuple[int, int], deque] = defaultdict(
             lambda: deque(maxlen=_BUFFER)
         )
+        self._fallback_total_ema: float | None = None
+        self._fallback_present = False
+        self._fallback_last_detected_at: float | None = None
 
     def push(self, tx: int, rx: int, raw_csi: list[int]):
         iq = np.array(raw_csi, dtype=np.float32)
@@ -35,6 +42,9 @@ class InferenceEngine:
 
     def reset(self) -> None:
         self._bufs.clear()
+        self._fallback_total_ema = None
+        self._fallback_present = False
+        self._fallback_last_detected_at = None
 
     def detect(self, baseline: dict | None, layout: dict | None) -> dict:
         if not self._bufs:
@@ -92,9 +102,9 @@ class InferenceEngine:
             if len(buf) < 2:
                 continue
 
-            samples = np.stack(list(buf), axis=0)
-            temporal_std = np.std(samples, axis=0)
-            link_energies[(tx, rx)] = float(np.mean(temporal_std))
+            prev_sample = buf[-2]
+            curr_sample = buf[-1]
+            link_energies[(tx, rx)] = float(np.mean(np.abs(curr_sample - prev_sample)))
             link_midpoints[(tx, rx)] = _midpoint(
                 node_pos.get(tx, (0.0, 0.0)),
                 node_pos.get(rx, (0.0, 0.0)),
@@ -108,26 +118,51 @@ class InferenceEngine:
             return _result(0, "UNKNOWN", [])
 
         total = sum(link_energies.values())
+        if self._fallback_total_ema is None:
+            self._fallback_total_ema = total
+        else:
+            self._fallback_total_ema = (
+                _FALLBACK_EMA_ALPHA * total
+                + (1.0 - _FALLBACK_EMA_ALPHA) * self._fallback_total_ema
+            )
+
+        now = time.monotonic()
         best_link, best_score = max(
             link_energies.items(),
             key=lambda item: item[1],
         )
         log.info(
-            "fallback detect: usable_links=%d total=%.4f best_link=%s->%s best_score=%.4f thresholds(low=%.2f high=%.2f)",
+            "fallback detect: usable_links=%d total=%.4f ema=%.4f best_link=%s->%s best_score=%.4f thresholds(off=%.3f on=%.3f strong=%.3f) hold=%.1fs",
             len(link_energies),
             total,
+            self._fallback_total_ema,
             best_link[0],
             best_link[1],
             best_score,
-            _FALLBACK_LOW_THRESH,
-            _FALLBACK_HIGH_THRESH,
+            _FALLBACK_OFF_THRESH,
+            _FALLBACK_ON_THRESH,
+            _FALLBACK_STRONG_THRESH,
+            _FALLBACK_HOLD_SECS,
         )
-        if total >= _FALLBACK_HIGH_THRESH:
-            status, count = "STABLE", 1
-        elif total >= _FALLBACK_LOW_THRESH:
-            status, count = "WEAK", 1
-        else:
+
+        if self._fallback_total_ema >= _FALLBACK_ON_THRESH:
+            self._fallback_present = True
+            self._fallback_last_detected_at = now
+        elif self._fallback_present:
+            hold_active = (
+                self._fallback_last_detected_at is not None
+                and (now - self._fallback_last_detected_at) < _FALLBACK_HOLD_SECS
+            )
+            if not hold_active and self._fallback_total_ema < _FALLBACK_OFF_THRESH:
+                self._fallback_present = False
+
+        if not self._fallback_present:
             return _result(0, "NONE", [])
+
+        if self._fallback_total_ema >= _FALLBACK_STRONG_THRESH:
+            status, count = "STABLE", 1
+        else:
+            status, count = "WEAK", 1
 
         x = sum(
             link_energies[k] * link_midpoints[k][0] for k in link_energies
