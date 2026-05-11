@@ -23,7 +23,9 @@ def _default_serial() -> str:
                 return f"RPI-MAC-{mac}"
         except OSError:
             continue
-    log.warning("failed to resolve DEVICE_SERIAL from eth0/wlan0, using fallback")
+    log.warning(
+        "failed to resolve DEVICE_SERIAL from eth0/wlan0, using fallback"
+    )
     return "RPI-UNKNOWN"
 
 
@@ -31,7 +33,9 @@ def _persist_serial(serial: str) -> None:
     env_path = Path(__file__).resolve().parents[2] / ".env"
     try:
         lines = env_path.read_text().splitlines() if env_path.exists() else []
-        lines = [line for line in lines if not line.startswith("DEVICE_SERIAL=")]
+        lines = [
+            line for line in lines if not line.startswith("DEVICE_SERIAL=")
+        ]
         lines.append(f"DEVICE_SERIAL={serial}")
         env_path.write_text("\n".join(lines) + "\n")
         log.info("persisted DEVICE_SERIAL to %s: %s", env_path, serial)
@@ -44,7 +48,10 @@ def _resolve_serial() -> str:
     env_serial = os.getenv("DEVICE_SERIAL")
 
     if env_serial == resolved_serial:
-        log.info("DEVICE_SERIAL already matches resolved mac-based serial: %s", resolved_serial)
+        log.info(
+            "DEVICE_SERIAL already matches resolved mac-based serial: %s",
+            resolved_serial,
+        )
         return resolved_serial
 
     if env_serial and env_serial != resolved_serial:
@@ -89,7 +96,9 @@ AP_SSID = os.getenv("AP_SSID", "CSI_TEST_AP")
 AP_PASSWORD = os.getenv("AP_PASSWORD", "12345678")
 AP_BSSID = os.getenv("AP_BSSID") or _resolve_ap_bssid()
 
-WS_SERVER = os.getenv("WS_SERVER", os.getenv("SERVER_WS_URL", "ws://localhost:8080"))
+WS_SERVER = os.getenv(
+    "WS_SERVER", os.getenv("SERVER_WS_URL", "ws://localhost:8080")
+)
 
 CSI_UDP_PORT = int(os.getenv("CSI_PORT", "5001"))
 CTRL_UDP_PORT = int(os.getenv("CONTROL_PORT", "5002"))
@@ -98,34 +107,54 @@ DISCOVERY_PORT = int(os.getenv("DISCOVERY_PORT", "9000"))
 
 STORE_DIR = _resolve_store_dir()
 BASELINE_RECORDINGS_DIR = Path(
-    os.getenv("BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings"))
+    os.getenv(
+        "BASELINE_RECORDINGS_DIR", str(STORE_DIR / "baseline-recordings")
+    )
 )
 RAW_CSI_COLLECTIONS_DIR = Path(
-    os.getenv("RAW_CSI_COLLECTIONS_DIR", str(STORE_DIR / "hereo-csi-collections"))
+    os.getenv(
+        "RAW_CSI_COLLECTIONS_DIR", str(STORE_DIR / "hereo-csi-collections")
+    )
 )
 RAW_CSI_ROOM_ID = os.getenv("RAW_CSI_ROOM_ID", "").strip()
-RAW_CSI_NODE_ID = os.getenv("RAW_CSI_NODE_ID", DEVICE_SERIAL).strip() or DEVICE_SERIAL
+RAW_CSI_NODE_ID = (
+    os.getenv("RAW_CSI_NODE_ID", DEVICE_SERIAL).strip() or DEVICE_SERIAL
+)
 RAW_CSI_ROTATE_MB = int(os.getenv("RAW_CSI_ROTATE_MB", "256"))
-COLLECTION_UI_ENABLED = os.getenv("COLLECTION_UI_ENABLED", "true").lower() == "true"
+COLLECTION_UI_ENABLED = (
+    os.getenv("COLLECTION_UI_ENABLED", "true").lower() == "true"
+)
 COLLECTION_UI_HOST = os.getenv("COLLECTION_UI_HOST", "0.0.0.0")
 COLLECTION_UI_PORT = int(os.getenv("COLLECTION_UI_PORT", "8765"))
-COLLECTION_EVENT_GUARD_SECONDS = int(os.getenv("COLLECTION_EVENT_GUARD_SECONDS", "15"))
+COLLECTION_EVENT_GUARD_SECONDS = int(
+    os.getenv("COLLECTION_EVENT_GUARD_SECONDS", "15")
+)
 
 NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "13"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))
 OCCUPANCY_SECS = float(os.getenv("OCCUPANCY_SECS", "0.5"))
 FREQ_MHZ = int(os.getenv("FREQ_MHZ", "2412"))
-VERBOSE_RUNTIME_LOGS = os.getenv("VERBOSE_RUNTIME_LOGS", "false").lower() == "true"
+VERBOSE_RUNTIME_LOGS = (
+    os.getenv("VERBOSE_RUNTIME_LOGS", "false").lower() == "true"
+)
 FRAME_GROUPER_WARMUP_MS = 1500
-BASELINE_DURATION_S = 30.0
-BASELINE_SAMPLING_RATE_HZ = float(os.getenv("BASELINE_SAMPLING_RATE_HZ", "20.0"))
+BASELINE_DURATION_S = 3600.0
+BASELINE_SAMPLING_RATE_HZ = float(
+    os.getenv("BASELINE_SAMPLING_RATE_HZ", "20.0")
+)
 CSI_STATS_LOG_INTERVAL_S = 5.0
 
 SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
 SWITCH_INTERVAL_MS = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
 SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "3"))
-SWITCHING_MODE = "frame" if os.getenv("SWITCHING_MODE", "time").lower() == "frame" else "time"
-FRAME_COMPLETE_ROTATE_COUNT = int(os.getenv("FRAME_COMPLETE_ROTATE_COUNT", "1"))
+SWITCHING_MODE = (
+    "frame"
+    if os.getenv("SWITCHING_MODE", "time").lower() == "frame"
+    else "time"
+)
+FRAME_COMPLETE_ROTATE_COUNT = int(
+    os.getenv("FRAME_COMPLETE_ROTATE_COUNT", "1")
+)
 TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
 # ESP reboot + AP handoff + wlan0 reconnect 에 필요한 여유 시간
 TX_REBOOT_BUDGET_S = int(os.getenv("TX_REBOOT_BUDGET_S", "15"))
