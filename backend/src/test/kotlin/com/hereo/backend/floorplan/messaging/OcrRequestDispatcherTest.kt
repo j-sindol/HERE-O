@@ -104,6 +104,7 @@ class OcrRequestDispatcherTest {
     private fun message(): OcrRequestMessage = OcrRequestMessage(
         floorPlanId = 42,
         buildingId = 7,
+        category = "FLOOR",
         s3ImageKey = "floor_plans/42/plan.png",
         s3ImageUrl = "https://example.test/floor_plans/42/plan.png",
         requestedAt = OffsetDateTime.parse("2026-05-10T00:00:00Z"),

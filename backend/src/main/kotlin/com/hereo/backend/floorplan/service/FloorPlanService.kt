@@ -123,6 +123,7 @@ class FloorPlanService(
         val message = OcrRequestMessage(
             floorPlanId = plan.floorPlanId!!,
             buildingId = plan.buildingId,
+            category = plan.category.name,
             s3ImageKey = plan.s3ImageKey,
             s3ImageUrl = s3ImageUrl,
             requestedAt = OffsetDateTime.now(ZoneOffset.UTC),
