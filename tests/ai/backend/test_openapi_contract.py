@@ -11,6 +11,8 @@ def test_openapi_paths_include_all_endpoints(client):
         "/api/v1/predict/breath",
         "/api/v1/predict/location",
         "/api/v1/floorplan/process",
+        "/api/v1/floorplan/ocr/request",
+        "/api/v1/floorplan/ocr/result/validate",
         "/health",
     ):
         assert endpoint in paths, f"missing endpoint: {endpoint}"
@@ -20,6 +22,13 @@ def test_floorplan_process_has_202_response(client):
     res = client.get("/openapi.json")
     spec = res.json()
     responses = spec["paths"]["/api/v1/floorplan/process"]["post"]["responses"]
+    assert "202" in responses
+
+
+def test_floorplan_ocr_request_has_202_response(client):
+    res = client.get("/openapi.json")
+    spec = res.json()
+    responses = spec["paths"]["/api/v1/floorplan/ocr/request"]["post"]["responses"]
     assert "202" in responses
 
 
