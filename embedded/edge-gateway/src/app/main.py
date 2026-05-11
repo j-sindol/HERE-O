@@ -378,6 +378,15 @@ async def main():
                     result["status"],
                     result["person_count"],
                 )
+                if state.mode == Mode.FIRE and result["location_zone"]:
+                    point = result["location_zone"][0]
+                    log.info(
+                        "fire location estimate: x=%s y=%s status=%s person_count=%d",
+                        point.get("x"),
+                        point.get("y"),
+                        result["status"],
+                        result["person_count"],
+                    )
                 mqtt.publish_occupancy(
                     person_count=result["person_count"],
                     status=result["status"],
