@@ -1,5 +1,10 @@
 # HERE:O — Device ↔ Server 통신 명세
 
+관련 운영 문서:
+
+- [ESP 플래시 및 테스트 가이드](./esp-flash-test-guide.md)
+- [Docs Index](./README.md)
+
 이 문서는 **RPi(게이트웨이) ↔ EC2 서버** 및 **EC2 ↔ GPU 서버** 사이의 모든 통신 계약을 정의합니다.
 FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
 
