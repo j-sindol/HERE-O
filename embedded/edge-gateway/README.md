@@ -282,6 +282,7 @@ Guided scenarios currently available:
 
 - `m1_occupancy_basic`: vacant, entry, occupied static, exit, vacant-after-exit.
 - `m3_location_3x3`: one person standing on grid labels `0..8`.
+- `m3_location_2x2`: one person standing on small-room grid labels `0..3`.
 - `m2_breathing_basic`: normal, deep, hold, and recovery breathing labels.
 - `baseline_duration_sweep`: checkpoint labels for 10m, 30m, 1h, 3h, 6h, 12h, 24h, and 72h baseline comparisons.
 
@@ -290,11 +291,17 @@ Use it to mark operator events:
 - `vacant_start`: empty room segment for M1 baseline/vacant data.
 - `person_entered` / `person_exited`: occupancy transitions.
 - `location_grid_0` ... `location_grid_8`: M3 3x3 location labels.
+- `location_grid_2x2_0` ... `location_grid_2x2_3`: M3 2x2 small-room labels.
 - `breathing_normal` / `breathing_deep` / `breathing_hold`: M2 breathing labels.
 - `bad_segment`: exclude noisy or invalid intervals during dataset conversion.
 
 Every event includes UTC timestamp, `run_id`, `session_id`, scenario/step metadata
 when a guided session is active, room/home id, current gateway mode, active RX
-nodes, registered ESP nodes, label source, raw CSI file summary, and a transition
-guard. Dataset builders should join `events.jsonl` with `csi_stream_*.jsonl` by
+nodes, registered ESP nodes, label source, raw CSI file summary, optional
+`collection_room_alias`, `door_position`, `location_schema`, `grid_shape`, and a
+transition guard. Dataset builders should join `events.jsonl` with `csi_stream_*.jsonl` by
 timestamp and exclude frames around transitions using `transition_guard_seconds`.
+
+`collection_room_alias` is an operator-facing label for collection review. The
+actual raw storage path still follows `RAW_CSI_ROOM_ID` / current `room_id`, so
+do not use the UI room selector to mix two physical rooms into one raw run.
