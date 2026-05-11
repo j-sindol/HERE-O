@@ -42,3 +42,10 @@ mqtt:
   connection-timeout-seconds: 10
   keep-alive-seconds: 30
   automatic-reconnect: true
+
+ocr:
+  dispatch:
+    mode: ${OCR_DISPATCH_MODE:MQ}
+    fastapi-base-url: ${OCR_FASTAPI_BASE_URL:http://localhost:8010}
+    fastapi-timeout-millis: ${OCR_FASTAPI_TIMEOUT_MILLIS:3000}
+    fallback-to-mq: ${OCR_FASTAPI_FALLBACK_TO_MQ:true}

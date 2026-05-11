@@ -145,6 +145,10 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
     wifi_frame_sync_record_frame(&frame_info);
 
     csi_measurement_summary_t summary = {
+        .rx_antenna_index = data->rx_ctrl.ant,
+        // ESP32-S3 CSI capture is single-chain. The driver exposes which antenna
+        // handled this frame (`ant`), but not a dynamic antenna-count field.
+        .n_antennas      = 1,
         .rssi           = data->rx_ctrl.rssi,
         .noise_floor    = data->rx_ctrl.noise_floor,
         .sequence_number = frame_info.sequence_number,
@@ -160,8 +164,9 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
     }
 
     if (s_debug_logging_enabled) {
-        ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d noise_floor=%d seq=%u",
-                 MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.noise_floor, summary.sequence_number);
+        ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d noise_floor=%d seq=%u ant=%u n_ant=%u",
+                 MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.noise_floor,
+                 summary.sequence_number, summary.rx_antenna_index, summary.n_antennas);
         log_iq_sample(summary.raw_csi, summary.csi_len);
     }
 

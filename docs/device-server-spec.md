@@ -1,5 +1,10 @@
 # HERE:O — Device ↔ Server 통신 명세
 
+관련 운영 문서:
+
+- [ESP 플래시 및 테스트 가이드](./esp-flash-test-guide.md)
+- [Docs Index](./README.md)
+
 이 문서는 **RPi(게이트웨이) ↔ EC2 서버** 및 **EC2 ↔ GPU 서버** 사이의 모든 통신 계약을 정의합니다.
 FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
 
@@ -866,6 +871,7 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 |---|---|---|
 | `floor_plan_id` | integer/UUID | DB의 도면 레코드 ID |
 | `building_id` | integer/UUID | 건물 ID |
+| `category` | string enum | 도면 종류 — `"FLOOR"` (층 도면) / `"HOME"` (집 도면) |
 | `s3_image_key` | string | S3 원본 이미지 오브젝트 키 |
 | `s3_image_url` | string | S3 pre-signed GET URL (유효 10분) — GPU 가 이 URL 로 이미지 다운로드 |
 | `requested_at` | string | UTC 타임스탬프 |
@@ -878,6 +884,7 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 {
   "floor_plan_id": 142,
   "building_id": 7,
+  "category": "FLOOR",
   "s3_image_key": "floor_plans/142/plan.jpg",
   "s3_image_url": "https://hereo-bucket.s3.ap-northeast-2.amazonaws.com/floor_plans/142/plan.jpg?X-Amz-Algorithm=...",
   "requested_at": "2026-04-22T11:00:00.000Z"

@@ -274,13 +274,18 @@ class RoleController:
         return new_tx.mac
 
     def _maybe_finish_pending_switch_locked(self) -> None:
-        if not self._pending_tx_mac or not self._pending_tx_observed:
+        if not self._pending_tx_mac:
             return
 
         if not self._pending_expected_rx.issubset(self._pending_ready_rx):
             return
 
-        logger.info("handoff ready complete: tx=%s ready_rx=%s", self._pending_tx_mac, sorted(self._pending_ready_rx))
+        logger.info(
+            "handoff ready complete: tx=%s ready_rx=%s tx_observed=%s",
+            self._pending_tx_mac,
+            sorted(self._pending_ready_rx),
+            self._pending_tx_observed,
+        )
         self._clear_pending_switch_locked()
 
     def _clear_pending_switch_locked(self) -> None:

@@ -50,3 +50,7 @@ bool role_control_has_sync(void);
 // Returns a Unix-ms timestamp corrected by the server_time_ms from the last SWITCH_ROLE.
 // Falls back to uptime-ms if no SWITCH_ROLE has been received yet.
 int64_t role_control_get_unix_ms(void);
+
+// Returns the CSI burst sampling rate derived from the most recent SWITCH_ROLE interval_ms.
+// Returns 0.0f if no valid interval has been synchronized yet.
+float role_control_get_sampling_rate_hz(void);
