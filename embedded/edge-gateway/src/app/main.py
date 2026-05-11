@@ -221,6 +221,7 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
+            engine.reset()
             _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
@@ -237,9 +238,11 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
+            engine.reset()
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
+            engine.reset()
             _reset_frame_rotation()
             role_controller.stop_all()
             await ws_queue.put(None)

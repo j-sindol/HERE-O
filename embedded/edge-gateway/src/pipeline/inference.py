@@ -33,6 +33,9 @@ class InferenceEngine:
             amplitude = amplitude[_HT20_ACTIVE]
         self._bufs[(tx, rx)].append(amplitude)
 
+    def reset(self) -> None:
+        self._bufs.clear()
+
     def detect(self, baseline: dict | None, layout: dict | None) -> dict:
         if not self._bufs:
             return _result(0, "UNKNOWN", [])

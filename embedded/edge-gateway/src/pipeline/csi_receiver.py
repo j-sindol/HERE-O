@@ -104,7 +104,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._tracker.update(rx_esp)
         log.debug("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)
 
-        self._engine.push(tx_esp, rx_esp, csi)
+        if self._state.mode in (Mode.FIRE, Mode.RESCUE, Mode.BASELINE_LEARNING):
+            self._engine.push(tx_esp, rx_esp, csi)
 
         if self._breathing_engine is not None:
             try:
@@ -117,7 +118,10 @@ class _CsiProtocol(asyncio.DatagramProtocol):
             except Exception as exc:
                 log.warning("BreathingEngine.push error: %s", exc)
 
-        if self._frame_grouper is not None:
+        if (
+            self._frame_grouper is not None
+            and self._state.mode in (Mode.FIRE, Mode.RESCUE, Mode.BASELINE_LEARNING)
+        ):
             self._frame_grouper.push(tx, rx, int(sequence))
 
         if self._raw_queue is not None:
