@@ -33,95 +33,132 @@ _DEFAULT_SCENARIO_ID = "m1_occupancy_basic"
 _SCENARIOS = [
     {
         "id": "m1_occupancy_basic",
-        "name": "M1 occupancy basic",
-        "description": "Vacant, one-person occupied, and vacant-after-exit labels.",
+        "name": "M1 재실 여부 기본 수집",
+        "description": "빈 방, 1인 재실, 퇴실 후 빈 방 라벨을 수집합니다.",
         "steps": [
             {
                 "id": "vacant_before",
-                "title": "Vacant before entry",
+                "title": "입실 전 빈 방",
                 "duration_seconds": 120,
                 "event": {
                     "event_type": "vacant_start",
                     "occupancy_label": 0,
                     "person_count": 0,
-                    "memo": "scenario step: vacant before entry",
+                    "memo": "시나리오 단계: 입실 전 빈 방",
                 },
             },
             {
                 "id": "person_entered",
-                "title": "One person enters",
+                "title": "1명 입실",
                 "duration_seconds": 15,
                 "event": {
                     "event_type": "person_entered",
                     "occupancy_label": 1,
                     "person_count": 1,
-                    "memo": "scenario step: person entered",
+                    "memo": "시나리오 단계: 1명 입실",
                 },
             },
             {
                 "id": "occupied_static",
-                "title": "Occupied static",
+                "title": "재실 상태 유지",
                 "duration_seconds": 180,
                 "event": {
                     "event_type": "occupied_static",
                     "occupancy_label": 1,
                     "person_count": 1,
-                    "memo": "scenario step: occupied static",
+                    "memo": "시나리오 단계: 재실 상태 유지",
                 },
             },
             {
                 "id": "person_exited",
-                "title": "Person exits",
+                "title": "퇴실",
                 "duration_seconds": 15,
                 "event": {
                     "event_type": "person_exited",
                     "occupancy_label": 0,
                     "person_count": 0,
-                    "memo": "scenario step: person exited",
+                    "memo": "시나리오 단계: 퇴실",
                 },
             },
             {
                 "id": "vacant_after",
-                "title": "Vacant after exit",
+                "title": "퇴실 후 빈 방",
                 "duration_seconds": 120,
                 "event": {
                     "event_type": "vacant_after",
                     "occupancy_label": 0,
                     "person_count": 0,
-                    "memo": "scenario step: vacant after exit",
+                    "memo": "시나리오 단계: 퇴실 후 빈 방",
                 },
             },
         ],
     },
     {
         "id": "m3_location_3x3",
-        "name": "M3 location 3x3",
-        "description": "One person stands in each grid cell.",
+        "name": "M3 위치 3x3 수집",
+        "description": "1명이 3x3 격자 각 위치에 서 있는 라벨을 수집합니다.",
         "steps": [
             {
                 "id": f"grid_{idx}",
-                "title": f"Stand on grid {idx}",
+                "title": f"{idx}번 위치에 서기",
                 "duration_seconds": 120,
                 "event": {
                     "event_type": f"location_grid_{idx}",
                     "occupancy_label": 1,
                     "location_label": idx,
+                    "location_schema": "3x3",
+                    "grid_shape": [3, 3],
                     "person_count": 1,
                     "posture": "standing",
-                    "memo": f"scenario step: grid {idx}",
+                    "memo": f"시나리오 단계: {idx}번 위치",
                 },
             }
             for idx in range(9)
         ],
     },
     {
-        "id": "m2_breathing_basic",
-        "name": "M2 breathing basic",
-        "description": "Normal, deep, hold, and recovery breathing labels.",
+        "id": "m3_location_2x2",
+        "name": "M3 위치 2x2 수집",
+        "description": "작은 방용 2x2 위치 라벨을 수집합니다.",
         "steps": [
             {
+                "id": f"grid_2x2_{idx}",
+                "title": f"{idx}번 2x2 위치에 서기",
+                "duration_seconds": 120,
+                "event": {
+                    "event_type": f"location_grid_2x2_{idx}",
+                    "occupancy_label": 1,
+                    "location_label": idx,
+                    "location_schema": "2x2",
+                    "grid_shape": [2, 2],
+                    "person_count": 1,
+                    "posture": "standing",
+                    "memo": f"시나리오 단계: 2x2 {idx}번 위치",
+                },
+            }
+            for idx in range(4)
+        ],
+    },
+    {
+        "id": "m2_breathing_basic",
+        "name": "M2 호흡 기본 수집",
+        "description": "일반 호흡, 깊은 호흡, 숨 참기, 회복 호흡 라벨을 수집합니다.",
+        "steps": [
+            {
+                "id": "breathing_subject_ready",
+                "title": "측정자 입실 및 착석",
+                "duration_seconds": 15,
+                "event": {
+                    "event_type": "person_entered",
+                    "occupancy_label": 1,
+                    "person_count": 1,
+                    "posture": "sitting",
+                    "memo": "시나리오 단계: 측정자 입실 및 착석",
+                },
+            },
+            {
                 "id": "breathing_normal",
-                "title": "Normal breathing",
+                "title": "일반 호흡",
                 "duration_seconds": 180,
                 "event": {
                     "event_type": "breathing_normal",
@@ -129,12 +166,12 @@ _SCENARIOS = [
                     "person_count": 1,
                     "breathing_label": "normal",
                     "posture": "sitting",
-                    "memo": "scenario step: normal breathing",
+                    "memo": "시나리오 단계: 일반 호흡",
                 },
             },
             {
                 "id": "breathing_deep",
-                "title": "Deep breathing",
+                "title": "깊은 호흡",
                 "duration_seconds": 120,
                 "event": {
                     "event_type": "breathing_deep",
@@ -142,12 +179,12 @@ _SCENARIOS = [
                     "person_count": 1,
                     "breathing_label": "deep",
                     "posture": "sitting",
-                    "memo": "scenario step: deep breathing",
+                    "memo": "시나리오 단계: 깊은 호흡",
                 },
             },
             {
                 "id": "breathing_hold",
-                "title": "Breath hold",
+                "title": "숨 참기",
                 "duration_seconds": 30,
                 "event": {
                     "event_type": "breathing_hold",
@@ -155,12 +192,12 @@ _SCENARIOS = [
                     "person_count": 1,
                     "breathing_label": "hold",
                     "posture": "sitting",
-                    "memo": "scenario step: breath hold",
+                    "memo": "시나리오 단계: 숨 참기",
                 },
             },
             {
                 "id": "breathing_recovery",
-                "title": "Normal recovery",
+                "title": "일반 호흡 회복",
                 "duration_seconds": 180,
                 "event": {
                     "event_type": "breathing_recovery",
@@ -168,49 +205,49 @@ _SCENARIOS = [
                     "person_count": 1,
                     "breathing_label": "normal",
                     "posture": "sitting",
-                    "memo": "scenario step: normal recovery",
+                    "memo": "시나리오 단계: 일반 호흡 회복",
                 },
             },
         ],
     },
     {
         "id": "baseline_duration_sweep",
-        "name": "Baseline duration sweep",
-        "description": "Checkpoint labels for 10m through 72h baseline comparisons.",
+        "name": "Baseline 시간 비교 수집",
+        "description": "10분부터 72시간까지 baseline 성능 비교용 체크포인트를 기록합니다.",
         "steps": [
             {
                 "id": "baseline_start",
-                "title": "Baseline start",
+                "title": "Baseline 시작",
                 "duration_seconds": 0,
                 "event": {
                     "event_type": "baseline_sweep_start",
                     "occupancy_label": 0,
                     "person_count": 0,
-                    "memo": "scenario step: baseline sweep start",
+                    "memo": "시나리오 단계: baseline 시작",
                 },
             },
             *[
                 {
                     "id": f"baseline_{label}",
-                    "title": f"Baseline checkpoint {title}",
+                    "title": f"Baseline 체크포인트 {title}",
                     "duration_seconds": seconds,
                     "event": {
                         "event_type": "baseline_checkpoint",
                         "occupancy_label": 0,
                         "person_count": 0,
                         "baseline_window_seconds": seconds,
-                        "memo": f"scenario step: baseline checkpoint {title}",
+                        "memo": f"시나리오 단계: baseline 체크포인트 {title}",
                     },
                 }
                 for label, title, seconds in [
-                    ("10m", "10 minutes", 600),
-                    ("30m", "30 minutes", 1800),
-                    ("1h", "1 hour", 3600),
-                    ("3h", "3 hours", 10800),
-                    ("6h", "6 hours", 21600),
-                    ("12h", "12 hours", 43200),
-                    ("24h", "24 hours", 86400),
-                    ("72h", "72 hours", 259200),
+                    ("10m", "10분", 600),
+                    ("30m", "30분", 1800),
+                    ("1h", "1시간", 3600),
+                    ("3h", "3시간", 10800),
+                    ("6h", "6시간", 21600),
+                    ("12h", "12시간", 43200),
+                    ("24h", "24시간", 86400),
+                    ("72h", "72시간", 259200),
                 ]
             ],
         ],
@@ -239,8 +276,10 @@ class CollectionEventLogger:
         date_key = self._date_key()
         day_dir = self._day_dir(room_id, date_key)
         raw_summary = self._raw_summary(day_dir)
+        timestamp_ms, timestamp = _utc_now()
         return {
-            "timestamp": _utc_ts(),
+            "timestamp_ms": timestamp_ms,
+            "timestamp": timestamp,
             "home_id": self._state.home_id,
             "room_id": room_id,
             "run_id": self._run_id(room_id, date_key),
@@ -274,17 +313,22 @@ class CollectionEventLogger:
 
         scenario_id = _clean_str(payload.get("scenario_id")) or _DEFAULT_SCENARIO_ID
         scenario = _scenario_by_id(scenario_id)
-        now = _utc_ts()
+        now_ms, now = _utc_now()
         self._active_session = {
             "session_id": _new_session_id(),
             "scenario_id": scenario["id"],
             "scenario_name": scenario["name"],
+            "started_at_ms": now_ms,
             "started_at": now,
             "ended_at": None,
+            "ended_at_ms": None,
             "operator": _clean_str(payload.get("operator")) or None,
             "memo": _clean_str(payload.get("memo")) or "",
+            "collection_room_alias": _clean_str(payload.get("collection_room_alias")) or None,
+            "door_position": _clean_str(payload.get("door_position")) or "south",
             "current_step_index": -1,
             "step_started_at": None,
+            "step_started_at_ms": None,
             "step_count": len(scenario["steps"]),
         }
 
@@ -292,9 +336,11 @@ class CollectionEventLogger:
             {
                 "event_type": "session_start",
                 "memo": _clean_str(payload.get("memo")) or f"scenario={scenario['id']}",
+                "collection_room_alias": self._active_session["collection_room_alias"],
+                "door_position": self._active_session["door_position"],
             }
         )
-        step_event = self.advance_step({"memo": "first scenario step"})
+        step_event = self.advance_step({"memo": "첫 시나리오 단계"})
         return {
             "ok": True,
             "session": self._active_session,
@@ -312,8 +358,10 @@ class CollectionEventLogger:
             raise ValueError("scenario has no more steps; end the session")
 
         step = scenario["steps"][next_index]
+        step_started_at_ms, step_started_at = _utc_now()
         self._active_session["current_step_index"] = next_index
-        self._active_session["step_started_at"] = _utc_ts()
+        self._active_session["step_started_at"] = step_started_at
+        self._active_session["step_started_at_ms"] = step_started_at_ms
 
         event_payload = dict(step["event"])
         event_payload["event_phase"] = "step_start"
@@ -326,7 +374,9 @@ class CollectionEventLogger:
             raise ValueError("no active collection session")
 
         session = self._active_session
-        session["ended_at"] = _utc_ts()
+        ended_at_ms, ended_at = _utc_now()
+        session["ended_at_ms"] = ended_at_ms
+        session["ended_at"] = ended_at
         result = self.append_event(
             {
                 "event_type": "session_end",
@@ -348,13 +398,17 @@ class CollectionEventLogger:
         day_dir.mkdir(parents=True, exist_ok=True)
         session_context = self._session_context(payload)
         raw_summary = self._raw_summary(day_dir)
+        timestamp_ms, timestamp = _utc_now()
 
         record = {
             "event_id": uuid.uuid4().hex,
-            "timestamp": _utc_ts(),
+            "timestamp_ms": timestamp_ms,
+            "timestamp": timestamp,
             "event_type": event_type,
             "event_phase": _clean_str(payload.get("event_phase")) or None,
             "room_id": room_id,
+            "collection_room_alias": _clean_str(payload.get("collection_room_alias")) or None,
+            "door_position": _clean_str(payload.get("door_position")) or None,
             "home_id": self._state.home_id,
             "run_id": self._run_id(room_id, date_key),
             "mode": self._state.mode.value,
@@ -366,6 +420,8 @@ class CollectionEventLogger:
             ),
             "occupancy_label": _optional_int(payload.get("occupancy_label")),
             "location_label": _optional_int(payload.get("location_label")),
+            "location_schema": _location_schema(payload),
+            "grid_shape": _grid_shape(payload),
             "breathing_label": _clean_str(payload.get("breathing_label")) or None,
             "baseline_window_seconds": _optional_int(payload.get("baseline_window_seconds")),
             "posture": _clean_str(payload.get("posture")) or None,
@@ -377,6 +433,7 @@ class CollectionEventLogger:
             "registered_nodes": self._registered_nodes(),
         }
         _validate_label_ranges(record)
+        self._validate_event_consistency(record, day_dir)
 
         path = day_dir / "events.jsonl"
         with path.open("a", encoding="utf-8") as fp:
@@ -398,6 +455,36 @@ class CollectionEventLogger:
             except json.JSONDecodeError:
                 continue
         return events
+
+    def _validate_event_consistency(self, record: dict, day_dir: Path) -> None:
+        if not record.get("breathing_label"):
+            return
+        if record.get("person_count") is not None and int(record["person_count"]) <= 0:
+            raise ValueError("breathing event requires person_count > 0")
+        if record.get("occupancy_label") == 0:
+            raise ValueError("breathing event cannot be recorded while vacant")
+        current_occupancy = self._current_occupancy_label(day_dir)
+        if current_occupancy != 1:
+            raise ValueError(
+                "breathing event requires an occupied state first; record person_entered before breathing"
+            )
+
+    def _current_occupancy_label(self, day_dir: Path) -> int | None:
+        path = day_dir / "events.jsonl"
+        if not path.exists():
+            return None
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()[-200:]
+        except OSError:
+            return None
+        for line in reversed(lines):
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("occupancy_label") is not None:
+                return int(event["occupancy_label"])
+        return None
 
     def _room_id(self) -> str:
         if RAW_CSI_ROOM_ID:
@@ -440,8 +527,13 @@ class CollectionEventLogger:
             "step_duration_seconds": _optional_int(payload.get("step_duration_seconds"))
             if _clean_str(payload.get("step_duration_seconds")) != ""
             else (step.get("duration_seconds") if step else None),
+            "step_started_at_ms": session.get("step_started_at_ms") if session else None,
             "step_started_at": session.get("step_started_at") if session else None,
             "operator": session.get("operator") if session else None,
+            "collection_room_alias": _clean_str(payload.get("collection_room_alias"))
+            or (session.get("collection_room_alias") if session else None),
+            "door_position": _clean_str(payload.get("door_position"))
+            or (session.get("door_position") if session else None),
         }
 
     def _raw_summary(self, day_dir: Path) -> dict:
@@ -478,12 +570,17 @@ class CollectionEventLogger:
                     "session_id": event.get("session_id"),
                     "scenario_id": event.get("scenario_id") or _DEFAULT_SCENARIO_ID,
                     "scenario_name": event.get("scenario_name"),
+                    "started_at_ms": event.get("timestamp_ms"),
                     "started_at": event.get("timestamp"),
                     "ended_at": None,
+                    "ended_at_ms": None,
                     "operator": event.get("operator"),
                     "memo": event.get("memo") or "",
+                    "collection_room_alias": event.get("collection_room_alias"),
+                    "door_position": event.get("door_position") or "south",
                     "current_step_index": -1,
                     "step_started_at": None,
+                    "step_started_at_ms": None,
                     "step_count": len(
                         _scenario_by_id(
                             event.get("scenario_id") or _DEFAULT_SCENARIO_ID
@@ -497,6 +594,7 @@ class CollectionEventLogger:
                 if event.get("step_index") is not None:
                     active["current_step_index"] = int(event["step_index"])
                     active["step_started_at"] = event.get("step_started_at")
+                    active["step_started_at_ms"] = event.get("step_started_at_ms")
             self._last_event = event
         self._active_session = active
 
@@ -631,8 +729,15 @@ def _new_session_id() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
 
 
+def _utc_now() -> tuple[int, str]:
+    now = datetime.now(timezone.utc)
+    timestamp_ms = int(now.timestamp() * 1000)
+    timestamp = now.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return timestamp_ms, timestamp
+
+
 def _utc_ts() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return _utc_now()[1]
 
 
 def _clean_str(value) -> str:
@@ -653,24 +758,46 @@ def _int_or_default(value, default: int) -> int:
     return default if parsed is None else parsed
 
 
+def _location_schema(payload: dict) -> str | None:
+    location = _optional_int(payload.get("location_label"))
+    raw = _clean_str(payload.get("location_schema"))
+    if location is None and raw == "":
+        return None
+    schema = raw or "3x3"
+    if schema not in ("3x3", "2x2"):
+        raise ValueError("location_schema must be 3x3 or 2x2")
+    return schema
+
+
+def _grid_shape(payload: dict) -> list[int] | None:
+    schema = _location_schema(payload)
+    if schema == "3x3":
+        return [3, 3]
+    if schema == "2x2":
+        return [2, 2]
+    return None
+
+
 def _validate_label_ranges(record: dict) -> None:
     occupancy = record.get("occupancy_label")
     if occupancy is not None and occupancy not in (0, 1):
         raise ValueError("occupancy_label must be 0 or 1")
     location = record.get("location_label")
-    if location is not None and not 0 <= location <= 8:
-        raise ValueError("location_label must be 0..8")
+    location_schema = record.get("location_schema") or "3x3"
+    max_location = 3 if location_schema == "2x2" else 8
+    if location is not None and not 0 <= location <= max_location:
+        raise ValueError(f"location_label must be 0..{max_location} for {location_schema}")
     guard = record.get("transition_guard_seconds")
     if guard is not None and guard < 0:
         raise ValueError("transition_guard_seconds must be >= 0")
 
 
 _INDEX_HTML = """<!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>HERE:O CSI Collection</title>
+  <title>HERE:O CSI 수집 라벨링</title>
   <style>
     :root { color-scheme: light; font-family: Arial, sans-serif; }
     body { margin: 0; background: #f7f8fa; color: #20252b; }
@@ -680,8 +807,12 @@ _INDEX_HTML = """<!doctype html>
     .status, .panel { background: #fff; border: 1px solid #d9dee6; border-radius: 8px; padding: 14px; margin-bottom: 14px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
     button { min-height: 48px; border: 1px solid #c5ccd6; border-radius: 8px; background: #fff; color: #20252b; font-weight: 700; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .45; }
     button.primary { background: #145c9e; color: #fff; border-color: #145c9e; }
     button.warn { background: #7a3d10; color: #fff; border-color: #7a3d10; }
+    button.toggle-btn.active { background: #0f6d4f; color: #fff; border-color: #0f6d4f; box-shadow: inset 0 0 0 2px rgba(255,255,255,.28); }
+    button.toggle-btn.active::after { content: "기록됨"; display: block; margin-top: 3px; font-size: 11px; font-weight: 600; opacity: .9; }
+    button.pending { opacity: .64; pointer-events: none; }
     input, select, textarea { width: 100%; box-sizing: border-box; min-height: 40px; border: 1px solid #c5ccd6; border-radius: 6px; padding: 8px; background: #fff; }
     textarea { min-height: 70px; resize: vertical; }
     label { display: block; font-size: 12px; color: #53606d; margin-bottom: 4px; }
@@ -691,81 +822,230 @@ _INDEX_HTML = """<!doctype html>
     .muted { color: #53606d; font-size: 13px; }
     .session { border-left: 4px solid #145c9e; padding-left: 10px; }
     .danger { background: #862929; color: #fff; border-color: #862929; }
+    .last-event { border-left: 4px solid #0f6d4f; border-radius: 6px; background: #f0fbf6; padding: 10px; margin-top: 10px; font-size: 13px; }
+    .last-event.empty { border-color: #c5ccd6; background: #f7f8fa; color: #53606d; }
     .step-list { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
     .step-list li { border: 1px solid #d9dee6; border-radius: 6px; padding: 8px; background: #fbfcfd; }
     .step-list li.active { border-color: #145c9e; background: #edf6ff; }
+    .segmented { display: inline-grid; grid-auto-flow: column; gap: 4px; padding: 4px; border: 1px solid #c5ccd6; border-radius: 8px; background: #f0f3f6; }
+    .segmented button { min-height: 40px; border-radius: 6px; background: transparent; border-color: transparent; }
+    .segmented button.active { background: #145c9e; color: #fff; border-color: #145c9e; }
+    .room-map-wrap { display: grid; grid-template-columns: minmax(260px, 1fr) 220px; gap: 12px; align-items: stretch; margin-top: 12px; }
+    .room-map { position: relative; min-height: 300px; border: 2px solid #20252b; border-radius: 6px; background: #fff; padding: 12px 12px 24px; }
+    .room-grid-map { display: grid; gap: 8px; height: 100%; min-height: 260px; }
+    .room-grid-map.schema-3x3 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); }
+    .room-grid-map.schema-2x2 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+    .room-cell { min-height: 72px; border-style: dashed; border-radius: 6px; background: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+    .room-cell .cell-num { font-size: 22px; font-weight: 800; }
+    .room-cell .cell-hint { font-size: 12px; font-weight: 600; color: #53606d; }
+    .door-marker { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); width: 88px; height: 18px; border: 2px solid #145c9e; border-bottom: 0; border-radius: 10px 10px 0 0; background: #edf6ff; text-align: center; font-size: 11px; font-weight: 800; color: #145c9e; line-height: 18px; }
+    .room-legend { border: 1px solid #d9dee6; border-radius: 8px; padding: 10px; background: #fbfcfd; font-size: 13px; }
+    .room-legend code { word-break: break-all; }
     pre { white-space: pre-wrap; margin: 0; font-size: 12px; background: #f0f3f6; padding: 10px; border-radius: 6px; max-height: 220px; overflow: auto; }
+    @media (max-width: 760px) {
+      .room-map-wrap { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
 <main>
-  <h1>HERE:O CSI Collection</h1>
+  <h1>HERE:O CSI 수집 라벨링</h1>
   <section class="status">
-    <h2>Status</h2>
-    <div id="status" class="muted">Loading...</div>
+    <h2>수집 상태</h2>
+    <div id="status" class="muted">불러오는 중...</div>
   </section>
 
   <section class="panel">
-    <h2>Guided Scenario</h2>
+    <h2>시나리오 진행</h2>
     <div class="row">
-      <div><label>Scenario</label><select id="scenarioSelect"></select></div>
-      <div><label>Operator</label><input id="operator" placeholder="optional"></div>
-      <div><label>Session Memo</label><input id="sessionMemo" placeholder="optional"></div>
-      <button class="primary" onclick="startSession()">Start</button>
-      <button onclick="nextStep()">Next Step</button>
-      <button class="danger" onclick="endSession()">End</button>
+      <div><label>수집 시나리오</label><select id="scenarioSelect"></select></div>
+      <div><label>진행자</label><input id="operator" placeholder="선택 입력"></div>
+      <div><label>세션 메모</label><input id="sessionMemo" placeholder="선택 입력"></div>
+      <div><label>수집 방 기준</label><select id="roomAlias"><option value="roomA_exit">roomA 비상구방</option><option value="roomB_empty">roomB 공실</option><option value="current">현재 RPi room_id</option></select></div>
+      <button class="primary" onclick="startSession()">시작</button>
+      <button onclick="nextStep()">다음 단계</button>
+      <button class="danger" onclick="endSession()">종료</button>
     </div>
-    <div id="session" class="muted session" style="margin-top:12px;">No active session</div>
+    <div id="session" class="muted session" style="margin-top:12px;">진행 중인 세션 없음</div>
     <ul id="steps" class="step-list"></ul>
   </section>
 
   <section class="panel">
-    <h2>Quick Events</h2>
+    <h2>빠른 이벤트 기록</h2>
     <div class="grid">
-      <button onclick="sendEvent({event_type:'vacant_start', occupancy_label:0, person_count:0, memo:'empty room'})">Vacant Start</button>
-      <button class="primary" onclick="sendEvent({event_type:'person_entered', occupancy_label:1, person_count:1})">Person Entered</button>
-      <button onclick="sendEvent({event_type:'person_exited', occupancy_label:0, person_count:0})">Person Exited</button>
-      <button onclick="sendEvent({event_type:'breathing_normal', occupancy_label:1, person_count:1, breathing_label:'normal', posture:'sitting'})">Breathing Normal</button>
-      <button onclick="sendEvent({event_type:'breathing_deep', occupancy_label:1, person_count:1, breathing_label:'deep', posture:'sitting'})">Breathing Deep</button>
-      <button onclick="sendEvent({event_type:'breathing_hold', occupancy_label:1, person_count:1, breathing_label:'hold', posture:'sitting'})">Breathing Hold</button>
-      <button class="warn" onclick="sendEvent({event_type:'bad_segment', memo:'exclude this interval'})">Bad Segment</button>
+      <button class="toggle-btn occupancy-toggle" data-event-type="vacant_start" onclick="sendEvent({event_type:'vacant_start', occupancy_label:0, person_count:0, memo:'빈 방'})">빈 방 시작</button>
+      <button class="primary toggle-btn occupancy-toggle" data-event-type="person_entered" onclick="sendEvent({event_type:'person_entered', occupancy_label:1, person_count:1})">입실</button>
+      <button class="toggle-btn occupancy-toggle" data-event-type="person_exited" onclick="sendEvent({event_type:'person_exited', occupancy_label:0, person_count:0})">퇴실</button>
+      <button class="toggle-btn breathing-toggle" data-breathing="normal" onclick="sendEvent({event_type:'breathing_normal', occupancy_label:1, person_count:1, breathing_label:'normal', posture:'sitting'})">일반 호흡</button>
+      <button class="toggle-btn breathing-toggle" data-breathing="deep" onclick="sendEvent({event_type:'breathing_deep', occupancy_label:1, person_count:1, breathing_label:'deep', posture:'sitting'})">깊은 호흡</button>
+      <button class="toggle-btn breathing-toggle" data-breathing="hold" onclick="sendEvent({event_type:'breathing_hold', occupancy_label:1, person_count:1, breathing_label:'hold', posture:'sitting'})">숨 참기</button>
+      <button class="warn toggle-btn event-toggle" data-event-type="bad_segment" onclick="sendEvent({event_type:'bad_segment', memo:'제외할 구간'})">불량 구간</button>
+    </div>
+    <div id="lastEvent" class="last-event empty">아직 기록된 이벤트 없음</div>
+  </section>
+
+  <section class="panel">
+    <h2>방 기준 위치 라벨</h2>
+    <div class="row">
+      <div>
+        <label>위치 스키마</label>
+        <div class="segmented" role="group" aria-label="위치 스키마">
+          <button id="schema3x3" class="active" type="button" onclick="setLocationSchema('3x3')">3x3 / 9칸</button>
+          <button id="schema2x2" type="button" onclick="setLocationSchema('2x2')">2x2 / 4칸</button>
+        </div>
+      </div>
+      <div><label>문 위치</label><input id="doorPosition" value="south" readonly></div>
+    </div>
+    <div class="room-map-wrap">
+      <div class="room-map" aria-label="문이 아래쪽에 있는 방 평면">
+        <div class="room-grid-map schema-3x3" id="locationButtons"></div>
+        <div class="door-marker">DOOR</div>
+      </div>
+      <div class="room-legend">
+        <b>기준</b><br>
+        문은 아래쪽입니다. 위쪽은 문에서 먼 쪽, 아래쪽은 문쪽입니다.<br><br>
+        <b>현재 수집 방</b><br>
+        <code id="roomAliasPreview">roomA_exit</code><br><br>
+        <b>저장 필드</b><br>
+        `location_schema`, `grid_shape`, `location_label`, `door_position`, `collection_room_alias`
+      </div>
     </div>
   </section>
 
   <section class="panel">
-    <h2>3x3 Location</h2>
-    <div class="grid" id="locationButtons"></div>
-  </section>
-
-  <section class="panel">
-    <h2>Custom Event</h2>
+    <h2>직접 이벤트 기록</h2>
     <div class="form-grid">
-      <div><label>Event Type</label><input id="eventType" value="note"></div>
-      <div><label>Occupancy</label><select id="occupancy"><option value="">none</option><option value="0">0 vacant</option><option value="1">1 occupied</option></select></div>
-      <div><label>Location</label><select id="location"><option value="">none</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
-      <div><label>Breathing</label><select id="breathing"><option value="">none</option><option>normal</option><option>deep</option><option>hold</option><option>irregular</option><option>unknown</option></select></div>
-      <div><label>Posture</label><select id="posture"><option value="">none</option><option>sitting</option><option>standing</option><option>lying</option><option>moving</option></select></div>
-      <div><label>Person Count</label><input id="personCount" type="number" min="0" value=""></div>
+      <div><label>이벤트 타입</label><input id="eventType" value="note"></div>
+      <div><label>재실 여부</label><select id="occupancy"><option value="">선택 안 함</option><option value="0">0 빈 방</option><option value="1">1 재실</option></select></div>
+      <div><label>위치</label><select id="location"></select></div>
+      <div><label>호흡</label><select id="breathing"><option value="">선택 안 함</option><option value="normal">일반</option><option value="deep">깊은 호흡</option><option value="hold">숨 참기</option><option value="irregular">불규칙</option><option value="unknown">알 수 없음</option></select></div>
+      <div><label>자세</label><select id="posture"><option value="">선택 안 함</option><option value="sitting">앉음</option><option value="standing">서 있음</option><option value="lying">누움</option><option value="moving">이동 중</option></select></div>
+      <div><label>인원 수</label><input id="personCount" type="number" min="0" value=""></div>
     </div>
-    <p><label>Memo</label><textarea id="memo"></textarea></p>
-    <button class="primary" onclick="sendCustom()">Record Custom Event</button>
+    <p><label>메모</label><textarea id="memo"></textarea></p>
+    <button class="primary" onclick="sendCustom()">직접 이벤트 저장</button>
   </section>
 
   <section class="panel">
-    <h2>Recent Events</h2>
+    <h2>최근 기록</h2>
     <pre id="events"></pre>
   </section>
 </main>
 <script>
 let scenarios = [];
 let latestStatus = null;
+let currentLabelState = null;
+
+const EVENT_LABELS = {
+  vacant_start: '빈 방 시작',
+  person_entered: '입실',
+  person_exited: '퇴실',
+  occupied_static: '재실 상태 유지',
+  breathing_normal: '일반 호흡',
+  breathing_deep: '깊은 호흡',
+  breathing_hold: '숨 참기',
+  breathing_recovery: '일반 호흡 회복',
+  bad_segment: '불량 구간',
+  session_start: '시나리오 시작',
+  session_end: '시나리오 종료',
+  baseline_sweep_start: 'Baseline 시작',
+  baseline_checkpoint: 'Baseline 체크포인트'
+};
 
 const locationButtons = document.getElementById('locationButtons');
-for (let i = 0; i < 9; i++) {
-  const btn = document.createElement('button');
-  btn.textContent = 'Grid ' + i;
-  btn.onclick = () => sendEvent({event_type:'location_grid_' + i, occupancy_label:1, person_count:1, location_label:i, posture:'standing'});
-  locationButtons.appendChild(btn);
+let currentLocationSchema = '3x3';
+
+function locationCount(schema) {
+  return schema === '2x2' ? 4 : 9;
+}
+
+function gridShape(schema) {
+  return schema === '2x2' ? [2, 2] : [3, 3];
+}
+
+function locationEventType(schema, idx) {
+  return schema === '2x2' ? 'location_grid_2x2_' + idx : 'location_grid_' + idx;
+}
+
+function cellHint(schema, idx) {
+  const cols = schema === '2x2' ? 2 : 3;
+  const row = Math.floor(idx / cols);
+  const col = idx % cols;
+  const vertical = schema === '2x2'
+    ? ['뒤쪽', '문쪽'][row]
+    : ['뒤쪽', '중앙', '문쪽'][row];
+  const horizontal = schema === '2x2'
+    ? ['좌', '우'][col]
+    : ['좌', '중', '우'][col];
+  return vertical + '-' + horizontal;
+}
+
+function selectedRoomAlias() {
+  const el = document.getElementById('roomAlias');
+  return el ? el.value : 'current';
+}
+
+function selectedDoorPosition() {
+  const el = document.getElementById('doorPosition');
+  return el ? el.value : 'south';
+}
+
+function locationPayload(idx) {
+  return {
+    event_type: locationEventType(currentLocationSchema, idx),
+    occupancy_label: 1,
+    person_count: 1,
+    location_label: idx,
+    location_schema: currentLocationSchema,
+    grid_shape: gridShape(currentLocationSchema),
+    collection_room_alias: selectedRoomAlias(),
+    door_position: selectedDoorPosition(),
+    posture: 'standing'
+  };
+}
+
+function renderLocationControls() {
+  locationButtons.className = 'room-grid-map schema-' + currentLocationSchema;
+  locationButtons.innerHTML = '';
+  for (let i = 0; i < locationCount(currentLocationSchema); i++) {
+    const btn = document.createElement('button');
+    btn.className = 'toggle-btn location-toggle room-cell';
+    btn.dataset.location = String(i);
+    btn.dataset.schema = currentLocationSchema;
+    btn.innerHTML = '<span class="cell-num">' + i + '</span><span class="cell-hint">' + cellHint(currentLocationSchema, i) + '</span>';
+    btn.onclick = () => sendEvent(locationPayload(i));
+    locationButtons.appendChild(btn);
+  }
+  const locationSelect = document.getElementById('location');
+  if (locationSelect) {
+    locationSelect.innerHTML = '<option value="">선택 안 함</option>';
+    for (let i = 0; i < locationCount(currentLocationSchema); i++) {
+      const option = document.createElement('option');
+      option.value = String(i);
+      option.textContent = i + '번 (' + cellHint(currentLocationSchema, i) + ')';
+      locationSelect.appendChild(option);
+    }
+  }
+  document.getElementById('schema3x3').classList.toggle('active', currentLocationSchema === '3x3');
+  document.getElementById('schema2x2').classList.toggle('active', currentLocationSchema === '2x2');
+  const preview = document.getElementById('roomAliasPreview');
+  if (preview) preview.textContent = selectedRoomAlias();
+}
+
+function setLocationSchema(schema) {
+  currentLocationSchema = schema === '2x2' ? '2x2' : '3x3';
+  renderLocationControls();
+  refresh();
+}
+
+function syncLocationSchemaFromScenario() {
+  const scenario = document.getElementById('scenarioSelect').value;
+  if (scenario === 'm3_location_2x2') {
+    currentLocationSchema = '2x2';
+  } else if (scenario === 'm3_location_3x3') {
+    currentLocationSchema = '3x3';
+  }
+  renderLocationControls();
 }
 
 async function loadScenarios() {
@@ -786,26 +1066,145 @@ async function refresh() {
   latestStatus = status;
   const raw = status.raw || {};
   document.getElementById('status').innerHTML =
-    'Room: <b>' + status.room_id + '</b><br>' +
-    'Home: <b>' + (status.home_id || 'unassigned') + '</b><br>' +
-    'Run: <b>' + status.run_id + '</b><br>' +
-    'Mode: <b>' + status.mode + '</b><br>' +
-    'Active RX: <b>' + status.active_rx_nodes.join(', ') + '</b><br>' +
-    'Raw CSI files: <b>' + (raw.file_count || 0) + '</b><br>' +
-    'Latest CSI: <code>' + (raw.latest_path || 'none yet') + '</code><br>' +
-    'Events: <code>' + status.events_path + '</code><br>' +
-    'Raw: <code>' + status.raw_dir + '</code>';
+    '공간: <b>' + status.room_id + '</b><br>' +
+    '홈: <b>' + (status.home_id || '미할당') + '</b><br>' +
+    '실행 ID: <b>' + status.run_id + '</b><br>' +
+    '모드: <b>' + status.mode + '</b><br>' +
+    '활성 RX: <b>' + (status.active_rx_nodes.join(', ') || '없음') + '</b><br>' +
+    'Raw CSI 파일 수: <b>' + (raw.file_count || 0) + '</b><br>' +
+    '최근 CSI 파일: <code>' + (raw.latest_path || '아직 없음') + '</code><br>' +
+    '이벤트 파일: <code>' + status.events_path + '</code><br>' +
+    'Raw 저장 경로: <code>' + status.raw_dir + '</code>';
   renderSession(status);
   const events = await (await fetch('/api/events')).json();
-  document.getElementById('events').textContent = events.events.map(e =>
+  const eventList = events.events || [];
+  renderEventState(eventList, status);
+  document.getElementById('events').textContent = eventList.map(e =>
     e.timestamp + '  ' + e.event_type +
     '  sid=' + (e.session_id || '') +
     '  step=' + (e.step_id || '') +
+    '  schema=' + (e.location_schema || '') +
     '  occ=' + (e.occupancy_label ?? '') +
     '  loc=' + (e.location_label ?? '') +
+    '  room=' + (e.collection_room_alias || '') +
     '  br=' + (e.breathing_label ?? '') +
     '  ' + (e.memo || '')
   ).join('\\n');
+}
+
+function renderEventState(events, status) {
+  const state = deriveEventState(events, status);
+  currentLabelState = state;
+  document.querySelectorAll('button.toggle-btn').forEach(btn => {
+    btn.classList.remove('active');
+    btn.setAttribute('aria-pressed', 'false');
+  });
+
+  document.querySelectorAll('.occupancy-toggle').forEach(btn => {
+    if (btn.dataset.eventType === state.occupancyEventType) markActive(btn);
+  });
+  document.querySelectorAll('.location-toggle').forEach(btn => {
+    if (btn.dataset.location === state.location && btn.dataset.schema === state.locationSchema) markActive(btn);
+  });
+  document.querySelectorAll('.breathing-toggle').forEach(btn => {
+    btn.disabled = state.occupancyLabel !== 1;
+    btn.title = state.occupancyLabel === 1 ? '' : '먼저 입실 또는 재실 상태를 기록하세요';
+    if (btn.dataset.breathing === state.breathing) markActive(btn);
+  });
+  document.querySelectorAll('.event-toggle').forEach(btn => {
+    if (btn.dataset.eventType === state.lastEventType) markActive(btn);
+  });
+
+  showLastEvent(state.lastEvent);
+}
+
+function deriveEventState(events, status) {
+  const state = {
+    lastEvent: status.last_event || null,
+    lastEventType: status.last_event ? status.last_event.event_type : null,
+    occupancyLabel: null,
+    occupancyEventType: null,
+    location: null,
+    locationSchema: null,
+    breathing: null
+  };
+
+  events.forEach(e => {
+    if (e.event_type) {
+      state.lastEvent = e;
+      state.lastEventType = e.event_type;
+    }
+    if (e.occupancy_label !== null && e.occupancy_label !== undefined) {
+      state.occupancyLabel = Number(e.occupancy_label);
+      state.occupancyEventType = e.event_type;
+      if (state.occupancyLabel === 0) {
+        state.location = null;
+        state.locationSchema = null;
+        state.breathing = null;
+      }
+    }
+    if (state.occupancyLabel === 1 && e.location_label !== null && e.location_label !== undefined) {
+      state.location = String(e.location_label);
+      state.locationSchema = e.location_schema || '3x3';
+    }
+    if (state.occupancyLabel === 1 && e.breathing_label) {
+      state.breathing = String(e.breathing_label);
+    }
+  });
+
+  if (status.last_event) {
+    state.lastEvent = status.last_event;
+    state.lastEventType = status.last_event.event_type;
+  }
+  return state;
+}
+
+function markActive(btn) {
+  btn.classList.add('active');
+  btn.setAttribute('aria-pressed', 'true');
+}
+
+function showLastEvent(event) {
+  const el = document.getElementById('lastEvent');
+  if (!event) {
+    el.className = 'last-event empty';
+    el.textContent = '아직 기록된 이벤트 없음';
+    return;
+  }
+  el.className = 'last-event';
+  const name = eventLabel(event);
+  const time = event.timestamp ? formatDateTime(event.timestamp) : '';
+  const memo = event.memo ? ' / 메모: ' + escapeHtml(event.memo) : '';
+  el.innerHTML =
+    '마지막 기록: <b>' + escapeHtml(name) + '</b><br>' +
+    '저장 시각: <b>' + escapeHtml(time) + '</b>' + memo;
+}
+
+function eventLabel(event) {
+  if (event.location_label !== null && event.location_label !== undefined) {
+    return event.location_label + '번 위치' + (event.location_schema ? ' (' + event.location_schema + ')' : '');
+  }
+  if (event.breathing_label) {
+    const breathingLabels = {normal: '일반 호흡', deep: '깊은 호흡', hold: '숨 참기', irregular: '불규칙 호흡', unknown: '알 수 없음'};
+    return breathingLabels[event.breathing_label] || event.breathing_label;
+  }
+  return EVENT_LABELS[event.event_type] || event.step_title || event.event_type || '이벤트';
+}
+
+function formatDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('ko-KR', {hour12: false});
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[ch]));
 }
 
 function renderSession(status) {
@@ -814,7 +1213,7 @@ function renderSession(status) {
   const stepsEl = document.getElementById('steps');
   stepsEl.innerHTML = '';
   if (!session) {
-    sessionEl.textContent = 'No active session';
+    sessionEl.textContent = '진행 중인 세션 없음';
     return;
   }
 
@@ -828,11 +1227,11 @@ function renderSession(status) {
   const duration = step ? Number(step.duration_seconds || 0) : 0;
   const remaining = duration > 0 ? Math.max(0, duration - elapsed) : 0;
   sessionEl.innerHTML =
-    'Session: <b>' + session.session_id + '</b><br>' +
-    'Scenario: <b>' + session.scenario_name + '</b><br>' +
-    'Current: <b>' + (step ? step.title : 'none') + '</b><br>' +
-    'Elapsed: <b>' + formatSeconds(elapsed) + '</b>' +
-    (duration > 0 ? ' / Remaining: <b>' + formatSeconds(remaining) + '</b>' : '');
+    '세션: <b>' + session.session_id + '</b><br>' +
+    '시나리오: <b>' + session.scenario_name + '</b><br>' +
+    '현재 단계: <b>' + (step ? step.title : '없음') + '</b><br>' +
+    '경과 시간: <b>' + formatSeconds(elapsed) + '</b>' +
+    (duration > 0 ? ' / 남은 시간: <b>' + formatSeconds(remaining) + '</b>' : '');
 
   if (scenario && scenario.steps) {
     scenario.steps.forEach((item, idx) => {
@@ -849,9 +1248,9 @@ function formatSeconds(total) {
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
-  if (h > 0) return h + 'h ' + m + 'm';
-  if (m > 0) return m + 'm ' + s + 's';
-  return s + 's';
+  if (h > 0) return h + '시간 ' + m + '분';
+  if (m > 0) return m + '분 ' + s + '초';
+  return s + '초';
 }
 
 async function postSession(payload) {
@@ -860,7 +1259,12 @@ async function postSession(payload) {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
-  if (!res.ok) alert(await res.text());
+  const data = await res.json().catch(async () => ({error: await res.text()}));
+  if (!res.ok) {
+    alert(data.error || JSON.stringify(data));
+    return;
+  }
+  showLastEvent(data.step_event || data.event || data.start_event);
   await refresh();
 }
 
@@ -869,7 +1273,9 @@ async function startSession() {
     action: 'start',
     scenario_id: document.getElementById('scenarioSelect').value,
     operator: valueOrNull('operator'),
-    memo: valueOrNull('sessionMemo') || ''
+    memo: valueOrNull('sessionMemo') || '',
+    collection_room_alias: selectedRoomAlias(),
+    door_position: selectedDoorPosition()
   });
 }
 
@@ -882,13 +1288,38 @@ async function endSession() {
 }
 
 async function sendEvent(payload) {
+  if (!payload.collection_room_alias) payload.collection_room_alias = selectedRoomAlias();
+  if (!payload.door_position) payload.door_position = selectedDoorPosition();
+  if (payload.breathing_label && (!currentLabelState || currentLabelState.occupancyLabel !== 1)) {
+    alert('호흡 이벤트는 재실 상태에서만 기록할 수 있습니다. 먼저 입실 버튼을 눌러주세요.');
+    return;
+  }
+  setPendingToggle(payload, true);
   const res = await fetch('/api/events', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
-  if (!res.ok) alert(await res.text());
+  const data = await res.json().catch(async () => ({error: await res.text()}));
+  setPendingToggle(payload, false);
+  if (!res.ok) {
+    alert(data.error || JSON.stringify(data));
+    return;
+  }
+  if (data.event) showLastEvent(data.event);
   await refresh();
+}
+
+function setPendingToggle(payload, pending) {
+  document.querySelectorAll('button.toggle-btn').forEach(btn => {
+    const matches =
+      (payload.event_type && btn.dataset.eventType === payload.event_type) ||
+      (payload.location_label !== null && payload.location_label !== undefined &&
+        btn.dataset.location === String(payload.location_label) &&
+        (!payload.location_schema || btn.dataset.schema === payload.location_schema)) ||
+      (payload.breathing_label && btn.dataset.breathing === payload.breathing_label);
+    if (matches) btn.classList.toggle('pending', pending);
+  });
 }
 
 function valueOrNull(id) {
@@ -897,10 +1328,15 @@ function valueOrNull(id) {
 }
 
 async function sendCustom() {
+  const loc = valueOrNull('location');
   await sendEvent({
     event_type: valueOrNull('eventType') || 'note',
     occupancy_label: valueOrNull('occupancy'),
-    location_label: valueOrNull('location'),
+    location_label: loc,
+    location_schema: loc === null ? null : currentLocationSchema,
+    grid_shape: loc === null ? null : gridShape(currentLocationSchema),
+    collection_room_alias: selectedRoomAlias(),
+    door_position: selectedDoorPosition(),
     breathing_label: valueOrNull('breathing'),
     posture: valueOrNull('posture'),
     person_count: valueOrNull('personCount'),
@@ -908,7 +1344,13 @@ async function sendCustom() {
   });
 }
 
-loadScenarios().then(refresh);
+document.getElementById('roomAlias').addEventListener('change', renderLocationControls);
+document.getElementById('scenarioSelect').addEventListener('change', syncLocationSchemaFromScenario);
+renderLocationControls();
+loadScenarios().then(() => {
+  syncLocationSchemaFromScenario();
+  refresh();
+});
 setInterval(refresh, 3000);
 </script>
 </body>
