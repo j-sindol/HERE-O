@@ -54,6 +54,8 @@ class MQTTClient:
         self._loop = loop
         self._on_mode_change = on_mode_change
         self._on_layout_update = on_layout_update
+        self._on_home_assignment = on_home_assignment
+        self._on_esp_on = on_esp_on
 
         self.baseline: dict | None = load_baseline()
         self.layout: dict | None = None
@@ -112,9 +114,17 @@ class MQTTClient:
         log.warning("MQTT disconnected (rc=%d) - paho will auto-reconnect", rc)
 
     def _on_message(self, client, userdata, msg):
-        asyncio.run_coroutine_threadsafe(
+        future = asyncio.run_coroutine_threadsafe(
             self._dispatch(msg.topic, msg.payload), self._loop
         )
+        future.add_done_callback(self._log_dispatch_exception)
+
+    @staticmethod
+    def _log_dispatch_exception(future) -> None:
+        try:
+            future.result()
+        except Exception:
+            log.exception("MQTT dispatch failed")
 
     async def _dispatch(self, topic: str, payload: bytes):
         try:
@@ -193,9 +203,17 @@ class MQTTClient:
             self._on_layout_update(data)
 
     async def _handle_esp_on(self):
-        log.info("esp/on received — turning relay ON")
+        log.info("esp/on received - turning relay ON")
         if self._on_esp_on:
-            await self._on_esp_on()
+            log.info("esp/on callback start")
+            try:
+                await self._on_esp_on()
+            except Exception:
+                log.exception("esp/on callback failed")
+                raise
+            log.info("esp/on callback complete")
+        else:
+            log.warning("esp/on callback missing")
 
     def publish_healthcheck(self):
         hid = self.state.home_id
