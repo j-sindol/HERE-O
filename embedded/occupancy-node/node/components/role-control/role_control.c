@@ -1673,11 +1673,18 @@ static void command_listener_task(void *pv)
                     clear_temp_tx_advertise();
                     clear_pending_tx_burst();
                     clear_switch_role_sync();
-                    if (s_stop_callback != NULL && !role_control_is_onboarded()) {
+                    s_scan_active = false;
+                    if (s_scan_active_callback != NULL) {
+                        s_scan_active_callback(false);
+                    }
+                    if (s_stop_callback != NULL) {
+                        ESP_LOGI(TAG, "STOP: applying runtime shutdown callback");
                         esp_err_t err = s_stop_callback();
                         if (err != ESP_OK) {
                             ESP_LOGE(TAG, "STOP runtime shutdown failed: %s", esp_err_to_name(err));
                         }
+                    } else {
+                        ESP_LOGW(TAG, "STOP: runtime shutdown callback missing");
                     }
                     ESP_LOGI(TAG, "STOP applied: control plane kept alive and CSI uplink sync disabled");
                 }
