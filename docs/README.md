@@ -1,4 +1,4 @@
-# HERE:O Docs Index
+# HERE:O 문서 인덱스
 
 작성일: 2026-05-11
 
@@ -9,17 +9,17 @@
 ## Embedded / Device 운영 가이드
 
 - [ESP 플래시 및 테스트 가이드](./esp-flash-test-guide.md)
-  - occupancy-node, fire-detection-node의 빌드, 플래시, 모니터, 기본 검증 절차
+  - `occupancy-node`, `fire-detection-node`의 빌드, 플래시, 모니터, 기본 검증 절차
 
 ---
 
 ## Device 통신 명세
 
 - [Device-Device 통신 명세](./device-device-spec.md)
-  - ESP occupancy node와 RPi edge gateway 사이의 UDP/제어/CSI 통신 명세
+  - ESP occupancy node와 RPi edge gateway 사이의 UDP, 제어, CSI 통신 명세
 
 - [Device-Server 통신 명세](./device-server-spec.md)
-  - RPi, 화재 감지 노드, EC2, GPU 서버 사이의 MQTT/WebSocket/RabbitMQ 계약
+  - RPi, 화재 감지 노드, EC2, GPU 서버 사이의 MQTT, WebSocket, RabbitMQ 계약
 
 ---
 
