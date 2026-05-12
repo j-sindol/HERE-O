@@ -29,9 +29,6 @@ bool role_control_get_esp_num(uint32_t *out_esp_num);
 bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
                                       char *out_password, size_t password_len,
                                       char *out_bssid, size_t bssid_len);
-esp_err_t role_control_request_wifi_reconnect(const char *reason, bool force_disconnect);
-void role_control_mark_wifi_connected(void);
-void role_control_mark_wifi_disconnected(void);
 
 // Registers the application callback that applies TX/RX runtime changes without reboot.
 void role_control_set_role_change_callback(role_control_role_change_callback_t callback);
