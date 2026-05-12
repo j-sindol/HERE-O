@@ -1,18 +1,17 @@
 package com.hereo.backend.device.messaging
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.hereo.backend.device.service.EspNodeCacheService
 import com.hereo.backend.entity.PersonPosition
-import com.hereo.backend.repository.EspNodeRepository
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 
 @Component
 class OccupancyHandler(
-    private val espNodeRepository: EspNodeRepository,
+    private val espNodeCacheService: EspNodeCacheService,
     private val liveStateCache: LiveStateCache,
     @Qualifier("mqttObjectMapper") private val objectMapper: ObjectMapper,
 ) : MqttTopicHandler {
@@ -22,7 +21,7 @@ class OccupancyHandler(
     override val topic: String = "hereo/+/event/occupancy"
     override val qos: Int = 0
 
-    @Transactional(readOnly = true)
+    // @Transactional 제거 — Caffeine 캐시로 DB 조회 없어짐
     override fun handle(topic: String, payload: ByteArray) {
         val parsed = try {
             objectMapper.readValue(payload, OccupancyPayload::class.java)
@@ -37,8 +36,11 @@ class OccupancyHandler(
             return
         }
 
+        // Caffeine 캐시: 첫 호출만 DB, 이후 메모리에서 즉시 반환 (TTL 5분)
+        // aliveNode 필터는 캐시된 전체 목록에서 메모리 내 필터링
         val espNodes = if (parsed.aliveNode.isEmpty()) emptyList()
-                       else espNodeRepository.findAllByHomeIdAndEspNumIn(parsed.homeId, parsed.aliveNode)
+                       else espNodeCacheService.getByHomeId(parsed.homeId)
+                           .filter { it.espNum in parsed.aliveNode }
 
         // TODO(추후): floor_plan polygonJson 기반 polygon zone 매핑 → zoneId/label/confidence 채우기.
         //   MVP는 좌표만 그대로 전달.
