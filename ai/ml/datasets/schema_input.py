@@ -165,6 +165,7 @@ class OcrRequestMessage(_DTOBase):
 
     floor_plan_id: int = Field(ge=1)
     building_id: int = Field(ge=1)
+    category: Literal["FLOOR", "HOME"]
     s3_image_key: str = Field(min_length=1)
     requested_at: datetime
 

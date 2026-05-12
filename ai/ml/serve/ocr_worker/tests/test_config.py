@@ -36,6 +36,7 @@ def env(monkeypatch: pytest.MonkeyPatch):
         "AWS_S3_BUCKET", "AWS_REGION", "AWS_ACCESS_KEY", "AWS_SECRET_KEY",
         "MONGO_HOST", "MONGO_PORT", "MONGO_USER", "MONGO_PASSWORD", "MONGO_DB",
         "OCR_WORKER_MAX_RETRIES", "OCR_WORKER_PREFETCH_COUNT",
+        "OCR_WORKER_RECONNECT_DELAY_SEC",
     ]:
         monkeypatch.delenv(k, raising=False)
     for k, v in _full_env().items():
@@ -57,6 +58,7 @@ def test_full_env_loads(env, tmp_path) -> None:
     assert cfg.s3.access_key == "AKIA_TEST"
     assert cfg.mongo is None  # 5-12 default — Mongo 미사용
     assert cfg.worker.max_retries == 3
+    assert cfg.worker.reconnect_delay_sec == 3
 
 
 def test_missing_required_raises(env, tmp_path, monkeypatch) -> None:
@@ -131,3 +133,10 @@ def test_defaults_for_optional_keys(env, tmp_path) -> None:
     assert cfg.wss.ocr_request_destination == "/queue/ocr.request"
     assert cfg.wss.ocr_result_destination == "/exchange/hereo.direct/ocr.result"
     assert cfg.worker.prefetch_count == 1
+    assert cfg.worker.reconnect_delay_sec == 3
+
+
+def test_reconnect_delay_env(env, tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("OCR_WORKER_RECONNECT_DELAY_SEC", "7")
+    cfg = load_config(env_path=tmp_path / "nonexistent.env")
+    assert cfg.worker.reconnect_delay_sec == 7
