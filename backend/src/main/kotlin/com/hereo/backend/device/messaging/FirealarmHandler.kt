@@ -1,6 +1,7 @@
 package com.hereo.backend.device.messaging
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.hereo.backend.device.service.HomeCacheService
 import com.hereo.backend.entity.Incident
 import com.hereo.backend.repository.FireSensorRepository
 import com.hereo.backend.repository.HomeRepository
@@ -10,6 +11,8 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.OffsetDateTime
 import kotlin.jvm.optionals.getOrNull
 
@@ -18,6 +21,7 @@ class FirealarmHandler(
     private val homeRepository: HomeRepository,
     private val incidentRepository: IncidentRepository,
     private val fireSensorRepository: FireSensorRepository,
+    private val homeCacheService: HomeCacheService,
     private val controlSystemPublisher: ControlSystemPublisher,
     @Qualifier("mqttObjectMapper") private val objectMapper: ObjectMapper,
 ) : MqttTopicHandler {
@@ -43,7 +47,6 @@ class FirealarmHandler(
             return
         }
 
-        // 메시지 수신 자체가 디바이스 alive 신호이므로, 후속 처리 분기와 무관하게 갱신.
         fireSensorRepository.findById(parsed.serialNumber).getOrNull()?.let {
             it.lastSeenAt = parsed.timestamp
         }
@@ -59,9 +62,6 @@ class FirealarmHandler(
             return
         }
 
-        // 동시 도착 firealarm 둘이 active==null 을 함께 읽고 둘 다 INSERT 시도하는 race 가능.
-        // V3 partial unique index (uq_incident_active_per_building) 가 두 번째 INSERT 를 거부 →
-        // 여기서 catch 하여 조용히 무시 (이미 다른 트랜잭션이 incident 를 만든 상태).
         val incident = try {
             incidentRepository.save(
                 Incident(
@@ -83,21 +83,30 @@ class FirealarmHandler(
             incident.incidentId, home.buildingId, parsed.homeId,
         )
 
-        val homes = homeRepository
-            .findAllByBuildingIdAndDeletedAtIsNullOrderByFloorNumberAscHomeSeqAsc(home.buildingId)
-        homes.forEach { h ->
-            val published = controlSystemPublisher.publish(
-                homeId = h.homeId,
-                command = ControlSystemPublisher.Command.START_SCAN,
-                mode = ControlSystemPublisher.Mode.FIRE,
-            )
-            if (!published) {
-                log.warn(
-                    "control/system START_SCAN publish failed: incidentId={}, homeId={}",
-                    incident.incidentId, h.homeId,
-                )
+        // Caffeine 캐시로 홈 목록 조회 (DB 쿼리 없음)
+        val homes = homeCacheService.getByBuildingId(home.buildingId)
+        val incidentId = incident.incidentId!!
+
+        // MQTT publish를 트랜잭션 커밋 이후에 실행한다.
+        // 이전: @Transactional 안에서 N번 publish → DB 커넥션을 publish 완료까지 점유
+        // 개선: 커밋 후 publish → DB 커넥션 즉시 반납, 정합성 보장 (DB에 incident 없으면 publish 안 됨)
+        TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+            override fun afterCommit() {
+                homes.forEach { h ->
+                    val published = controlSystemPublisher.publish(
+                        homeId = h.homeId,
+                        command = ControlSystemPublisher.Command.START_SCAN,
+                        mode = ControlSystemPublisher.Mode.FIRE,
+                    )
+                    if (!published) {
+                        log.warn(
+                            "control/system START_SCAN publish failed: incidentId={}, homeId={}",
+                            incidentId, h.homeId,
+                        )
+                    }
+                }
             }
-        }
+        })
     }
 
     data class FirealarmPayload(
