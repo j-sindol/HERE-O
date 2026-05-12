@@ -41,8 +41,10 @@ for STAGE in $(seq 1 $MAX_STAGE); do
         --csv "../results/before/mqtt_stage${STAGE}" \
         2>&1 | tee "../results/before/mqtt_stage${STAGE}_log.txt"
 
-    echo "Stage ${STAGE} 완료. 30초 대기 후 다음 단계..."
-    sleep 30
+    # 70초 대기: Mosquitto keepalive 60초 초과 → 잔존 연결 완전 정리
+    # 15~30초면 Stage 4 연결이 남아 Stage 5 fd 한계 초과 실패 발생
+    echo "Stage ${STAGE} 완료. 70초 대기 (Mosquitto 연결 정리)..."
+    sleep 70
 done
 
 echo ""
