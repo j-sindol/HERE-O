@@ -130,12 +130,13 @@ export function Esp3DPlacementCanvas({
       })}
 
       {/* Existing ESP nodes — draggable (orange) */}
-      {localNodes.map((esp) => (
+      {localNodes.map((esp, idx) => (
         <DraggableEspMarker
           key={esp.espNum}
           x={Number(esp.x)}
           y={Number(esp.y)}
           espNum={esp.espNum}
+          label={idx + 1}
           onDragStart={() => setIsDragging(true)}
           onUpdateEnd={(nx, nz) => {
             setIsDragging(false)
@@ -148,7 +149,7 @@ export function Esp3DPlacementCanvas({
       ))}
 
       {/* Draft nodes — blue, 클릭: 선택 / 선택된 상태서 재클릭: 삭제 */}
-      {draftNodes.map((node) => {
+      {draftNodes.map((node, idx) => {
         const selected = node.draftId === selectedDraftId
         return (
           <group
@@ -180,7 +181,7 @@ export function Esp3DPlacementCanvas({
               anchorX="center"
               anchorY="bottom"
             >
-              {node.espNum}
+              {localNodes.length + idx + 1}
             </Text>
           </group>
         )
