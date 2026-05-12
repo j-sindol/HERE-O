@@ -28,8 +28,18 @@ from ml.datasets import (
 
 from .config import WorkerConfig, load_config
 from .consumer import OcrRequestConsumer
-from .pipeline import M4Pipeline, PipelineInitError, PipelineProcessError
-from .producer import OcrResultProducer, make_failed_result, make_success_result
+from .pipeline import (
+    M4Pipeline,
+    M5FloorPipeline,
+    PipelineInitError,
+    PipelineProcessError,
+)
+from .producer import (
+    OcrResultProducer,
+    OcrResultPublishError,
+    make_failed_result,
+    make_success_result,
+)
 from .s3_client import S3Client, S3DownloadError
 
 log = logging.getLogger(__name__)
@@ -55,16 +65,27 @@ class OcrWorker:
         *,
         s3_client: S3Client | None = None,
         pipeline: M4Pipeline | None = None,
+        home_pipeline: M4Pipeline | None = None,
+        floor_pipeline: M5FloorPipeline | None = None,
         producer: OcrResultProducer | None = None,
     ) -> None:
         self.config = config
         self.s3 = s3_client or S3Client(config.s3)
-        self.pipeline = pipeline or M4Pipeline()
-        self.producer = producer or OcrResultProducer(config.wss)
+        if pipeline is not None and home_pipeline is not None:
+            raise ValueError("Use either pipeline or home_pipeline, not both")
+        self.home_pipeline = home_pipeline or pipeline or M4Pipeline()
+        self.floor_pipeline = floor_pipeline or M5FloorPipeline()
+        self.pipeline = self.home_pipeline  # backward-compatible alias
+        self.producer = producer or OcrResultProducer(
+            config.wss,
+            max_attempts=config.worker.max_retries,
+            retry_delay_sec=min(1.0, config.worker.reconnect_delay_sec),
+        )
         self.consumer = OcrRequestConsumer(
             settings=config.wss,
             handler=self.handle,
             prefetch_count=config.worker.prefetch_count,
+            reconnect_delay_sec=config.worker.reconnect_delay_sec,
         )
 
     def handle(self, msg: OcrRequestMessage) -> None:
@@ -78,8 +99,9 @@ class OcrWorker:
         """
         floor_plan_id = msg.floor_plan_id
         log.info(
-            "ocr handle start: floor_plan_id=%d s3_key=%s",
+            "ocr handle start: floor_plan_id=%d category=%s s3_key=%s",
             floor_plan_id,
+            msg.category,
             msg.s3_image_key,
         )
         try:
@@ -96,7 +118,8 @@ class OcrWorker:
                     local_path,
                     local_path.stat().st_size,
                 )
-                polygon_doc = self.pipeline.process(local_path)
+                selected_pipeline = self._select_pipeline(msg.category)
+                polygon_doc = selected_pipeline.process(local_path)
 
             # 5-12: polygon JSON 직접 publish (Mongo INSERT 없음)
             self.producer.publish(
@@ -112,13 +135,36 @@ class OcrWorker:
             self._publish_failed(floor_plan_id, "PIPELINE_INIT_FAILED", str(exc))
         except PipelineProcessError as exc:
             self._publish_failed(floor_plan_id, "MODEL_INFERENCE_FAILED", str(exc))
+        except OcrResultPublishError as exc:
+            log.exception(
+                "ocr result publish failed after processing: "
+                "floor_plan_id=%d category=%s",
+                floor_plan_id,
+                msg.category,
+            )
+            self._publish_failed(
+                floor_plan_id,
+                "RESULT_PUBLISH_FAILED",
+                f"{type(exc).__name__}: {exc}",
+            )
         except Exception as exc:  # noqa: BLE001
-            log.exception("unexpected error: floor_plan_id=%d", floor_plan_id)
+            log.exception(
+                "unexpected error during OCR handling: floor_plan_id=%d category=%s",
+                floor_plan_id,
+                msg.category,
+            )
             self._publish_failed(
                 floor_plan_id,
                 "INTERNAL_ERROR",
                 f"{type(exc).__name__}: {exc}",
             )
+
+    def _select_pipeline(self, category: str):
+        if category == "FLOOR":
+            return self.floor_pipeline
+        if category == "HOME":
+            return self.home_pipeline
+        raise PipelineProcessError(f"unsupported OCR category: {category!r}")
 
     def _publish_failed(
         self, floor_plan_id: int, code: str, message: str

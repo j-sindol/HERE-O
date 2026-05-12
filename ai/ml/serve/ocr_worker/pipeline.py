@@ -8,7 +8,10 @@ import 정책: M4 pipeline 모듈은 lazy import — torch/segmentation_models_p
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -172,14 +175,236 @@ class M4Pipeline:
             preview_to_polygon_json = None  # type: ignore[assignment]
 
         if FloorplanPreviewResult is not None and isinstance(result, FloorplanPreviewResult):
-            return preview_to_polygon_json(result)
+            out = preview_to_polygon_json(result)
+            _attach_floorplan_drawing(out)
+            return out
 
         # 2. dict fallback (기존 보존)
         if isinstance(result, dict):
+            _attach_floorplan_drawing(result)
             return result
 
         # 3. 그 외 Pydantic-like — model_dump 시도
         try:
-            return result.model_dump(mode="python")
+            out = result.model_dump(mode="python")
+            _attach_floorplan_drawing(out)
+            return out
         except AttributeError:
             raise
+
+
+class M5FloorPipeline:
+    """Geometry-first floor/building plan pipeline.
+
+    HOME uses the legacy M4 pth pipeline. FLOOR uses M5 geometry mode so the
+    worker does not depend on residential room classes for non-home drawings.
+    """
+
+    def __init__(
+        self,
+        *,
+        geometry_detail: str | None = None,
+        geometry_preprocess: str | None = None,
+        geometry_ai_cleanup: str | None = None,
+        geometry_ai_model: str | None = None,
+        skip_ocr: bool | None = None,
+    ) -> None:
+        self.geometry_detail = geometry_detail or os.getenv(
+            "M5_FLOOR_GEOMETRY_DETAIL",
+            "auto",
+        )
+        self.geometry_preprocess = geometry_preprocess or os.getenv(
+            "M5_FLOOR_GEOMETRY_PREPROCESS",
+            "structural",
+        )
+        self.geometry_ai_cleanup = geometry_ai_cleanup or os.getenv(
+            "M5_FLOOR_GEOMETRY_AI_CLEANUP",
+            "none",
+        )
+        self.geometry_ai_model = geometry_ai_model or os.getenv(
+            "M5_FLOOR_GEOMETRY_AI_MODEL",
+            "gemini-2.5-flash",
+        )
+        self.skip_ocr = (
+            not _env_bool("M5_FLOOR_ENABLE_OCR", default=False)
+            if skip_ocr is None
+            else skip_ocr
+        )
+
+    def process(self, image_path: Path) -> dict:
+        """Run M5 geometry mode and return the same polygon_json envelope."""
+        with tempfile.TemporaryDirectory(
+            prefix="hereo-m5-floor-",
+            ignore_cleanup_errors=True,
+        ) as tmp:
+            runs_dir = Path(tmp)
+            argv = [
+                "--mode",
+                "geometry",
+                "--image",
+                str(image_path),
+                "--runs-dir",
+                str(runs_dir),
+                "--geometry-detail",
+                self.geometry_detail,
+                "--geometry-preprocess",
+                self.geometry_preprocess,
+                "--geometry-ai-cleanup",
+                self.geometry_ai_cleanup,
+                "--geometry-ai-model",
+                self.geometry_ai_model,
+            ]
+            if self.skip_ocr:
+                argv.append("--skip-ocr")
+
+            try:
+                from ml.serve.m5.run_pipeline import main as run_m5_pipeline
+            except ImportError as exc:
+                raise PipelineInitError(
+                    f"M5 floor pipeline import fail: {exc}"
+                ) from exc
+
+            try:
+                exit_code = run_m5_pipeline(argv)
+            except Exception as exc:  # noqa: BLE001
+                raise PipelineProcessError(
+                    f"M5 floor pipeline fail: image={image_path} "
+                    f"cause={type(exc).__name__}: {exc}"
+                ) from exc
+            if exit_code != 0:
+                raise PipelineProcessError(
+                    f"M5 floor pipeline returned non-zero exit code={exit_code}"
+                )
+
+            run_dir = self._latest_run_dir(runs_dir)
+            final_path = run_dir / "final.json"
+            if not final_path.is_file():
+                raise PipelineProcessError(
+                    f"M5 floor pipeline did not create final.json: {final_path}"
+                )
+            raw_final = json.loads(final_path.read_text(encoding="utf-8"))
+            return self._to_polygon_json(raw_final)
+
+    @staticmethod
+    def _latest_run_dir(runs_dir: Path) -> Path:
+        run_dirs = [p for p in runs_dir.iterdir() if p.is_dir()]
+        if not run_dirs:
+            raise PipelineProcessError("M5 floor pipeline created no run directory")
+        return max(run_dirs, key=lambda p: p.stat().st_mtime)
+
+    @staticmethod
+    def _to_polygon_json(raw_final: dict) -> dict:
+        image_size = raw_final.get("image_size") or [None, None]
+        width = image_size[0] if len(image_size) >= 1 else None
+        height = image_size[1] if len(image_size) >= 2 else None
+
+        zones = []
+        for idx, zone in enumerate(raw_final.get("zones", [])):
+            label_info = zone.get("label") or {}
+            polygon_info = zone.get("polygon") or {}
+            trace = label_info.get("trace") or {}
+            zone_id = zone.get("zone_id") or f"floor_space_{idx}"
+            zones.append(
+                {
+                    "id": zone_id,
+                    "label": label_info.get("final") or "unknown",
+                    "points": polygon_info.get("final") or [],
+                    "source": polygon_info.get("source") or "m5_floor_geometry",
+                    "confidence": trace.get("confidence", 0.7),
+                    "rawClassName": "floor_space",
+                    "rawClassId": None,
+                    "regionId": zone_id,
+                    "matchedText": trace.get("matched_text"),
+                    "matchedAlias": trace.get("matched_alias"),
+                }
+            )
+
+        raw_preview = {
+            "source_image": raw_final.get("image_path"),
+            "original_shape": [height, width, 3],
+            "is_multi_unit": False,
+            "split_algorithm": "m5_geometry_polygonizer",
+            "regions": [
+                {
+                    "region_id": "floor_geometry_region",
+                    "bbox": [0, 0, width or 0, height or 0],
+                    "metadata": {},
+                    "polygons": {
+                        "STR": [],
+                        "SPA": [
+                            {
+                                "class_id": zone.get("rawClassId"),
+                                "class_name": zone.get("rawClassName"),
+                                "class_name_ko": None,
+                                "points": zone["points"],
+                                "semantic_label": zone["label"],
+                                "semantic_label_source": zone["source"],
+                                "semantic_label_confidence": zone["confidence"],
+                                "semantic_label_matched_text": zone.get("matchedText"),
+                                "semantic_label_matched_alias": zone.get("matchedAlias"),
+                                "source_zone_id": zone["id"],
+                            }
+                            for zone in zones
+                        ],
+                    },
+                    "needs_review": any(z["label"] == "unknown" for z in zones),
+                    "semantic_label": None,
+                    "label_source": "unknown",
+                    "label_matched_text": None,
+                    "label_confidence": 0.0,
+                }
+            ],
+        }
+
+        return {
+            "schemaVersion": "floorplan_polygon_v2",
+            "pipelineCategory": "FLOOR",
+            "width": width,
+            "height": height,
+            "zones": zones,
+            "floorplanDrawing": _build_floorplan_drawing(
+                zones,
+                width,
+                height,
+                outline_polygon=raw_final.get("footprint_outline"),
+            ),
+            "rawPreview": raw_preview,
+            "rawFloorPipeline": raw_final,
+        }
+
+
+def _env_bool(name: str, *, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _build_floorplan_drawing(
+    zones: list[dict],
+    width: int | None,
+    height: int | None,
+    *,
+    outline_polygon: list | None = None,
+) -> dict:
+    from ml.serve.floorplan_drawing_adapter import build_floorplan_drawing_from_zones
+
+    return build_floorplan_drawing_from_zones(
+        zones,
+        width=width,
+        height=height,
+        outline_polygon=outline_polygon,
+    )
+
+
+def _attach_floorplan_drawing(polygon_json: dict) -> None:
+    if "floorplanDrawing" in polygon_json:
+        return
+    zones = polygon_json.get("zones")
+    if not isinstance(zones, list):
+        return
+    polygon_json["floorplanDrawing"] = _build_floorplan_drawing(
+        zones,
+        polygon_json.get("width"),
+        polygon_json.get("height"),
+    )

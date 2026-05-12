@@ -29,6 +29,7 @@ class TestOcrRequestMessage:
             "schema_version": "1.0.0",
             "floor_plan_id": 42,
             "building_id": 7,
+            "category": "FLOOR",
             "s3_image_key": "floor_plans/42/plan.png",
             "requested_at": "2026-05-04T12:00:00+00:00",
         }
@@ -37,8 +38,26 @@ class TestOcrRequestMessage:
         msg = OcrRequestMessage.model_validate(self._payload())
         assert msg.floor_plan_id == 42
         assert msg.building_id == 7
+        assert msg.category == "FLOOR"
         assert msg.s3_image_key == "floor_plans/42/plan.png"
         assert msg.requested_at.tzinfo is not None
+
+    def test_accepts_home_category(self) -> None:
+        msg = OcrRequestMessage.model_validate(
+            self._payload() | {"category": "HOME"}
+        )
+        assert msg.category == "HOME"
+
+    def test_rejects_missing_category(self) -> None:
+        bad = self._payload()
+        bad.pop("category")
+        with pytest.raises(ValueError):
+            OcrRequestMessage.model_validate(bad)
+
+    def test_rejects_invalid_category(self) -> None:
+        bad = self._payload() | {"category": "OFFICE"}
+        with pytest.raises(ValueError):
+            OcrRequestMessage.model_validate(bad)
 
     def test_rejects_zero_or_negative_id(self) -> None:
         bad = self._payload() | {"floor_plan_id": 0}
@@ -136,6 +155,7 @@ class TestOcrRequestToFloorplanAdapter:
         return OcrRequestMessage(
             floor_plan_id=42,
             building_id=7,
+            category="FLOOR",
             s3_image_key="floor_plans/42/plan.png",
             requested_at=datetime(2026, 5, 4, 12, 0, tzinfo=timezone.utc),
         )
@@ -169,6 +189,7 @@ class TestOcrRequestToFloorplanAdapter:
     def test_jpeg_normalized_to_jpg(self) -> None:
         msg = OcrRequestMessage(
             floor_plan_id=1, building_id=1,
+            category="HOME",
             s3_image_key="floor_plans/1/plan.jpeg",
             requested_at=datetime(2026, 5, 4, 0, 0, tzinfo=timezone.utc),
         )
@@ -178,6 +199,7 @@ class TestOcrRequestToFloorplanAdapter:
     def test_uppercase_extension(self) -> None:
         msg = OcrRequestMessage(
             floor_plan_id=1, building_id=1,
+            category="HOME",
             s3_image_key="floor_plans/1/plan.PNG",
             requested_at=datetime(2026, 5, 4, 0, 0, tzinfo=timezone.utc),
         )
@@ -187,6 +209,7 @@ class TestOcrRequestToFloorplanAdapter:
     def test_missing_extension_raises(self) -> None:
         msg = OcrRequestMessage(
             floor_plan_id=1, building_id=1,
+            category="HOME",
             s3_image_key="floor_plans/1/plan",  # no extension
             requested_at=datetime(2026, 5, 4, 0, 0, tzinfo=timezone.utc),
         )
@@ -196,6 +219,7 @@ class TestOcrRequestToFloorplanAdapter:
     def test_unsupported_format_raises(self) -> None:
         msg = OcrRequestMessage(
             floor_plan_id=1, building_id=1,
+            category="HOME",
             s3_image_key="floor_plans/1/plan.gif",
             requested_at=datetime(2026, 5, 4, 0, 0, tzinfo=timezone.utc),
         )
