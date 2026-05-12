@@ -184,11 +184,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         if (!s_wifi_started) {
             return;
         }
-        esp_err_t err = esp_wifi_connect();
+        esp_err_t err = role_control_request_wifi_reconnect("csi rx start", false);
         if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
             ESP_LOGE(TAG, "RX connect failed on start: %s", esp_err_to_name(err));
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
+        role_control_mark_wifi_connected();
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
         // Expected transmitter is set dynamically in csi_cb() from role_control_get_current_tx_mac().
         // Setting AP BSSID here was wrong for WPA2 infra mode: TX ESP addr2 = TX MAC, not AP BSSID.
@@ -204,9 +205,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         if (!s_wifi_started) {
             return;
         }
+        role_control_mark_wifi_disconnected();
         ESP_LOGW(TAG, "disconnected, retrying");
         wifi_frame_sync_reset();
-        esp_err_t err = esp_wifi_connect();
+        esp_err_t err = role_control_request_wifi_reconnect("csi rx disconnect", false);
         if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
             ESP_LOGE(TAG, "RX reconnect failed: %s", esp_err_to_name(err));
         }

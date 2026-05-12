@@ -38,6 +38,7 @@
 #define PAIRING_LONG_PRESS_MS 3000
 #define HELLO_RECOVERY_FAIL_THRESHOLD 3
 #define HELLO_RECOVERY_COOLDOWN_MS 15000
+#define WIFI_RECONNECT_STUCK_MS 15000
 #define CMD_BUF_SIZE 512
 #define SOCKET_RETRY_DELAY_MS 1000
 
@@ -70,6 +71,8 @@ static bool s_scan_active = false;
 static uint32_t s_hello_send_failures = 0;
 static TickType_t s_last_hello_recovery_tick = 0;
 static bool s_debug_logging_enabled = false;
+static bool s_wifi_reconnect_in_progress = false;
+static TickType_t s_wifi_reconnect_started_tick = 0;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
@@ -77,6 +80,7 @@ bool role_control_get_esp_num(uint32_t *out_esp_num);
 void role_control_send_ready_for_tx(void);
 static void blink_pairing_complete_led(void);
 static void maybe_recover_hello_broadcast(void);
+static void clear_wifi_reconnect_state(void);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static uint32_t s_current_interval_ms = 0;
@@ -132,6 +136,72 @@ static bool parse_mac_string(const char *text, uint8_t mac[6])
 static bool mac_equals(const uint8_t a[6], const uint8_t b[6])
 {
     return memcmp(a, b, 6) == 0;
+}
+
+static void clear_wifi_reconnect_state(void)
+{
+    s_wifi_reconnect_in_progress = false;
+    s_wifi_reconnect_started_tick = 0;
+}
+
+void role_control_mark_wifi_connected(void)
+{
+    clear_wifi_reconnect_state();
+}
+
+void role_control_mark_wifi_disconnected(void)
+{
+    if (!s_wifi_reconnect_in_progress) {
+        return;
+    }
+
+    TickType_t now = xTaskGetTickCount();
+    if (
+        s_wifi_reconnect_started_tick != 0 &&
+        (now - s_wifi_reconnect_started_tick) >= pdMS_TO_TICKS(WIFI_RECONNECT_STUCK_MS)
+    ) {
+        ESP_LOGW(TAG, "Wi-Fi reconnect state timed out while disconnected - allowing retry");
+        clear_wifi_reconnect_state();
+    }
+}
+
+esp_err_t role_control_request_wifi_reconnect(const char *reason, bool force_disconnect)
+{
+    TickType_t now = xTaskGetTickCount();
+    const char *log_reason = reason ? reason : "unknown";
+
+    if (
+        s_wifi_reconnect_in_progress &&
+        s_wifi_reconnect_started_tick != 0 &&
+        (now - s_wifi_reconnect_started_tick) < pdMS_TO_TICKS(WIFI_RECONNECT_STUCK_MS)
+    ) {
+        ESP_LOGW(TAG, "Wi-Fi reconnect already in progress - skip duplicate request (%s)", log_reason);
+        return ESP_OK;
+    }
+
+    s_wifi_reconnect_in_progress = true;
+    s_wifi_reconnect_started_tick = now;
+
+    if (force_disconnect) {
+        esp_err_t err = esp_wifi_disconnect();
+        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
+            ESP_LOGW(TAG, "Wi-Fi reconnect (%s): esp_wifi_disconnect failed: %s", log_reason, esp_err_to_name(err));
+        }
+    }
+
+    esp_err_t err = esp_wifi_connect();
+    if (err == ESP_OK || err == ESP_ERR_WIFI_CONN) {
+        if (err == ESP_ERR_WIFI_CONN) {
+            ESP_LOGW(TAG, "Wi-Fi reconnect (%s): connect already in progress", log_reason);
+        }
+        return ESP_OK;
+    }
+
+    if (err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
+        ESP_LOGW(TAG, "Wi-Fi reconnect (%s): esp_wifi_connect failed: %s", log_reason, esp_err_to_name(err));
+    }
+    clear_wifi_reconnect_state();
+    return err;
 }
 
 static void lowercase_copy(char *dst, size_t dst_size, const char *src)
@@ -591,6 +661,7 @@ static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32
             ESP_LOGE(TAG, "discovery connect failed on start: %s", esp_err_to_name(err));
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
+        role_control_mark_wifi_connected();
         ESP_LOGI(TAG, "discovery network connected");
         if (load_onboarding_state() == ONBOARDING_STATE_UNPROVISIONED) {
             ESP_LOGI(TAG, "discovery connected -> auto onboarding request");
@@ -600,8 +671,9 @@ static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32
         if (!s_discovery_network_started) {
             return;
         }
+        role_control_mark_wifi_disconnected();
         ESP_LOGW(TAG, "discovery network disconnected, retrying");
-        esp_err_t err = esp_wifi_connect();
+        esp_err_t err = role_control_request_wifi_reconnect("discovery disconnect", false);
         if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
             ESP_LOGE(TAG, "discovery reconnect failed: %s", esp_err_to_name(err));
         }
@@ -1080,14 +1152,9 @@ static void maybe_recover_hello_broadcast(void)
         (unsigned long)s_hello_send_failures
     );
 
-    esp_err_t err = esp_wifi_disconnect();
+    esp_err_t err = role_control_request_wifi_reconnect("hello recovery", true);
     if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
-        ESP_LOGW(TAG, "HELLO recovery: esp_wifi_disconnect failed: %s", esp_err_to_name(err));
-    }
-
-    err = esp_wifi_connect();
-    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
-        ESP_LOGW(TAG, "HELLO recovery: esp_wifi_connect failed: %s", esp_err_to_name(err));
+        ESP_LOGW(TAG, "HELLO recovery reconnect failed: %s", esp_err_to_name(err));
     }
 }
 
