@@ -213,7 +213,7 @@ export function EspPlacementCanvas({
       ))}
 
       {/* Existing ESP nodes — draggable (orange) */}
-      {displayNodes.map((esp) => (
+      {displayNodes.map((esp, idx) => (
         <g
           key={esp.espNum}
           transform={`translate(${Number(esp.x)},${Number(esp.y)})`}
@@ -232,13 +232,13 @@ export function EspPlacementCanvas({
             dominantBaseline="middle"
             style={{ pointerEvents: 'none' }}
           >
-            {esp.espNum}
+            {idx + 1}
           </text>
         </g>
       ))}
 
       {/* Draft nodes — blue */}
-      {draftNodes.map((node) => {
+      {draftNodes.map((node, idx) => {
         const selected = node.draftId === selectedDraftId
         return (
           <g
@@ -275,7 +275,7 @@ export function EspPlacementCanvas({
               dominantBaseline="middle"
               style={{ pointerEvents: 'none' }}
             >
-              {node.espNum}
+              {safeNodes.length + idx + 1}
             </text>
           </g>
         )

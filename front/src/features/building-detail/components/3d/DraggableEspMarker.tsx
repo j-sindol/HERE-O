@@ -6,11 +6,12 @@ type Props = {
   x: number
   y: number // 2D y = 3D z
   espNum: number
+  label: number
   onDragStart: () => void
   onUpdateEnd: (x: number, z: number) => void
 }
 
-export function DraggableEspMarker({ x, y, espNum, onDragStart, onUpdateEnd }: Props) {
+export function DraggableEspMarker({ x, y, label, onDragStart, onUpdateEnd }: Props) {
   const groupRef = useRef<Group>(null)
 
   return (
@@ -35,7 +36,7 @@ export function DraggableEspMarker({ x, y, espNum, onDragStart, onUpdateEnd }: P
           anchorX="center"
           anchorY="bottom"
         >
-          {espNum}
+          {label}
         </Text>
       </group>
     </DragControls>
