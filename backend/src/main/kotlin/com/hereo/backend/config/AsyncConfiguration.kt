@@ -12,12 +12,12 @@ import java.util.concurrent.Executor
 @EnableAsync
 class AsyncConfiguration {
 
-    /** Baseline raw CSI S3 Part 업로드 전용 executor */
+    /** Baseline raw CSI S3 Part 업로드 전용 executor (B5) */
     @Bean("baselineS3Executor")
     fun baselineS3Executor(): Executor = ThreadPoolTaskExecutor().apply {
-        corePoolSize = 4
-        maxPoolSize = 8
-        queueCapacity = 64
+        corePoolSize = 16   // 4 → 16: 100세대 동시 baseline 시 큐 포화 방지
+        maxPoolSize = 32    // 8 → 32
+        queueCapacity = 200 // 64 → 200: RejectedExecutionException 방지
         setThreadNamePrefix("baseline-s3-")
         initialize()
     }
