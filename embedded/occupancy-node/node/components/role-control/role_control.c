@@ -1084,11 +1084,9 @@ static void maybe_recover_hello_broadcast(void)
     if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
         ESP_LOGW(TAG, "HELLO recovery: esp_wifi_disconnect failed: %s", esp_err_to_name(err));
     }
-
-    err = esp_wifi_connect();
-    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED && err != ESP_ERR_WIFI_NOT_INIT) {
-        ESP_LOGW(TAG, "HELLO recovery: esp_wifi_connect failed: %s", esp_err_to_name(err));
-    }
+    // esp_wifi_connect() is intentionally omitted: STA_DISCONNECTED fired by the disconnect above
+    // will trigger the respective wifi_event_handler (TX/RX/discovery) to call esp_wifi_connect().
+    // Calling it here too would race with that handler and cause ESP_ERR_WIFI_CONN.
 }
 
 void role_control_send_ready_for_tx(void)
