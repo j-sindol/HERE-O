@@ -1,8 +1,8 @@
 package com.hereo.backend.stomp.scheduler
 
 import com.hereo.backend.device.messaging.LiveStateCache
+import com.hereo.backend.device.service.HomeCacheService
 import com.hereo.backend.entity.Incident
-import com.hereo.backend.repository.HomeRepository
 import com.hereo.backend.repository.IncidentRepository
 import com.hereo.backend.stomp.dto.BuildingLiveSnapshot
 import com.hereo.backend.stomp.dto.StompEnvelope
@@ -10,21 +10,19 @@ import org.slf4j.LoggerFactory
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import org.springframework.transaction.annotation.Transactional
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
 @Component
 class BuildingLiveBroadcaster(
     private val incidentRepository: IncidentRepository,
-    private val homeRepository: HomeRepository,
+    private val homeCacheService: HomeCacheService,
     private val liveStateCache: LiveStateCache,
     private val messagingTemplate: SimpMessagingTemplate,
 ) {
     private val log = LoggerFactory.getLogger(BuildingLiveBroadcaster::class.java)
 
     @Scheduled(fixedRate = 500L)
-    @Transactional(readOnly = true)
     fun broadcast() {
         val activeIncidents = runCatching { incidentRepository.findAllByStatus(Incident.Status.ACTIVE) }
             .onFailure { log.warn("building-live active incidents fetch failed: {}", it.message) }
@@ -33,8 +31,8 @@ class BuildingLiveBroadcaster(
 
         val now = OffsetDateTime.now(ZoneOffset.UTC)
         activeIncidents.forEach { incident ->
-            val homes = homeRepository
-                .findAllByBuildingIdAndDeletedAtIsNullOrderByFloorNumberAscHomeSeqAsc(incident.buildingId)
+            // Caffeine 캐시: 홈 목록은 정적 데이터, 500ms마다 DB 조회 → 캐시로 제거
+            val homes = homeCacheService.getByBuildingId(incident.buildingId)
             val homeLives = homes.map { home ->
                 val cached = liveStateCache.get(home.homeId)
                 val state = when {
