@@ -1,5 +1,7 @@
 import json
 import logging
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,7 +19,27 @@ _INITIAL_TX = STORE_DIR / "initial_tx.json"
 
 
 def _write(path: Path, data: dict):
-    path.write_text(json.dumps(data), encoding="utf-8")
+    _atomic_write_text(path, json.dumps(data))
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=path.parent,
+        text=True,
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 def _read(path: Path) -> dict | None:
@@ -46,7 +68,7 @@ def load_layout() -> dict | None:
 
 
 def save_home_id(home_id: str):
-    _HOME_ID.write_text(home_id, encoding="utf-8")
+    _atomic_write_text(_HOME_ID, home_id)
 
 
 def load_home_id() -> str | None:
