@@ -1,6 +1,11 @@
 import type { IsoDateTime } from '@/types/api'
 import type { EspNode, FireSensor, RpiNode } from '@/types/device'
-import type { FloorPlanCategory, FloorPlanPolygonJson, FloorPlanRef, OcrStatus } from '@/types/floorPlan'
+import type {
+  FloorPlanCategory,
+  FloorPlanPolygonJson,
+  FloorPlanRef,
+  OcrStatus,
+} from '@/types/floorPlan'
 import type { ActiveIncidentSummary, LiveState } from '@/types/incident'
 
 export type Home = {

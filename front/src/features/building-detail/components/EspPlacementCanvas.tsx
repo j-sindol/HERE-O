@@ -145,7 +145,7 @@ export function EspPlacementCanvas({
 
   function handleMouseMove(e: React.MouseEvent) {
     if (!draggingRef.current || !svgRef.current) return
-    const espNum = draggingRef.current.espNum  // ref 변경 전에 먼저 캡처
+    const espNum = draggingRef.current.espNum // ref 변경 전에 먼저 캡처
     const coords = toSvgCoords(svgRef.current, e.clientX, e.clientY)
     if (!coords) return
     setPosOverrides((prev) => ({ ...prev, [espNum]: coords }))
@@ -153,8 +153,8 @@ export function EspPlacementCanvas({
 
   function handleMouseUp(e: React.MouseEvent) {
     if (!draggingRef.current || !svgRef.current) return
-    const espNum = draggingRef.current.espNum  // ref 변경 전에 먼저 캡처
-    draggingRef.current = null                 // 먼저 null 처리
+    const espNum = draggingRef.current.espNum // ref 변경 전에 먼저 캡처
+    draggingRef.current = null // 먼저 null 처리
     const coords = toSvgCoords(svgRef.current, e.clientX, e.clientY)
     if (coords) {
       onUpdateExistingNode(espNum, coords.x, coords.y)
@@ -175,7 +175,14 @@ export function EspPlacementCanvas({
       onMouseLeave={handleMouseUp}
     >
       {/* Background */}
-      <rect x={view.x} y={view.y} width={view.w} height={view.h} fill="transparent" onClick={handleBgClick} />
+      <rect
+        x={view.x}
+        y={view.y}
+        width={view.w}
+        height={view.h}
+        fill="transparent"
+        onClick={handleBgClick}
+      />
 
       {/* Zones */}
       {zones.map((zone) => (
@@ -248,7 +255,13 @@ export function EspPlacementCanvas({
             style={{ cursor: 'pointer' }}
           >
             {selected && (
-              <circle r={dotR * 2} fill="none" stroke="#63B3ED" strokeWidth={view.w * 0.003} opacity={0.7} />
+              <circle
+                r={dotR * 2}
+                fill="none"
+                stroke="#63B3ED"
+                strokeWidth={view.w * 0.003}
+                opacity={0.7}
+              />
             )}
             <circle r={dotR} fill={selected ? '#63B3ED' : '#4E88F6'} />
             <text

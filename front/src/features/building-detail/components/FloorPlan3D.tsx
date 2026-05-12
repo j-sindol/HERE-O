@@ -56,7 +56,13 @@ function ZoneMesh({ zone, status, dimmed, selected, onClick }: ZoneMeshProps) {
 
   const color = dimmed ? '#4A5A6A' : status ? ZONE_COLOR[status] : ZONE_COLOR_DEFAULT
   const opacity = dimmed ? 0.4 : status ? ZONE_OPACITY[status] : 0.6
-  const borderColor = selected ? '#90CDF4' : dimmed ? '#4A5A6A' : status ? ZONE_COLOR[status] : '#A8C0D8'
+  const borderColor = selected
+    ? '#90CDF4'
+    : dimmed
+      ? '#4A5A6A'
+      : status
+        ? ZONE_COLOR[status]
+        : '#A8C0D8'
   const borderWidth = selected ? 2 : 1
 
   return (
