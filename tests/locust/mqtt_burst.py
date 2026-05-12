@@ -181,8 +181,11 @@ class MqttFireUser(User):
         self._connected.clear()
 
     def on_stop(self):
-        self._client.loop_stop()
+        # disconnect() 를 loop_stop() 보다 먼저 호출해야 DISCONNECT 패킷이 Mosquitto에 전달됨.
+        # 반대 순서면 네트워크 스레드가 먼저 중단되어 패킷 미전달 →
+        # Mosquitto keepalive 60초 만료 대기 → 순차 테스트 시 연결 누적 → fd 한계 초과
         self._client.disconnect()
+        self._client.loop_stop()
 
     @task
     def publish_occupancy(self):

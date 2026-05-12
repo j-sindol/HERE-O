@@ -23,10 +23,23 @@ class AsyncConfiguration {
     }
 
     /**
-     * 브로드캐스트·스냅샷 스케줄러 전용 스레드풀
-     * 기본 Spring Scheduler(단일 스레드)를 대체한다.
-     * BuildingLiveBroadcaster(500ms), FireBuildingsBroadcaster(500ms),
-     * IncidentSnapshotScheduler(10s)가 독립적으로 실행되도록 한다.
+     * MQTT 메시지 핸들러 전용 스레드풀 (C2 병목 해결)
+     * 기존: Paho 단일 콜백 스레드에서 직렬 처리 → 메시지 큐 지연
+     * 개선: 콜백 스레드는 수신만, 실제 처리는 이 풀에서 병렬 실행
+     */
+    @Bean("mqttHandlerExecutor")
+    fun mqttHandlerExecutor(): Executor = ThreadPoolTaskExecutor().apply {
+        corePoolSize = 8
+        maxPoolSize = 16
+        queueCapacity = 500
+        setThreadNamePrefix("mqtt-handler-")
+        initialize()
+    }
+
+    /**
+     * 브로드캐스트·스냅샷 스케줄러 전용 스레드풀 (B3 병목 해결)
+     * BuildingLiveBroadcaster, FireBuildingsBroadcaster, IncidentSnapshotScheduler
+     * 독립 실행으로 상호 블록킹 제거
      */
     @Bean
     fun taskScheduler(): TaskScheduler = ThreadPoolTaskScheduler().apply {
