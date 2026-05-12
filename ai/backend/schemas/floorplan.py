@@ -50,6 +50,7 @@ class FloorplanOcrRequestPayload(BaseModel):
         ge=1,
         validation_alias=AliasChoices("building_id", "buildingId"),
     )
+    category: Literal["FLOOR", "HOME"]
     s3_image_key: str = Field(
         min_length=1,
         validation_alias=AliasChoices("s3_image_key", "s3ImageKey"),
@@ -67,6 +68,7 @@ class FloorplanOcrRequestPayload(BaseModel):
         return OcrRequestMessage(
             floor_plan_id=self.floor_plan_id,
             building_id=self.building_id,
+            category=self.category,
             s3_image_key=self.s3_image_key,
             requested_at=self.requested_at,
         )
@@ -76,6 +78,7 @@ class FloorplanOcrRequestPayload(BaseModel):
         payload: dict[str, Any] = {
             "floor_plan_id": self.floor_plan_id,
             "building_id": self.building_id,
+            "category": self.category,
             "s3_image_key": self.s3_image_key,
             "requested_at": self.requested_at.isoformat(),
         }

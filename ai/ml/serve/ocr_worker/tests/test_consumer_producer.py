@@ -5,6 +5,8 @@ stomp.py 실 연결 X — fake connection monkeypatch 로 흐름 검증.
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -15,6 +17,7 @@ from ml.serve.ocr_worker.config import WssSettings
 from ml.serve.ocr_worker.consumer import OcrRequestConsumer, _OcrRequestListener
 from ml.serve.ocr_worker.producer import (
     OcrResultProducer,
+    OcrResultPublishError,
     make_failed_result,
     make_success_result,
 )
@@ -43,6 +46,7 @@ class FakeConnection:
 
     def __init__(self) -> None:
         self.connect_args: tuple | None = None
+        self.connect_count = 0
         self.subscriptions: list[dict] = []
         self.sent: list[dict] = []
         self.acked: list[tuple[str, str]] = []
@@ -53,21 +57,50 @@ class FakeConnection:
     def set_listener(self, name: str, listener) -> None:
         self.listeners[name] = listener
 
-    def connect(self, user: str, password: str, wait: bool = True, host: str = "/") -> None:
+    def connect(
+        self,
+        user: str,
+        password: str,
+        wait: bool = True,
+        host: str = "/",
+    ) -> None:
+        self.connect_count += 1
         self.connect_args = (user, password, wait, host)
         self._connected = True
 
-    def subscribe(self, *, destination: str, id: str, ack: str, headers: dict | None = None) -> None:
-        self.subscriptions.append({
-            "destination": destination, "id": id, "ack": ack,
-            "headers": headers or {},
-        })
+    def subscribe(
+        self,
+        *,
+        destination: str,
+        id: str,
+        ack: str,
+        headers: dict | None = None,
+    ) -> None:
+        self.subscriptions.append(
+            {
+                "destination": destination,
+                "id": id,
+                "ack": ack,
+                "headers": headers or {},
+            }
+        )
 
-    def send(self, *, destination: str, body: str, content_type: str | None = None, headers: dict | None = None) -> None:
-        self.sent.append({
-            "destination": destination, "body": body,
-            "content_type": content_type, "headers": headers or {},
-        })
+    def send(
+        self,
+        *,
+        destination: str,
+        body: str,
+        content_type: str | None = None,
+        headers: dict | None = None,
+    ) -> None:
+        self.sent.append(
+            {
+                "destination": destination,
+                "body": body,
+                "content_type": content_type,
+                "headers": headers or {},
+            }
+        )
 
     def ack(self, message_id: str, *, subscription: str | None = None) -> None:
         # stomp.py 8.x 시그니처 정합 — subscription 은 keyword only.
@@ -83,6 +116,48 @@ class FakeConnection:
 
     def is_connected(self) -> bool:
         return self._connected
+
+
+class FlakyDisconnectConnection(FakeConnection):
+    """Disconnects once so consumer.start must reconnect and resubscribe."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._checks_since_connect = 0
+
+    def connect(
+        self,
+        user: str,
+        password: str,
+        wait: bool = True,
+        host: str = "/",
+    ) -> None:
+        super().connect(user, password, wait=wait, host=host)
+        self._checks_since_connect = 0
+
+    def is_connected(self) -> bool:
+        self._checks_since_connect += 1
+        if self.connect_count == 1 and self._checks_since_connect >= 2:
+            self._connected = False
+        return self._connected
+
+
+class SendFailConnection(FakeConnection):
+    """Raises during SEND to simulate stale producer STOMP connection."""
+
+    def __init__(self, exc: Exception | None = None) -> None:
+        super().__init__()
+        self.exc = exc or RuntimeError("stale websocket")
+
+    def send(
+        self,
+        *,
+        destination: str,
+        body: str,
+        content_type: str | None = None,
+        headers: dict | None = None,
+    ) -> None:
+        raise self.exc
 
 
 # ---------- producer ----------
@@ -146,6 +221,60 @@ def test_producer_close_disconnects(wss_settings: WssSettings) -> None:
     assert conn.disconnected
 
 
+def test_producer_reconnects_and_retries_send_failure(
+    wss_settings: WssSettings,
+) -> None:
+    first = SendFailConnection()
+    second = FakeConnection()
+    connections = [first, second]
+
+    def factory(settings: WssSettings):
+        return connections.pop(0)
+
+    producer = OcrResultProducer(
+        wss_settings,
+        max_attempts=2,
+        retry_delay_sec=0,
+        _connection_factory=factory,
+        _sleep=lambda _: None,
+    )
+
+    producer.publish(make_success_result(42, polygon_json={"ok": True}))
+
+    assert first.connect_count == 1
+    assert first.disconnected is True
+    assert second.connect_count == 1
+    assert len(second.sent) == 1
+    payload = json.loads(second.sent[0]["body"])
+    assert payload["floor_plan_id"] == 42
+    assert payload["status"] == "SUCCESS"
+
+
+def test_producer_raises_after_publish_retries_exhausted(
+    wss_settings: WssSettings,
+) -> None:
+    created: list[SendFailConnection] = []
+
+    def factory(settings: WssSettings):
+        conn = SendFailConnection()
+        created.append(conn)
+        return conn
+
+    producer = OcrResultProducer(
+        wss_settings,
+        max_attempts=2,
+        retry_delay_sec=0,
+        _connection_factory=factory,
+        _sleep=lambda _: None,
+    )
+
+    with pytest.raises(OcrResultPublishError, match="after 2 attempt"):
+        producer.publish(make_failed_result(42, "INTERNAL_ERROR", "boom"))
+
+    assert len(created) == 2
+    assert all(conn.disconnected for conn in created)
+
+
 # ---------- consumer (listener) ----------
 
 
@@ -154,6 +283,7 @@ def _be_payload() -> dict:
     return {
         "floor_plan_id": 42,
         "building_id": 7,
+        "category": "FLOOR",
         "s3_image_key": "floor_plans/42/plan.png",
         "requested_at": "2026-05-04T12:00:00+00:00",
     }
@@ -182,8 +312,21 @@ def test_listener_parses_be_payload_and_dispatches(wss_settings: WssSettings) ->
 
     assert len(received) == 1
     assert received[0].floor_plan_id == 42
+    assert received[0].category == "FLOOR"
     assert received[0].s3_image_key == "floor_plans/42/plan.png"
     assert ("m1", "ocr-worker-1") in conn.acked
+
+
+def test_listener_accepts_home_category(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
+    received: list[OcrRequestMessage] = []
+    listener = _OcrRequestListener(lambda m: received.append(m), conn, "ocr-worker-1")
+    listener.on_message(_make_frame(_be_payload() | {"category": "HOME"}, "m1h"))
+
+    assert len(received) == 1
+    assert received[0].category == "HOME"
+    assert ("m1h", "ocr-worker-1") in conn.acked
 
 
 def test_listener_invalid_json_acks_to_drop(wss_settings: WssSettings) -> None:
@@ -225,13 +368,40 @@ def test_listener_invalid_pydantic_acks_to_drop(wss_settings: WssSettings) -> No
     assert ("m4", "ocr-worker-1") in conn.acked
 
 
+def test_listener_missing_category_acks_to_drop(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
+    handler_called = []
+    listener = _OcrRequestListener(
+        lambda m: handler_called.append(m), conn, "ocr-worker-1"
+    )
+    bad = _be_payload()
+    bad.pop("category")
+    listener.on_message(_make_frame(bad, "m5"))
+    assert handler_called == []
+    assert ("m5", "ocr-worker-1") in conn.acked
+
+
+def test_listener_invalid_category_acks_to_drop(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
+    handler_called = []
+    listener = _OcrRequestListener(
+        lambda m: handler_called.append(m), conn, "ocr-worker-1"
+    )
+    listener.on_message(
+        _make_frame(_be_payload() | {"category": "OFFICE"}, "m6")
+    )
+    assert handler_called == []
+    assert ("m6", "ocr-worker-1") in conn.acked
+
+
 # ---------- OcrRequestConsumer (CONNECT + SUBSCRIBE) ----------
 
 
 def test_consumer_connect_and_subscribe(wss_settings: WssSettings) -> None:
     """consumer.start 첫 진입 시 CONNECT + SUBSCRIBE 호출."""
     conn = FakeConnection()
-    captured = {"running": False}
 
     def handler(msg) -> None:
         pass
@@ -241,23 +411,19 @@ def test_consumer_connect_and_subscribe(wss_settings: WssSettings) -> None:
     )
 
     # start() 는 blocking — 별도 thread 또는 stop() 호출로 종료
-    import threading
     def run():
-        try:
-            consumer.start()
-        finally:
-            captured["running"] = False
+        consumer.start()
 
     t = threading.Thread(target=run, daemon=True)
     t.start()
 
     # subscribe 가 등록될 때까지 대기 (max 1s)
-    import time
     for _ in range(20):
         if conn.subscriptions:
             break
         time.sleep(0.05)
     consumer.stop()
+    t.join(timeout=1)
 
     # CONNECT 호출 확인
     assert conn.connect_args == ("hereo", "hereo", True, "/")
@@ -267,3 +433,33 @@ def test_consumer_connect_and_subscribe(wss_settings: WssSettings) -> None:
     assert sub["destination"] == "/queue/ocr.request"
     assert sub["ack"] == "client"
     assert sub["headers"]["prefetch-count"] == "2"
+
+
+def test_consumer_reconnects_and_resubscribes_on_disconnect(
+    wss_settings: WssSettings,
+) -> None:
+    conn = FlakyDisconnectConnection()
+    consumer = OcrRequestConsumer(
+        wss_settings,
+        lambda msg: None,
+        prefetch_count=2,
+        reconnect_delay_sec=0.01,
+        _connection=conn,
+    )
+
+    t = threading.Thread(target=consumer.start, daemon=True)
+    t.start()
+    for _ in range(100):
+        if conn.connect_count >= 2 and len(conn.subscriptions) >= 2:
+            break
+        time.sleep(0.02)
+    consumer.stop()
+    t.join(timeout=1)
+
+    assert conn.connect_count >= 2
+    assert len(conn.subscriptions) >= 2
+    first, second = conn.subscriptions[:2]
+    assert first["destination"] == "/queue/ocr.request"
+    assert second["destination"] == "/queue/ocr.request"
+    assert first["ack"] == "client"
+    assert second["ack"] == "client"

@@ -69,6 +69,7 @@ class WorkerSettings:
     max_retries: int
     prefetch_count: int
     s3_timeout_sec: int
+    reconnect_delay_sec: int
 
 
 @dataclass(frozen=True)
@@ -180,5 +181,6 @@ def load_config(env_path: Path | None = None) -> WorkerConfig:
             max_retries=_int("OCR_WORKER_MAX_RETRIES", env, 3),
             prefetch_count=_int("OCR_WORKER_PREFETCH_COUNT", env, 1),
             s3_timeout_sec=_int("OCR_WORKER_S3_TIMEOUT_SEC", env, 30),
+            reconnect_delay_sec=_int("OCR_WORKER_RECONNECT_DELAY_SEC", env, 3),
         ),
     )

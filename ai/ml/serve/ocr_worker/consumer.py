@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 _OCR_REQUEST_FIELDS = {
     "floor_plan_id",
     "building_id",
+    "category",
     "s3_image_key",
     "requested_at",
     "schema_version",
@@ -188,13 +189,16 @@ class OcrRequestConsumer:
         settings: WssSettings,
         handler: MessageHandler,
         prefetch_count: int = 1,
+        reconnect_delay_sec: float = 3.0,
         *,
         _connection=None,
     ) -> None:
         self.settings = settings
         self.handler = handler
         self.prefetch_count = prefetch_count
+        self.reconnect_delay_sec = reconnect_delay_sec
         self._connection = _connection  # 테스트 주입
+        self._connection_injected = _connection is not None
         self._running = False
 
     def _connection_lazy(self):
@@ -202,7 +206,36 @@ class OcrRequestConsumer:
             self._connection = _make_wss_connection(self.settings)
         return self._connection
 
-    def start(self) -> None:
+    def _connect_and_subscribe(self):
+        conn = self._connection_lazy()
+        listener = _OcrRequestListener(
+            handler=self.handler,
+            connection=conn,
+            subscription_id=self.SUBSCRIPTION_ID,
+        )
+        conn.set_listener("ocr.request", listener)
+
+        conn.connect(
+            self.settings.user,
+            self.settings.password,
+            wait=True,
+            host=self.settings.vhost,
+        )
+
+        conn.subscribe(
+            destination=self.settings.ocr_request_destination,
+            id=self.SUBSCRIPTION_ID,
+            ack="client",
+            headers={"prefetch-count": str(self.prefetch_count)},
+        )
+        log.info(
+            "STOMP consumer started: destination=%s prefetch=%d",
+            self.settings.ocr_request_destination,
+            self.prefetch_count,
+        )
+        return conn
+
+    def _start_once(self) -> None:
         """Blocking — disconnect/SIGTERM 까지 listen."""
         conn = self._connection_lazy()
         listener = _OcrRequestListener(
@@ -244,6 +277,44 @@ class OcrRequestConsumer:
         finally:
             self.stop()
 
+    def start(self) -> None:
+        """Blocking listener with in-process reconnect on STOMP disconnect."""
+        self._running = True
+        try:
+            while self._running:
+                conn = None
+                try:
+                    conn = self._connect_and_subscribe()
+                    while self._running and self._is_connected(conn):
+                        time.sleep(1)
+                    if self._running:
+                        log.warning(
+                            "STOMP connection lost; reconnecting in %.1fs",
+                            self.reconnect_delay_sec,
+                        )
+                except KeyboardInterrupt:
+                    log.info("KeyboardInterrupt: graceful shutdown.")
+                    self._running = False
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    if self._running:
+                        log.exception(
+                            "STOMP consumer loop failed; reconnecting in %.1fs: %s",
+                            self.reconnect_delay_sec,
+                            exc,
+                        )
+                finally:
+                    self._disconnect_current(conn)
+
+                if self._running:
+                    time.sleep(self.reconnect_delay_sec)
+        except KeyboardInterrupt:
+            log.info("KeyboardInterrupt: graceful shutdown.")
+        finally:
+            self._running = False
+            self._disconnect_current(self._connection)
+            log.info("STOMP consumer stopped.")
+
     @staticmethod
     def _is_connected(conn) -> bool:
         """stomp.py 8.x — is_connected() method."""
@@ -256,10 +327,14 @@ class OcrRequestConsumer:
         if not self._running:
             return
         self._running = False
-        if self._connection is not None:
+        self._disconnect_current(self._connection)
+
+    def _disconnect_current(self, conn) -> None:
+        if conn is not None:
             try:
-                if self._is_connected(self._connection):
-                    self._connection.disconnect()
+                if self._is_connected(conn):
+                    conn.disconnect()
             except Exception:  # noqa: BLE001
                 pass
-        log.info("STOMP consumer stopped.")
+        if not self._connection_injected and conn is self._connection:
+            self._connection = None

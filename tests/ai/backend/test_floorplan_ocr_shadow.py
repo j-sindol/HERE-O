@@ -11,6 +11,7 @@ def _ocr_request_payload() -> dict:
     return {
         "floor_plan_id": 42,
         "building_id": 7,
+        "category": "FLOOR",
         "s3_image_key": "floor_plans/42/plan.png",
         "s3_image_url": (
             "https://example.s3.ap-northeast-2.amazonaws.com/"
@@ -42,6 +43,7 @@ def test_floorplan_ocr_request_accepts_be_camel_case(client):
     payload = {
         "floorPlanId": 42,
         "buildingId": 7,
+        "category": "HOME",
         "s3ImageKey": "floor_plans/42/plan.png",
         "s3ImageUrl": "https://example.test/floor_plans/42/plan.png",
         "requestedAt": "2026-05-06T12:34:56+00:00",
@@ -78,6 +80,7 @@ def test_floorplan_ocr_request_publishes_when_shadow_enabled(
     assert captured["payload"] == {
         "floor_plan_id": 42,
         "building_id": 7,
+        "category": "FLOOR",
         "s3_image_key": "floor_plans/42/plan.png",
         "s3_image_url": _ocr_request_payload()["s3_image_url"],
         "requested_at": "2026-05-06T12:34:56+00:00",
@@ -101,6 +104,19 @@ def test_floorplan_ocr_request_publish_failure_returns_502(
 def test_floorplan_ocr_request_missing_required_returns_422(client):
     payload = _ocr_request_payload()
     payload.pop("s3_image_key")
+    res = client.post("/api/v1/floorplan/ocr/request", json=payload)
+    assert res.status_code == 422
+
+
+def test_floorplan_ocr_request_missing_category_returns_422(client):
+    payload = _ocr_request_payload()
+    payload.pop("category")
+    res = client.post("/api/v1/floorplan/ocr/request", json=payload)
+    assert res.status_code == 422
+
+
+def test_floorplan_ocr_request_invalid_category_returns_422(client):
+    payload = _ocr_request_payload() | {"category": "OFFICE"}
     res = client.post("/api/v1/floorplan/ocr/request", json=payload)
     assert res.status_code == 422
 
