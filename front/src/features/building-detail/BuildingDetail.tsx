@@ -294,6 +294,7 @@ function InstallView({ detail, onRefresh }: InstallViewProps) {
               setSelectedHomeId(null)
               setEspEditHomeId(null)
             }}
+            onDeviceSaved={onRefresh}
           />
         )}
       </section>
@@ -316,6 +317,7 @@ type FloorMappingPanelProps = {
   espEditHomeId: string | null
   onSetEspEditHome: (homeId: string | null) => void
   onRefresh: () => void
+  onDeviceSaved: () => void
   hasActiveIncident: boolean
 }
 
@@ -331,6 +333,7 @@ function FloorMappingPanel({
   espEditHomeId,
   onSetEspEditHome,
   onRefresh,
+  onDeviceSaved,
   hasActiveIncident,
 }: FloorMappingPanelProps) {
   const floorPlanEntry = floor.floorPlanRef
@@ -438,7 +441,7 @@ function FloorMappingPanel({
             home={selectedHome}
             homePlans={homePlans}
             buildingId={buildingId}
-            onSaved={onRefresh}
+            onSaved={onDeviceSaved}
             onClose={() => onSelectHome(null)}
             onStartEspEdit={() => {
               onSetEspEditHome(selectedHome.homeId)
@@ -854,7 +857,7 @@ function RpiSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
             type="text"
             value={serial}
             onChange={(e) => setSerial(e.target.value)}
-            placeholder="RPI-A304-MAC-..."
+            placeholder="RPI-MAC-AA:BB:CC:DD:EE:FF"
             disabled={saving}
             className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
           />
@@ -934,7 +937,7 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
             type="text"
             value={serial}
             onChange={(e) => setSerial(e.target.value)}
-            placeholder="FS-A304-7F12-..."
+            placeholder="FS-7F12-9933"
             disabled={saving}
             className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
           />
@@ -1097,8 +1100,14 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
         <p className="text-[11px] text-text-muted">등록된 ESP가 없습니다.</p>
       )}
 
-      {home.espNodes.map((esp) => (
-        <EspNodeRow key={esp.espNum} esp={esp} homeId={home.homeId} onSaved={onSaved} />
+      {home.espNodes.map((esp, idx) => (
+        <EspNodeRow
+          key={esp.espNum}
+          esp={esp}
+          displayNum={idx + 1}
+          homeId={home.homeId}
+          onSaved={onSaved}
+        />
       ))}
     </div>
   )
@@ -1106,18 +1115,19 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
 
 type EspNodeRowProps = {
   esp: { espNum: number; x: number; y: number }
+  displayNum: number
   homeId: string
   onSaved: () => void
 }
 
-function EspNodeRow({ esp, homeId, onSaved }: EspNodeRowProps) {
+function EspNodeRow({ esp, displayNum, homeId, onSaved }: EspNodeRowProps) {
   const [deleting, setDeleting] = useState(false)
 
   async function handleDelete() {
     setDeleting(true)
     try {
       await deleteEspNode(homeId, esp.espNum)
-      toast.success(`ESP #${esp.espNum} 삭제되었습니다.`)
+      toast.success(`ESP #${displayNum} 삭제되었습니다.`)
       onSaved()
     } catch (err) {
       handleApiError(err)
@@ -1128,7 +1138,7 @@ function EspNodeRow({ esp, homeId, onSaved }: EspNodeRowProps) {
   return (
     <div className="flex items-center justify-between gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
       <div className="flex flex-col gap-0.5">
-        <span className="font-mono text-text-secondary">ESP #{esp.espNum}</span>
+        <span className="font-mono text-text-secondary">ESP #{displayNum}</span>
         <span className="text-text-muted">
           x {esp.x} / y {esp.y}
         </span>
@@ -1176,7 +1186,9 @@ function EspPlacementPanel({
   )
   const [saving, setSaving] = useState(false)
 
-  const nextEspNum = home.espNodes.length + draftNodes.length + 1
+  const maxExistingEspNum =
+    home.espNodes.length > 0 ? Math.max(...home.espNodes.map((e) => e.espNum)) : 0
+  const nextEspNum = maxExistingEspNum + draftNodes.length + 1
 
   function handleAddNode(x: number, y: number) {
     const draftId = `draft-${Date.now()}`
@@ -1184,7 +1196,7 @@ function EspPlacementPanel({
       ...prev,
       {
         draftId,
-        espNum: home.espNodes.length + prev.length + 1,
+        espNum: maxExistingEspNum + prev.length + 1,
         x,
         y,
       },
@@ -1194,8 +1206,7 @@ function EspPlacementPanel({
   function removeDraft(draftId: string) {
     setDraftNodes((prev) => {
       const filtered = prev.filter((n) => n.draftId !== draftId)
-      // Re-number espNum from the removed point
-      return filtered.map((n, i) => ({ ...n, espNum: home.espNodes.length + i + 1 }))
+      return filtered.map((n, i) => ({ ...n, espNum: maxExistingEspNum + i + 1 }))
     })
     if (selectedDraftId === draftId) setSelectedDraftId(null)
   }

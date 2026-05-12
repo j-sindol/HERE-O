@@ -104,7 +104,7 @@ export function FloorPlanCanvas({
         const zh = Math.max(...ys) - Math.min(...ys)
         const label = zoneLabelOverrides?.[zone.id] ?? zone.label
         const maxChars = Math.max(label.length, 1)
-        const fontSize = Math.min(zw / maxChars * 1.2, zh * 0.25, zw * 0.18)
+        const fontSize = Math.min((zw / maxChars) * 1.2, zh * 0.25, zw * 0.18)
 
         const fill = dimmed
           ? 'rgba(15,22,35,0.65)'
