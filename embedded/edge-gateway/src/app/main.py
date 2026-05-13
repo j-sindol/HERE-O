@@ -120,6 +120,10 @@ async def main():
         log.info("initial TX finalized -> relay closed (tx=%s)", mac)
         loop.call_soon_threadsafe(_start_active_scan_if_ready)
 
+    def on_node_hello(mac: str, role: NodeRole) -> None:
+        pairing.handle_hello(mac, role)
+        role_controller.sync_time(reason="hello")
+
     pairing = PairingManager(
         registry,
         role_controller,
@@ -131,7 +135,7 @@ async def main():
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
-        on_hello=pairing.handle_hello,
+        on_hello=on_node_hello,
         on_provision_request=pairing.handle_provision_request,
         on_ready=role_controller.observe_ready,
     )
@@ -212,8 +216,12 @@ async def main():
             "verbose runtime logging %s", "enabled" if enabled else "disabled"
         )
 
+    baseline_task: asyncio.Task | None = None
+
     async def on_mode_change(new_mode: str):
+        nonlocal baseline_task
         relay.set_mode(new_mode)
+        role_controller.sync_time(force=True, reason=f"mode:{new_mode}")
         role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
             if not pairing.has_initial_tx:
@@ -228,7 +236,9 @@ async def main():
                 tx_node.mac if tx_node else None,
             )
             _reset_frame_rotation(tx_node.mac if tx_node else None)
-            asyncio.create_task(
+            if baseline_task is not None and not baseline_task.done():
+                baseline_task.cancel()
+            baseline_task = asyncio.create_task(
                 _run_baseline(state, registry, ws_queue, on_mode_change)
             )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
@@ -242,6 +252,7 @@ async def main():
         elif new_mode == Mode.IDLE:
             _reset_frame_rotation()
             role_controller.stop_all()
+            _drain_queue(ws_queue)
             await ws_queue.put(None)
 
     async def on_esp_on():
@@ -264,6 +275,7 @@ async def main():
     role_controller.set_scan_active(False)
 
     _start_ap()
+    role_controller.sync_time(force=True, reason="boot")
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)
@@ -436,6 +448,20 @@ async def main():
     except asyncio.CancelledError:
         pass
     finally:
+        _drain_queue(ws_queue)
+        await ws_queue.put(None)
+        if baseline_task is not None and not baseline_task.done():
+            try:
+                await asyncio.wait_for(baseline_task, timeout=45.0)
+            except asyncio.TimeoutError:
+                log.warning("baseline task did not stop before shutdown; cancelling")
+                baseline_task.cancel()
+                try:
+                    await baseline_task
+                except asyncio.CancelledError:
+                    pass
+            except asyncio.CancelledError:
+                pass
         if collection_ui_task is not None:
             collection_ui_task.cancel()
         await raw_queue.put(None)

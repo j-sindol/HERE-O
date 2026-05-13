@@ -1527,6 +1527,23 @@ static void handle_set_scan_active(const cJSON *root)
     }
 }
 
+static void handle_time_sync(const cJSON *root)
+{
+    cJSON *j_time = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+
+    if (!control_device_serial_matches(root, "TIMESYNC", true)) {
+        return;
+    }
+    if (!cJSON_IsNumber(j_time)) {
+        ESP_LOGW(TAG, "TIMESYNC: missing server_time_ms");
+        return;
+    }
+
+    int64_t server_time_ms = (int64_t)j_time->valuedouble;
+    sync_server_time(server_time_ms);
+    ESP_LOGI(TAG, "TIMESYNC: server_time_ms=%lld", (long long)server_time_ms);
+}
+
 static void handle_switch_role(const cJSON *root)
 {
     clear_temp_tx_advertise();
@@ -1664,6 +1681,11 @@ static void command_listener_task(void *pv)
                     handle_set_role(root);
                 } else if (strcmp(j_cmd->valuestring, "SET_SCAN_ACTIVE") == 0) {
                     handle_set_scan_active(root);
+                } else if (
+                    strcmp(j_cmd->valuestring, "TIMESYNC") == 0 ||
+                    strcmp(j_cmd->valuestring, "TIME_SYNC") == 0
+                ) {
+                    handle_time_sync(root);
                 } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                     if (!control_device_serial_matches(root, "STOP", true)) {
                         cJSON_Delete(root);

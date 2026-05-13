@@ -21,6 +21,7 @@ from nodes.node_registry import NodeRegistry, NodeRole
 logger = logging.getLogger(__name__)
 SET_ROLE_RETRY_COUNT = 3
 SET_ROLE_RETRY_DELAY_SECS = 0.15
+TIME_SYNC_MIN_INTERVAL_SECS = 3.0
 
 
 def _ctrl_broadcast() -> str:
@@ -53,6 +54,34 @@ class RoleController:
         self._pending_expected_rx: set[str] = set()
         self._pending_ready_rx: set[str] = set()
         self._ready_rx_by_tx: dict[str, set[str]] = {}
+        self._last_time_sync_sent = 0.0
+
+    def sync_time(self, *, force: bool = False, reason: str = "manual") -> bool:
+        now = time.monotonic()
+        with self._lock:
+            if not force and now - self._last_time_sync_sent < TIME_SYNC_MIN_INTERVAL_SECS:
+                return False
+            self._last_time_sync_sent = now
+
+        server_time_ms = int(time.time() * 1000)
+        payload = json.dumps(
+            {
+                "cmd": "TIMESYNC",
+                "server_time_ms": server_time_ms,
+                "device_serial": DEVICE_SERIAL,
+            }
+        ).encode()
+        try:
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            logger.info(
+                "TIMESYNC broadcast sent: reason=%s server_time_ms=%d",
+                reason,
+                server_time_ms,
+            )
+            return True
+        except OSError as exc:
+            logger.error("TIMESYNC broadcast failed: %s", exc)
+            return False
 
     def switch_role(
         self,

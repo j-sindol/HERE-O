@@ -47,8 +47,9 @@ void role_control_get_current_tx_mac(uint8_t out_mac[6]);
 // has been received and applied locally.
 bool role_control_has_sync(void);
 
-// Returns a Unix-ms timestamp corrected by the server_time_ms from the last SWITCH_ROLE.
-// Falls back to uptime-ms if no SWITCH_ROLE has been received yet.
+// Returns a Unix-ms timestamp corrected by the server_time_ms from the last
+// TIME_SYNC or SWITCH_ROLE. Falls back to uptime-ms if no server time has been
+// received yet.
 int64_t role_control_get_unix_ms(void);
 
 // Returns the CSI burst sampling rate derived from the most recent SWITCH_ROLE interval_ms.

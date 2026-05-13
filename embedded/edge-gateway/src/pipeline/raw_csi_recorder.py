@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import socket
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -30,6 +31,7 @@ class _OpenFile:
     file_index: int
     path: Path
     handle: object
+    frames_written: int = 0
 
 
 class RawCsiRecorder:
@@ -53,7 +55,7 @@ class RawCsiRecorder:
         while True:
             frame = await queue.get()
             if frame is None:
-                self._close_current()
+                self._close_current(reason="shutdown")
                 return
 
             try:
@@ -81,12 +83,25 @@ class RawCsiRecorder:
         assert self._current is not None
         self._current.handle.write(line + "\n")
         self._current.handle.flush()
+        self._current.frames_written += 1
 
     def _build_record(self, frame: dict, room_id: str) -> dict:
         timestamp_ms = int(frame["timestamp_ms"])
         timestamp_iso = datetime.fromtimestamp(
             timestamp_ms / 1000.0, tz=timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        rpi_received_at_ms = frame.get("rpi_received_at_ms")
+        rpi_received_at = None
+        if rpi_received_at_ms is not None:
+            rpi_received_at = datetime.fromtimestamp(
+                int(rpi_received_at_ms) / 1000.0, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        esp_timestamp_ms = frame.get("esp_timestamp_ms")
+        esp_timestamp = None
+        if esp_timestamp_ms is not None:
+            esp_timestamp = datetime.fromtimestamp(
+                int(esp_timestamp_ms) / 1000.0, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         raw_csi = frame.get("raw_csi") or []
         csi_pairs = [
             [int(raw_csi[i]), int(raw_csi[i + 1])]
@@ -100,6 +115,12 @@ class RawCsiRecorder:
         return {
             "timestamp_ms": timestamp_ms,
             "timestamp": timestamp_iso,
+            "timestamp_source": frame.get("timestamp_source"),
+            "esp_timestamp_ms": esp_timestamp_ms,
+            "esp_timestamp": esp_timestamp,
+            "rpi_received_at_ms": rpi_received_at_ms,
+            "rpi_received_at": rpi_received_at,
+            "rpi_to_esp_delta_ms": frame.get("rpi_to_esp_delta_ms"),
             "run_id": run_id,
             "room_id": room_id,
             "node_id": RAW_CSI_NODE_ID,
@@ -126,7 +147,7 @@ class RawCsiRecorder:
         }
 
     def _rotate_file(self, date_key: str, room_id: str) -> None:
-        self._close_current()
+        self._close_current(reason="rotate")
         day_dir = self._root / "service_raw" / room_id / date_key
         day_dir.mkdir(parents=True, exist_ok=True)
         file_index = self._next_file_index(day_dir)
@@ -140,16 +161,27 @@ class RawCsiRecorder:
         )
         self._last_room_id = room_id
         self._run_meta_path = day_dir / "run_meta.json"
-        self._write_run_meta(day_dir, room_id, date_key)
+        self._write_run_meta(day_dir, room_id, date_key, current_path=path)
         log.info("raw CSI file opened: %s", path)
 
-    def _write_run_meta(self, day_dir: Path, room_id: str, date_key: str) -> None:
+    def _write_run_meta(
+        self,
+        day_dir: Path,
+        room_id: str,
+        date_key: str,
+        *,
+        current_path: Path | None = None,
+    ) -> None:
         started_at = datetime.now(_LOCAL_TZ).isoformat(timespec="seconds")
         meta = {
             "run_id": self._run_id(room_id, date_key),
             "room_id": room_id,
             "started_at": started_at,
             "ended_at": None,
+            "closed_reason": None,
+            "current_raw_csi_path": str(current_path) if current_path else None,
+            "current_raw_csi_size_bytes": 0,
+            "current_raw_csi_frames": 0,
             "rpi": {
                 "device_serial": DEVICE_SERIAL,
                 "node_id": RAW_CSI_NODE_ID,
@@ -180,11 +212,46 @@ class RawCsiRecorder:
             encoding="utf-8",
         )
 
-    def _close_current(self) -> None:
+    def _close_current(self, reason: str = "closed") -> None:
         if self._current is None:
             return
-        self._current.handle.close()
+        current = self._current
+        try:
+            current.handle.flush()
+            os.fsync(current.handle.fileno())
+        except OSError as exc:
+            log.warning("raw CSI fsync failed: path=%s error=%s", current.path, exc)
+        self._mark_run_ended(current, reason)
+        current.handle.close()
+        log.info(
+            "raw CSI file closed: path=%s frames=%d size_bytes=%d reason=%s",
+            current.path,
+            current.frames_written,
+            current.path.stat().st_size if current.path.exists() else 0,
+            reason,
+        )
         self._current = None
+
+    def _mark_run_ended(self, current: _OpenFile, reason: str) -> None:
+        if self._run_meta_path is None:
+            return
+        try:
+            meta = json.loads(self._run_meta_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return
+
+        ended_at = datetime.now(_LOCAL_TZ).isoformat(timespec="seconds")
+        meta["ended_at"] = ended_at
+        meta["closed_reason"] = reason
+        meta["current_raw_csi_path"] = str(current.path)
+        meta["current_raw_csi_size_bytes"] = (
+            current.path.stat().st_size if current.path.exists() else 0
+        )
+        meta["current_raw_csi_frames"] = current.frames_written
+        self._run_meta_path.write_text(
+            json.dumps(meta, ensure_ascii=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
 
     def _room_id(self) -> str:
         if RAW_CSI_ROOM_ID:
