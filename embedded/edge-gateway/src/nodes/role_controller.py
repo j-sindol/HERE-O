@@ -1,7 +1,6 @@
 import json
 import logging
 import socket
-import subprocess
 import threading
 import time
 
@@ -13,34 +12,18 @@ from core.config import (
     TDM_GUARD_TIME_MS,
     TDM_INTERVAL_MS,
     TDM_PACKET_COUNT,
+    TX_FAIL_BLACKLIST_SECS,
+    TX_FAIL_BLACKLIST_THRESHOLD,
+    TX_HANDOFF_RETRY_LIMIT,
     TX_REBOOT_BUDGET_S,
 )
 from core.state import State
 from nodes.node_registry import NodeRegistry, NodeRole
 
-logger = logging.getLogger(__name__)
-SET_ROLE_RETRY_COUNT = 3
-SET_ROLE_RETRY_DELAY_SECS = 0.15
-
-
-def _ctrl_broadcast() -> str:
-    try:
-        out = subprocess.check_output(
-            ["ip", "-4", "addr", "show", "wlan0"],
-            text=True, stderr=subprocess.DEVNULL,
-        )
-        for line in out.splitlines():
-            parts = line.split()
-            if "inet" in parts and "brd" in parts:
-                return parts[parts.index("brd") + 1]
-    except Exception:
-        pass
-    return CTRL_BROADCAST
+log = logging.getLogger(__name__)
 
 
 class RoleController:
-    """Broadcast SWITCH_ROLE and STOP commands to ESP nodes."""
-
     def __init__(self, registry: NodeRegistry, state: State) -> None:
         self._registry = registry
         self._state = state
@@ -48,11 +31,117 @@ class RoleController:
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self._lock = threading.Lock()
         self._pending_tx_mac: str | None = None
-        self._pending_deadline: float = 0.0
+        self._pending_deadline = 0.0
         self._pending_tx_observed = False
         self._pending_expected_rx: set[str] = set()
         self._pending_ready_rx: set[str] = set()
+        self._pending_retry_count = 0
+        self._pending_packet_count = TDM_PACKET_COUNT
+        self._pending_interval_ms = TDM_INTERVAL_MS
+        self._pending_guard_ms = TDM_GUARD_TIME_MS
         self._ready_rx_by_tx: dict[str, set[str]] = {}
+        self._tx_fail_counts: dict[str, int] = {}
+        self._tx_blacklist_until: dict[str, float] = {}
+
+    def _send(self, payload: dict) -> None:
+        self._sock.sendto(
+            json.dumps(payload).encode(),
+            (CTRL_BROADCAST, CONTROL_PORT),
+        )
+
+    def _pending_timeout_s(self) -> float:
+        burst_s = (
+            self._pending_packet_count * self._pending_interval_ms
+            + self._pending_guard_ms
+        ) / 1000.0
+        return max(ROLE_SWITCH_NODE_TIMEOUT_SECS, burst_s + TX_REBOOT_BUDGET_S)
+
+    def _mark_tx_failure_locked(self, tx_mac: str, reason: str) -> None:
+        tx_mac = tx_mac.strip().upper()
+        next_count = self._tx_fail_counts.get(tx_mac, 0) + 1
+        self._tx_fail_counts[tx_mac] = next_count
+        if next_count < TX_FAIL_BLACKLIST_THRESHOLD:
+            log.warning(
+                "tx handoff failure recorded: tx=%s count=%d threshold=%d reason=%s",
+                tx_mac,
+                next_count,
+                TX_FAIL_BLACKLIST_THRESHOLD,
+                reason,
+            )
+            return
+
+        until = time.monotonic() + TX_FAIL_BLACKLIST_SECS
+        self._tx_blacklist_until[tx_mac] = until
+        self._tx_fail_counts[tx_mac] = 0
+        log.warning(
+            "tx blacklisted after repeated handoff failures: tx=%s blacklist_s=%ds reason=%s",
+            tx_mac,
+            TX_FAIL_BLACKLIST_SECS,
+            reason,
+        )
+
+    def _clear_tx_failure_locked(self, tx_mac: str) -> None:
+        tx_mac = tx_mac.strip().upper()
+        self._tx_fail_counts.pop(tx_mac, None)
+        self._tx_blacklist_until.pop(tx_mac, None)
+
+    def is_tx_blacklisted(self, mac: str) -> bool:
+        mac = mac.strip().upper()
+        if not mac:
+            return False
+        with self._lock:
+            until = self._tx_blacklist_until.get(mac)
+            if until is None:
+                return False
+            if until <= time.monotonic():
+                self._tx_blacklist_until.pop(mac, None)
+                return False
+            return True
+
+    def filter_tx_candidates(self, nodes):
+        allowed = []
+        blacklisted = []
+        for node in nodes:
+            if self.is_tx_blacklisted(node.mac):
+                blacklisted.append(node)
+            else:
+                allowed.append(node)
+        return allowed or nodes, blacklisted
+
+    def timesync(self) -> None:
+        self._send(
+            {
+                "cmd": "TIMESYNC",
+                "server_time_ms": int(time.time() * 1000),
+            }
+        )
+
+    def stop_all(self) -> None:
+        with self._lock:
+            self._clear_pending_switch_locked()
+        self._send({"cmd": "STOP", "device_serial": DEVICE_SERIAL})
+
+    def set_scan_active(self, enabled: bool) -> None:
+        self._send(
+            {
+                "cmd": "SET_SCAN_ACTIVE",
+                "device_serial": DEVICE_SERIAL,
+                "active": bool(enabled),
+            }
+        )
+
+    def set_role(self, mac: str, role: NodeRole, persistent: bool = False) -> None:
+        mac = mac.strip().upper()
+        self._send(
+            {
+                "cmd": "SET_ROLE",
+                "device_serial": DEVICE_SERIAL,
+                "target_mac": mac,
+                "role": role.value,
+                "persist": bool(persistent),
+                "scan_active": bool(self._state.is_scanning),
+            }
+        )
 
     def switch_role(
         self,
@@ -60,127 +149,99 @@ class RoleController:
         rx_macs: list[str],
         packet_count: int = TDM_PACKET_COUNT,
         interval_ms: int = TDM_INTERVAL_MS,
-        guard_time_ms: int = TDM_GUARD_TIME_MS,
+        guard_ms: int = TDM_GUARD_TIME_MS,
     ) -> None:
         tx_mac = tx_mac.strip().upper()
-        rx_macs = [mac.strip().upper() for mac in rx_macs]
-        payload = json.dumps(
+        normalized_rx = [mac.strip().upper() for mac in rx_macs if mac.strip()]
+        payload = {
+            "cmd": "SWITCH_ROLE",
+            "device_serial": DEVICE_SERIAL,
+            "current_tx_mac": tx_mac,
+            "current_rx_macs": normalized_rx,
+            "packet_count": int(packet_count),
+            "interval_ms": int(interval_ms),
+            "guard_time_ms": int(guard_ms),
+            "scan_active": bool(self._state.is_scanning),
+            "server_time_ms": int(time.time() * 1000),
+        }
+        with self._lock:
+            self._pending_tx_mac = tx_mac
+            self._pending_packet_count = int(packet_count)
+            self._pending_interval_ms = int(interval_ms)
+            self._pending_guard_ms = int(guard_ms)
+            self._pending_deadline = time.monotonic() + self._pending_timeout_s()
+            self._pending_tx_observed = False
+            self._pending_expected_rx = set(normalized_rx)
+            self._pending_ready_rx = set()
+            self._pending_retry_count = 0
+            self._ready_rx_by_tx[tx_mac] = set()
+        self._send(payload)
+        log.info(
+            "SWITCH_ROLE: tx=%s rx=%s pkts=%d ivl=%dms guard=%dms",
+            tx_mac,
+            normalized_rx,
+            packet_count,
+            interval_ms,
+            guard_ms,
+        )
+
+    def _retry_pending_switch_locked(self, reason: str) -> bool:
+        if self._pending_tx_mac is None:
+            return False
+        if self._pending_retry_count >= TX_HANDOFF_RETRY_LIMIT:
+            return False
+
+        tx_mac = self._pending_tx_mac
+        rx_macs = list(self._pending_expected_rx)
+        self._pending_retry_count += 1
+        self._pending_deadline = time.monotonic() + self._pending_timeout_s()
+        self._pending_tx_observed = False
+        self._pending_ready_rx = set()
+        self._ready_rx_by_tx[tx_mac] = set()
+
+        self.timesync()
+        self._send(
             {
                 "cmd": "SWITCH_ROLE",
+                "device_serial": DEVICE_SERIAL,
                 "current_tx_mac": tx_mac,
                 "current_rx_macs": rx_macs,
-                "packet_count": packet_count,
-                "interval_ms": interval_ms,
-                "guard_time_ms": guard_time_ms,
-                "server_time_ms": int(time.time() * 1000),
-                "scan_active": self._state.is_scanning,
-                "device_serial": DEVICE_SERIAL,
-            }
-        ).encode()
-        try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-            logger.info(
-                "SWITCH_ROLE: tx=%s rx=%s pkts=%d ivl=%dms guard=%dms",
-                tx_mac,
-                rx_macs,
-                packet_count,
-                interval_ms,
-                guard_time_ms,
-            )
-            with self._lock:
-                self._pending_tx_mac = tx_mac
-                self._pending_deadline = time.monotonic() + TX_REBOOT_BUDGET_S
-                self._pending_tx_observed = False
-                self._pending_expected_rx = set(rx_macs)
-                self._pending_ready_rx = set()
-                self._ready_rx_by_tx[tx_mac] = set()
-        except OSError as exc:
-            logger.error("SWITCH_ROLE broadcast failed: %s", exc)
-
-    def timesync(self) -> None:
-        payload = json.dumps(
-            {
-                "cmd": "TIMESYNC",
+                "packet_count": self._pending_packet_count,
+                "interval_ms": self._pending_interval_ms,
+                "guard_time_ms": self._pending_guard_ms,
+                "scan_active": bool(self._state.is_scanning),
                 "server_time_ms": int(time.time() * 1000),
             }
-        ).encode()
-        try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-            logger.info("TIMESYNC broadcast sent: server_time_ms=%d", int(time.time() * 1000))
-        except OSError as exc:
-            logger.error("TIMESYNC broadcast failed: %s", exc)
-
-    def stop_all(self) -> None:
-        payload = json.dumps({"cmd": "STOP", "device_serial": DEVICE_SERIAL}).encode()
-        try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-            logger.info("STOP broadcast sent")
-        except OSError as exc:
-            logger.error("STOP broadcast failed: %s", exc)
-
-    def set_scan_active(self, active: bool) -> None:
-        payload = json.dumps(
-            {
-                "cmd": "SET_SCAN_ACTIVE",
-                "active": active,
-                "device_serial": DEVICE_SERIAL,
-            }
-        ).encode()
-        try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-            logger.info("SET_SCAN_ACTIVE broadcast sent: active=%s", active)
-        except OSError as exc:
-            logger.error("SET_SCAN_ACTIVE broadcast failed: %s", exc)
-
-    def set_role(self, target_mac: str, role: NodeRole, persistent: bool = True) -> None:
-        target_mac = target_mac.strip().upper()
-        payload = json.dumps(
-            {
-                "cmd": "SET_ROLE",
-                "target_mac": target_mac,
-                "role": role.value,
-                "persist": persistent,
-                "scan_active": self._state.is_scanning,
-                "device_serial": DEVICE_SERIAL,
-            }
-        ).encode()
-        try:
-            for attempt in range(SET_ROLE_RETRY_COUNT):
-                self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
-                if attempt < SET_ROLE_RETRY_COUNT - 1:
-                    time.sleep(SET_ROLE_RETRY_DELAY_SECS)
-            logger.info(
-                "SET_ROLE: mac=%s role=%s persist=%s retries=%d",
-                target_mac,
-                role.value,
-                persistent,
-                SET_ROLE_RETRY_COUNT,
-            )
-        except OSError as exc:
-            logger.error("SET_ROLE broadcast failed: %s", exc)
+        )
+        log.warning(
+            "retrying pending tx handoff: tx=%s retry=%d/%d reason=%s",
+            tx_mac,
+            self._pending_retry_count,
+            TX_HANDOFF_RETRY_LIMIT,
+            reason,
+        )
+        return True
 
     def observe_role(self, mac: str, role: NodeRole) -> None:
         mac = mac.strip().upper()
         with self._lock:
             if role == NodeRole.TX and self._pending_tx_mac == mac:
-                logger.info("handoff observed via HELLO: tx=%s", mac)
                 self._pending_tx_observed = True
+                self._clear_tx_failure_locked(mac)
+            if role == NodeRole.TX:
                 self._state.observe_baseline_tx(mac)
-                self._maybe_finish_pending_switch_locked()
+            self._maybe_finish_pending_switch_locked()
 
-    def observe_ready(self, rx_mac: str, tx_mac: str) -> None:
-        rx_mac = rx_mac.strip().upper()
+    def observe_ready(self, mac: str, tx_mac: str) -> None:
+        mac = mac.strip().upper()
         tx_mac = tx_mac.strip().upper()
+        if not mac or not tx_mac:
+            return
         with self._lock:
             ready = self._ready_rx_by_tx.setdefault(tx_mac, set())
-            if rx_mac not in ready:
-                ready.add(rx_mac)
-                logger.info("RX ready observed: tx=%s rx=%s", tx_mac, rx_mac)
-
-            if self._pending_tx_mac != tx_mac:
-                return
-
-            self._pending_ready_rx.add(rx_mac)
+            ready.add(mac)
+            if self._pending_tx_mac == tx_mac and mac in self._pending_expected_rx:
+                self._pending_ready_rx.add(mac)
             self._maybe_finish_pending_switch_locked()
 
     def ready_rx_macs(self, tx_mac: str) -> set[str]:
@@ -188,117 +249,129 @@ class RoleController:
         with self._lock:
             return set(self._ready_rx_by_tx.get(tx_mac, set()))
 
-    def reconcile_alive_nodes(self, alive_macs: set[str]) -> bool:
-        alive_macs = {mac.strip().upper() for mac in alive_macs}
+    def reconcile_alive_nodes(self, alive_macs: set[str]) -> None:
+        normalized_alive = {mac.strip().upper() for mac in alive_macs if mac.strip()}
         with self._lock:
-            if not self._pending_tx_mac:
-                return False
+            expired = [
+                mac for mac, until in self._tx_blacklist_until.items()
+                if until <= time.monotonic()
+            ]
+            for mac in expired:
+                self._tx_blacklist_until.pop(mac, None)
 
-            if self._pending_tx_mac not in alive_macs:
-                logger.warning(
+            for tx_mac in list(self._ready_rx_by_tx):
+                if tx_mac not in normalized_alive:
+                    self._ready_rx_by_tx.pop(tx_mac, None)
+                    continue
+                self._ready_rx_by_tx[tx_mac].intersection_update(normalized_alive)
+
+            if self._pending_tx_mac and self._pending_tx_mac not in normalized_alive:
+                log.warning(
                     "pending switch cleared: target tx dropped tx=%s alive=%s",
                     self._pending_tx_mac,
-                    sorted(alive_macs),
+                    sorted(normalized_alive),
                 )
+                self._mark_tx_failure_locked(self._pending_tx_mac, "target_tx_dropped")
                 self._clear_pending_switch_locked()
-                return True
+                return
 
-            dropped_rx = sorted(self._pending_expected_rx - alive_macs)
-            if not dropped_rx:
-                return False
-
-            self._pending_expected_rx &= alive_macs
-            self._pending_ready_rx &= alive_macs
-            logger.warning(
-                "pending switch pruned dropped rx: tx=%s dropped_rx=%s remaining_expected_rx=%s",
-                self._pending_tx_mac,
-                dropped_rx,
-                sorted(self._pending_expected_rx),
-            )
+            self._pending_expected_rx.intersection_update(normalized_alive)
+            self._pending_ready_rx.intersection_update(normalized_alive)
             self._maybe_finish_pending_switch_locked()
-            return True
 
     def is_switch_in_progress(self) -> bool:
-        return self._switch_in_progress()
-
-    def _switch_in_progress(self) -> bool:
         with self._lock:
-            pending_tx_mac = self._pending_tx_mac
-            pending_deadline = self._pending_deadline
+            return self._switch_in_progress_locked()
 
-        if not pending_tx_mac:
+    def _switch_in_progress_locked(self) -> bool:
+        if self._pending_tx_mac is None:
             return False
-
-        if time.monotonic() <= pending_deadline:
-            with self._lock:
-                missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
-                tx_observed = self._pending_tx_observed
-            logger.info(
-                "rotate_tx: waiting for handoff/ready tx=%s tx_observed=%s missing_ready=%s",
-                pending_tx_mac,
-                tx_observed,
-                missing_ready,
-            )
+        if time.monotonic() <= self._pending_deadline:
             return True
 
-        with self._lock:
-            missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
-        logger.warning("rotate_tx: AP handoff timeout for tx=%s missing_ready=%s", pending_tx_mac, missing_ready)
-        with self._lock:
-            if self._pending_tx_mac == pending_tx_mac:
-                self._clear_pending_switch_locked()
+        missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
+        if not self._pending_tx_observed:
+            if self._retry_pending_switch_locked("tx_not_observed"):
+                return True
+            log.warning(
+                "rotate_tx: AP handoff timeout for tx=%s missing_ready=%s",
+                self._pending_tx_mac,
+                missing_ready,
+            )
+            self._mark_tx_failure_locked(self._pending_tx_mac, "tx_not_observed")
+            self._clear_pending_switch_locked()
+            return False
+
+        log.warning(
+            "rotate_tx: RX ready timeout for tx=%s missing_ready=%s",
+            self._pending_tx_mac,
+            missing_ready,
+        )
+        self._mark_tx_failure_locked(self._pending_tx_mac, "rx_not_ready")
+        self._clear_pending_switch_locked()
         return False
 
-    def rotate_tx(self) -> str | None:
-        if self._switch_in_progress():
-            return None
+    def rotate_tx(self) -> None:
+        nodes = self._registry.alive_nodes(ROLE_SWITCH_NODE_TIMEOUT_SECS)
+        nodes = [node for node in nodes if node.esp_num is not None]
+        if len(nodes) < 2:
+            return
 
-        alive_nodes = [
-            node
-            for node in self._registry.alive_nodes(ROLE_SWITCH_NODE_TIMEOUT_SECS)
-            if node.esp_num is not None
-        ]
-        if not alive_nodes:
-            logger.warning("rotate_tx: no alive paired nodes")
-            return None
+        with self._lock:
+            if self._switch_in_progress_locked():
+                missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
+                log.info(
+                    "rotate_tx: waiting for handoff/ready tx=%s tx_observed=%s missing_ready=%s",
+                    self._pending_tx_mac,
+                    self._pending_tx_observed,
+                    missing_ready,
+                )
+                return
 
-        if len(alive_nodes) < 2:
-            logger.debug("rotate_tx: only 1 paired node, skipping rotation")
-            return None
+        nodes = sorted(nodes, key=lambda node: (node.esp_num or 0, node.mac))
+        candidates, blacklisted = self.filter_tx_candidates(nodes)
+        current_tx = next((node for node in candidates if node.role == NodeRole.TX), None)
+        if current_tx is None and blacklisted:
+            current_tx = next((node for node in blacklisted if node.role == NodeRole.TX), None)
+        if current_tx is None:
+            current_tx = candidates[0]
 
-        # esp_num 순서로 정렬, None은 뒤로
-        sorted_nodes = sorted(
-            alive_nodes,
-            key=lambda n: (n.esp_num is None, n.esp_num or 0, n.mac),
-        )
+        if len(candidates) < 2:
+            log.warning(
+                "rotate_tx skipped: no alternate tx candidates available after blacklist current_tx=%s blacklisted=%s",
+                current_tx.mac if current_tx else "none",
+                [node.mac for node in blacklisted],
+            )
+            return
 
-        old_tx = self._registry.get_tx()
-        if old_tx is None:
-            new_tx = sorted_nodes[0]
-        else:
-            # 현재 TX의 다음 인덱스 → round-robin
-            indices = [i for i, n in enumerate(sorted_nodes) if n.mac == old_tx.mac]
-            cur_idx = indices[0] if indices else -1
-            new_tx = sorted_nodes[(cur_idx + 1) % len(sorted_nodes)]
+        try:
+            current_idx = next(
+                idx for idx, node in enumerate(candidates) if node.mac == current_tx.mac
+            )
+        except StopIteration:
+            current_idx = -1
 
-        new_rx_macs = [n.mac for n in alive_nodes if n.mac != new_tx.mac]
-        self.switch_role(new_tx.mac, new_rx_macs)
-        logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
-        return new_tx.mac
+        next_tx = candidates[(current_idx + 1) % len(candidates)]
+        if next_tx.mac == current_tx.mac and len(candidates) > 1:
+            next_tx = candidates[(current_idx + 2) % len(candidates)]
+
+        rx_macs = [node.mac for node in nodes if node.mac != next_tx.mac]
+        self.switch_role(next_tx.mac, rx_macs)
 
     def _maybe_finish_pending_switch_locked(self) -> None:
-        if not self._pending_tx_mac:
+        if self._pending_tx_mac is None:
+            return
+        if not self._pending_tx_observed:
+            return
+        if self._pending_ready_rx != self._pending_expected_rx:
             return
 
-        if not self._pending_expected_rx.issubset(self._pending_ready_rx):
-            return
-
-        logger.info(
-            "handoff ready complete: tx=%s ready_rx=%s tx_observed=%s",
+        log.info(
+            "SWITCH_ROLE complete: tx=%s ready_rx=%s",
             self._pending_tx_mac,
             sorted(self._pending_ready_rx),
-            self._pending_tx_observed,
         )
+        self._clear_tx_failure_locked(self._pending_tx_mac)
         self._clear_pending_switch_locked()
 
     def _clear_pending_switch_locked(self) -> None:
@@ -307,3 +380,7 @@ class RoleController:
         self._pending_tx_observed = False
         self._pending_expected_rx = set()
         self._pending_ready_rx = set()
+        self._pending_retry_count = 0
+        self._pending_packet_count = TDM_PACKET_COUNT
+        self._pending_interval_ms = TDM_INTERVAL_MS
+        self._pending_guard_ms = TDM_GUARD_TIME_MS

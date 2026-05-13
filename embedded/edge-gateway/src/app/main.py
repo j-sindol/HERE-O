@@ -25,6 +25,7 @@ from core.config import (
     OCCUPANCY_SECS,
     ROLE_SWITCH_NODE_TIMEOUT_SECS,
     SWITCHING_MODE,
+    TX_FAIL_BLACKLIST_SECS,
     TX_ROTATION_INTERVAL_S,
     TX_REBOOT_BUDGET_S,
     TDM_PACKET_COUNT,
@@ -73,6 +74,13 @@ def _paired_alive_nodes_for_switching(registry: NodeRegistry):
 
 def _rotation_enabled(state: State) -> bool:
     return state.rotates_tx
+
+
+def _normalize_mac(mac: str | None) -> str | None:
+    if mac is None:
+        return None
+    normalized = mac.strip().upper()
+    return normalized or None
 
 
 def _start_ap() -> None:
@@ -163,7 +171,7 @@ async def main():
     def _reset_frame_rotation(tx_mac: str | None = None) -> None:
         nonlocal frame_complete_count, frame_complete_tx_mac, frame_rotate_scheduled
         frame_complete_count = 0
-        frame_complete_tx_mac = tx_mac.strip().upper() if tx_mac else None
+        frame_complete_tx_mac = _normalize_mac(tx_mac)
         frame_rotate_scheduled = False
 
     def _run_frame_rotate() -> None:
@@ -505,14 +513,29 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
         log.warning("role assignment skipped: no alive paired nodes")
         return None, []
 
-    candidates = nodes
-    tx_node = next(
-        (node for node in candidates if node.role == NodeRole.TX),
-        candidates[0],
-    )
-    rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
+    candidates, blacklisted = role_controller.filter_tx_candidates(nodes)
+    if blacklisted:
+        log.warning(
+            "excluding blacklisted tx candidates for role assignment: blacklisted=%s duration_s=%d",
+            [node.mac for node in blacklisted],
+            TX_FAIL_BLACKLIST_SECS,
+        )
+
+    current_tx = registry.get_tx()
+    normalized_current_tx = _normalize_mac(current_tx.mac) if current_tx else None
+    tx_node = None
+    if normalized_current_tx is not None:
+        tx_node = next(
+            (node for node in candidates if _normalize_mac(node.mac) == normalized_current_tx),
+            None,
+        )
+
+    if tx_node is None:
+        tx_node = candidates[0]
+
+    rx_macs = [node.mac for node in nodes if _normalize_mac(node.mac) != _normalize_mac(tx_node.mac)]
     role_controller.switch_role(tx_node.mac, rx_macs)
-    return tx_node, candidates
+    return tx_node, nodes
 
 
 async def _run_collection_ui(event_logger: CollectionEventLogger) -> None:
