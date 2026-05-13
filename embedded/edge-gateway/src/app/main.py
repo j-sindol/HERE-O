@@ -129,6 +129,10 @@ async def main():
         log.info("initial TX finalized -> relay closed (tx=%s)", mac)
         loop.call_soon_threadsafe(_start_active_scan_if_ready)
 
+    def on_node_hello(mac: str, role: NodeRole) -> None:
+        pairing.handle_hello(mac, role)
+        role_controller.sync_time(reason="hello")
+
     pairing = PairingManager(
         registry,
         role_controller,
@@ -140,7 +144,7 @@ async def main():
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
-        on_hello=pairing.handle_hello,
+        on_hello=on_node_hello,
         on_provision_request=pairing.handle_provision_request,
         on_ready=role_controller.observe_ready,
     )
@@ -226,6 +230,7 @@ async def main():
     async def on_mode_change(new_mode: str):
         nonlocal baseline_task
         relay.set_mode(new_mode)
+        role_controller.sync_time(force=True, reason=f"mode:{new_mode}")
         role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
             if not pairing.has_initial_tx:
@@ -233,7 +238,6 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
-            role_controller.timesync()
             _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
@@ -252,7 +256,6 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
-            role_controller.timesync()
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
@@ -282,6 +285,7 @@ async def main():
     role_controller.set_scan_active(False)
 
     _start_ap()
+    role_controller.sync_time(force=True, reason="boot")
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)
@@ -316,7 +320,6 @@ async def main():
             if stable_rounds < 2:
                 continue
 
-            role_controller.timesync()
             tx_node, candidates = _assign_roles(registry, role_controller)
             if tx_node is None:
                 stable_rounds = 0

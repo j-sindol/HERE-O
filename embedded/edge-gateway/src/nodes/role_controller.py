@@ -1,6 +1,7 @@
 import json
 import logging
 import socket
+import subprocess
 import threading
 import time
 
@@ -21,6 +22,25 @@ from core.state import State
 from nodes.node_registry import NodeRegistry, NodeRole
 
 log = logging.getLogger(__name__)
+SET_ROLE_RETRY_COUNT = 3
+SET_ROLE_RETRY_DELAY_SECS = 0.15
+TIME_SYNC_MIN_INTERVAL_SECS = 3.0
+
+
+def _ctrl_broadcast() -> str:
+    try:
+        out = subprocess.check_output(
+            ["ip", "-4", "addr", "show", "wlan0"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            parts = line.split()
+            if "inet" in parts and "brd" in parts:
+                return parts[parts.index("brd") + 1]
+    except Exception:
+        pass
+    return CTRL_BROADCAST
 
 
 class RoleController:
@@ -42,11 +62,12 @@ class RoleController:
         self._ready_rx_by_tx: dict[str, set[str]] = {}
         self._tx_fail_counts: dict[str, int] = {}
         self._tx_blacklist_until: dict[str, float] = {}
+        self._last_time_sync_sent = 0.0
 
     def _send(self, payload: dict) -> None:
         self._sock.sendto(
             json.dumps(payload).encode(),
-            (CTRL_BROADCAST, CONTROL_PORT),
+            (_ctrl_broadcast(), CONTROL_PORT),
         )
 
     def _pending_timeout_s(self) -> float:
@@ -108,40 +129,84 @@ class RoleController:
                 allowed.append(node)
         return allowed or nodes, blacklisted
 
+    def sync_time(self, *, force: bool = False, reason: str = "manual") -> bool:
+        now = time.monotonic()
+        with self._lock:
+            if (
+                not force
+                and now - self._last_time_sync_sent < TIME_SYNC_MIN_INTERVAL_SECS
+            ):
+                return False
+            self._last_time_sync_sent = now
+
+        server_time_ms = int(time.time() * 1000)
+        try:
+            self._send(
+                {
+                    "cmd": "TIMESYNC",
+                    "server_time_ms": server_time_ms,
+                    "device_serial": DEVICE_SERIAL,
+                }
+            )
+            log.info(
+                "TIMESYNC broadcast sent: reason=%s server_time_ms=%d",
+                reason,
+                server_time_ms,
+            )
+            return True
+        except OSError as exc:
+            log.error("TIMESYNC broadcast failed: %s", exc)
+            return False
+
     def timesync(self) -> None:
-        self._send(
-            {
-                "cmd": "TIMESYNC",
-                "server_time_ms": int(time.time() * 1000),
-            }
-        )
+        self.sync_time(force=False, reason="manual")
 
     def stop_all(self) -> None:
         with self._lock:
             self._clear_pending_switch_locked()
-        self._send({"cmd": "STOP", "device_serial": DEVICE_SERIAL})
+        try:
+            self._send({"cmd": "STOP", "device_serial": DEVICE_SERIAL})
+            log.info("STOP broadcast sent")
+        except OSError as exc:
+            log.error("STOP broadcast failed: %s", exc)
 
     def set_scan_active(self, enabled: bool) -> None:
-        self._send(
-            {
-                "cmd": "SET_SCAN_ACTIVE",
-                "device_serial": DEVICE_SERIAL,
-                "active": bool(enabled),
-            }
-        )
+        try:
+            self._send(
+                {
+                    "cmd": "SET_SCAN_ACTIVE",
+                    "device_serial": DEVICE_SERIAL,
+                    "active": bool(enabled),
+                }
+            )
+            log.info("SET_SCAN_ACTIVE broadcast sent: active=%s", bool(enabled))
+        except OSError as exc:
+            log.error("SET_SCAN_ACTIVE broadcast failed: %s", exc)
 
     def set_role(self, mac: str, role: NodeRole, persistent: bool = False) -> None:
         mac = mac.strip().upper()
-        self._send(
-            {
-                "cmd": "SET_ROLE",
-                "device_serial": DEVICE_SERIAL,
-                "target_mac": mac,
-                "role": role.value,
-                "persist": bool(persistent),
-                "scan_active": bool(self._state.is_scanning),
-            }
-        )
+        payload = {
+            "cmd": "SET_ROLE",
+            "device_serial": DEVICE_SERIAL,
+            "target_mac": mac,
+            "role": role.value,
+            "persist": bool(persistent),
+            "scan_active": bool(self._state.is_scanning),
+        }
+        try:
+            for attempt in range(SET_ROLE_RETRY_COUNT):
+                self._send(payload)
+                if attempt < SET_ROLE_RETRY_COUNT - 1:
+                    time.sleep(SET_ROLE_RETRY_DELAY_SECS)
+            log.info(
+                "SET_ROLE: mac=%s role=%s persist=%s retries=%d",
+                mac,
+                role.value,
+                bool(persistent),
+                SET_ROLE_RETRY_COUNT,
+            )
+        except OSError as exc:
+            log.error("SET_ROLE broadcast failed: %s", exc)
 
     def switch_role(
         self,
@@ -199,7 +264,7 @@ class RoleController:
         self._pending_ready_rx = set()
         self._ready_rx_by_tx[tx_mac] = set()
 
-        self.timesync()
+        self.sync_time(force=True, reason=f"handoff-retry:{reason}")
         self._send(
             {
                 "cmd": "SWITCH_ROLE",
