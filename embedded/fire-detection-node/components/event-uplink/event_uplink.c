@@ -29,8 +29,8 @@ static bool s_mqtt_connected = false;
 static bool s_home_assigned  = false; /* true only after server sends home-assignment */
 static bool s_fire_active = false; /* true while temp is above threshold — prevents re-send */
 
-static const char *s_ssid_list[]     = { CONFIG_WIFI_SSID,  CONFIG_WIFI_SSID2  };
-static const char *s_pass_list[]     = { CONFIG_WIFI_PASSWORD, CONFIG_WIFI_PASSWORD2 };
+static const char *s_ssid_list[]     = { CONFIG_WIFI_SSID, CONFIG_WIFI_SSID2, CONFIG_WIFI_SSID3 };
+static const char *s_pass_list[]     = { CONFIG_WIFI_PASSWORD, CONFIG_WIFI_PASSWORD2, CONFIG_WIFI_PASSWORD3 };
 static int         s_wifi_idx        = 0; /* which SSID we're currently trying */
 static int         s_retry_count     = 0;
 
@@ -38,7 +38,7 @@ static void make_serial(void)
 {
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(s_serial, sizeof(s_serial), "FS-MAC-%02x:%02x:%02x:%02x:%02x:%02x",
+    snprintf(s_serial, sizeof(s_serial), "FS-%02X%02X-%02X%02X-%02X%02X",
              mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
@@ -55,7 +55,7 @@ static void iso8601_now(char *buf, size_t len)
 
 static void switch_to_next_ssid(void)
 {
-    int next = (s_wifi_idx + 1) % 2;
+    int next = (s_wifi_idx + 1) % 3;
     if (s_ssid_list[next][0] == '\0') {
         /* no second SSID configured — keep retrying the first */
         ESP_LOGW(TAG, "No secondary SSID configured, retrying primary");
