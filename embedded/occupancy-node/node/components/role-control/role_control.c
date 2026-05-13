@@ -1664,6 +1664,12 @@ static void command_listener_task(void *pv)
                     handle_set_role(root);
                 } else if (strcmp(j_cmd->valuestring, "SET_SCAN_ACTIVE") == 0) {
                     handle_set_scan_active(root);
+                } else if (strcmp(j_cmd->valuestring, "TIMESYNC") == 0) {
+                    cJSON *j_ts = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+                    if (cJSON_IsNumber(j_ts)) {
+                        sync_server_time((int64_t)j_ts->valuedouble);
+                        ESP_LOGI(TAG, "TIMESYNC: server_time_ms=%.0f", j_ts->valuedouble);
+                    }
                 } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                     if (!control_device_serial_matches(root, "STOP", true)) {
                         cJSON_Delete(root);

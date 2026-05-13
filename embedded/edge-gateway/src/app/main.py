@@ -107,6 +107,7 @@ async def main():
     def _start_active_scan_if_ready() -> None:
         if not state.is_scanning or not pairing.has_initial_tx:
             return
+        role_controller.timesync()
         tx_node, _ = _assign_roles(registry, role_controller)
         _reset_frame_rotation(tx_node.mac if tx_node else None)
         log.info(
@@ -221,6 +222,7 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
+            role_controller.timesync()
             _drain_queue(ws_queue)
             tx_node, candidates = _assign_roles(registry, role_controller)
             state.begin_baseline_cycle(
@@ -237,6 +239,7 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
+            role_controller.timesync()
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
@@ -298,6 +301,7 @@ async def main():
             if stable_rounds < 2:
                 continue
 
+            role_controller.timesync()
             tx_node, candidates = _assign_roles(registry, role_controller)
             if tx_node is None:
                 stable_rounds = 0

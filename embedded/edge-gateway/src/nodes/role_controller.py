@@ -97,6 +97,19 @@ class RoleController:
         except OSError as exc:
             logger.error("SWITCH_ROLE broadcast failed: %s", exc)
 
+    def timesync(self) -> None:
+        payload = json.dumps(
+            {
+                "cmd": "TIMESYNC",
+                "server_time_ms": int(time.time() * 1000),
+            }
+        ).encode()
+        try:
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            logger.info("TIMESYNC broadcast sent: server_time_ms=%d", int(time.time() * 1000))
+        except OSError as exc:
+            logger.error("TIMESYNC broadcast failed: %s", exc)
+
     def stop_all(self) -> None:
         payload = json.dumps({"cmd": "STOP", "device_serial": DEVICE_SERIAL}).encode()
         try:
