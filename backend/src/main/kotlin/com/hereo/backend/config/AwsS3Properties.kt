@@ -13,5 +13,6 @@ data class AwsS3Properties(
         val bucket: String,
         val presignedPutExpirySeconds: Long,
         val presignedGetExpirySeconds: Long,
+        val endpointOverride: String? = null,  // 로컬 테스트용 (MinIO 등)
     )
 }

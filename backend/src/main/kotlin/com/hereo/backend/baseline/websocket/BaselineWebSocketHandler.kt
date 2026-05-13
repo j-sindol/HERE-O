@@ -55,6 +55,7 @@ class BaselineWebSocketHandler(
         when (type) {
             "session_start" -> handleSessionStart(session, homeId, node)
             "csi_frame" -> handleCsiFrame(session, homeId, node)
+            "collection_artifacts" -> handleCollectionArtifacts(session, homeId, node)
             "session_end" -> handleSessionEnd(session, homeId, node)
             else -> {
                 log.warn("baseline ws: unknown message type: type={}, homeId={}", type, homeId)
@@ -173,6 +174,43 @@ class BaselineWebSocketHandler(
         }
     }
 
+    private fun handleCollectionArtifacts(
+        session: WebSocketSession,
+        homeId: String,
+        node: com.fasterxml.jackson.databind.JsonNode,
+    ) {
+        val state = baselineSessionRegistry.get(homeId) ?: run {
+            sendError(session, null, "NO_ACTIVE_SESSION", "session_start not received")
+            return
+        }
+        // events / labeled_events / run_meta 를 JSON 문자열로 보존
+        state.artifactEventsJson = node.get("events")?.let { objectMapper.writeValueAsString(it) }
+        state.artifactLabeledEventsJson = node.get("labeled_events")?.let { objectMapper.writeValueAsString(it) }
+        state.artifactRunMetaJson = node.get("run_meta")?.let { objectMapper.writeValueAsString(it) }
+
+        val ms = node.get("match_summary")
+        if (ms != null) {
+            state.artifactMatchSummary = BaselineSessionRegistry.ArtifactMatchSummary(
+                eventCount = ms.get("event_count")?.asInt() ?: 0,
+                rawFrameCount = ms.get("raw_frame_count")?.asInt() ?: 0,
+                labeledEventCount = ms.get("labeled_event_count")?.asInt() ?: 0,
+                matchWindowMs = ms.get("match_window_ms")?.asInt() ?: 0,
+                withinWindowCount = ms.get("within_window_count")?.asInt() ?: 0,
+                deltaMinMs = ms.get("delta_min_ms")?.asLong() ?: 0L,
+                deltaP50Ms = ms.get("delta_p50_ms")?.asLong() ?: 0L,
+                deltaP95Ms = ms.get("delta_p95_ms")?.asLong() ?: 0L,
+                deltaMaxMs = ms.get("delta_max_ms")?.asLong() ?: 0L,
+            )
+        }
+        log.info(
+            "collection_artifacts received: homeId={}, events={}, labeled={}, matchSummary={}",
+            homeId,
+            state.artifactEventsJson?.length ?: 0,
+            state.artifactLabeledEventsJson?.length ?: 0,
+            state.artifactMatchSummary != null,
+        )
+    }
+
     private fun handleSessionEnd(
         session: WebSocketSession,
         homeId: String,
@@ -185,26 +223,54 @@ class BaselineWebSocketHandler(
         val totalFramesSent = node.get("total_frames_sent")?.asInt() ?: state.receivedFrameCount.get()
         val endedAt = OffsetDateTime.now(ZoneOffset.UTC)
 
-        // 남은 버퍼를 마지막 Part로 업로드 + Multipart Complete
+        // 1. raw CSI Multipart Complete
         val lastPartNum = state.partNumber.incrementAndGet()
         val lastData = synchronized(state.partBuffer) { state.partBuffer.toByteArray() }
-
         runCatching {
             baselineCsiS3Uploader.completeMultipart(
                 state.s3Key, state.uploadId, lastData, state.completedParts, lastPartNum,
             )
         }.onFailure {
-            log.error(
-                "baseline S3 multipart complete failed: homeId={}, sessionId={}",
-                homeId, state.sessionId, it,
-            )
+            log.error("baseline S3 multipart complete failed: homeId={}, sessionId={}", homeId, state.sessionId, it)
             sendError(session, state.sessionId.toString(), "S3_COMPLETE_FAILED", "S3 multipart complete failed")
             baselineCsiS3Uploader.abortMultipart(state.s3Key, state.uploadId)
             runCatching { session.close(CloseStatus.SERVER_ERROR) }
             return
         }
 
-        // MongoDB 메타 업데이트 (received_frames, ended_at)
+        // 2. collection artifacts S3 업로드 (events / labeled_events / run_meta)
+        val baseS3Prefix = "baseline/${state.homeId}/${state.sessionId}"
+        var s3EventsKey: String? = null; var s3EventsUrl: String? = null
+        var s3LabeledEventsKey: String? = null; var s3LabeledEventsUrl: String? = null
+        var s3RunMetaKey: String? = null; var s3RunMetaUrl: String? = null
+
+        if (state.artifactEventsJson != null || state.artifactLabeledEventsJson != null || state.artifactRunMetaJson != null) {
+            runCatching {
+                state.artifactEventsJson?.let { json ->
+                    baselineCsiS3Uploader.uploadFileAndPresign(
+                        "$baseS3Prefix/events.jsonl", json, "application/x-ndjson"
+                    ).also { (k, u) -> s3EventsKey = k; s3EventsUrl = u }
+                }
+                state.artifactLabeledEventsJson?.let { json ->
+                    baselineCsiS3Uploader.uploadFileAndPresign(
+                        "$baseS3Prefix/events_matched.jsonl", json, "application/x-ndjson"
+                    ).also { (k, u) -> s3LabeledEventsKey = k; s3LabeledEventsUrl = u }
+                }
+                state.artifactRunMetaJson?.let { json ->
+                    baselineCsiS3Uploader.uploadFileAndPresign(
+                        "$baseS3Prefix/run_meta.json", json, "application/json"
+                    ).also { (k, u) -> s3RunMetaKey = k; s3RunMetaUrl = u }
+                }
+            }.onFailure {
+                log.error("artifact S3 upload failed: homeId={}, sessionId={}", homeId, state.sessionId, it)
+                sendError(session, state.sessionId.toString(), "ARTIFACT_S3_FAILED", "artifact S3 upload failed")
+                runCatching { session.close(CloseStatus.SERVER_ERROR) }
+                return
+            }
+            log.info("artifacts uploaded: homeId={}, events={}, labeled={}, runMeta={}", homeId, s3EventsKey, s3LabeledEventsKey, s3RunMetaKey)
+        }
+
+        // 3. MongoDB 메타 업데이트
         runCatching {
             mongoTemplate.getCollection(RAW_CSI_COLLECTION).updateOne(
                 org.bson.Document("session_id", state.sessionId.toString()),
@@ -212,19 +278,19 @@ class BaselineWebSocketHandler(
                     put("ended_at", endedAt.toString())
                     put("total_frames_sent", totalFramesSent)
                     put("received_frames", state.receivedFrameCount.get())
+                    s3EventsKey?.let { put("s3_events_key", it) }
+                    s3LabeledEventsKey?.let { put("s3_labeled_events_key", it) }
+                    s3RunMetaKey?.let { put("s3_run_meta_key", it) }
                 }),
             )
         }.onFailure {
             log.warn("baseline meta update failed: homeId={}, sessionId={}", homeId, state.sessionId, it)
         }
 
-        // baseline.compute MQ 발행
-        val s3Url = runCatching {
-            baselineCsiS3Uploader.generatePresignedGetUrl(state.s3Key)
-        }.getOrElse {
-            log.warn("presigned URL 생성 실패: s3Key={}", state.s3Key, it)
-            ""
-        }
+        // 4. baseline.compute MQ 발행
+        val s3RawCsiUrl = runCatching { baselineCsiS3Uploader.generatePresignedGetUrl(state.s3Key) }
+            .getOrElse { log.warn("raw CSI presigned URL 실패: {}", state.s3Key, it); "" }
+        val ms = state.artifactMatchSummary
 
         runCatching {
             baselineComputeProducer.publish(
@@ -232,7 +298,18 @@ class BaselineWebSocketHandler(
                     sessionId = state.sessionId,
                     homeId = state.homeId,
                     s3RawCsiKey = state.s3Key,
-                    s3RawCsiUrl = s3Url,
+                    s3RawCsiUrl = s3RawCsiUrl,
+                    s3EventsKey = s3EventsKey,
+                    s3EventsUrl = s3EventsUrl,
+                    s3LabeledEventsKey = s3LabeledEventsKey,
+                    s3LabeledEventsUrl = s3LabeledEventsUrl,
+                    s3RunMetaKey = s3RunMetaKey,
+                    s3RunMetaUrl = s3RunMetaUrl,
+                    nEvents = ms?.eventCount,
+                    nLabeledEvents = ms?.labeledEventCount,
+                    matchWindowMs = ms?.matchWindowMs,
+                    matchDeltaP50Ms = ms?.deltaP50Ms,
+                    matchDeltaP95Ms = ms?.deltaP95Ms,
                     nFrames = state.receivedFrameCount.get(),
                     nNodes = state.nNodes,
                     nSubcarriers = state.nSubcarriers,
@@ -240,27 +317,29 @@ class BaselineWebSocketHandler(
                 )
             )
         }.onFailure {
-            log.error(
-                "baseline.compute publish failed: homeId={}, sessionId={}, s3Key={}",
-                homeId, state.sessionId, state.s3Key, it,
-            )
+            log.error("baseline.compute publish failed: homeId={}, sessionId={}", homeId, state.sessionId, it)
             sendError(session, state.sessionId.toString(), "PUBLISH_FAILED", "baseline compute enqueue failed")
             runCatching { session.close(CloseStatus.SERVER_ERROR) }
             return
         }
 
         log.info(
-            "baseline session ended: homeId={}, sessionId={}, frames={}, s3Key={}",
-            homeId, state.sessionId, state.receivedFrameCount.get(), state.s3Key,
+            "baseline session ended: homeId={}, sessionId={}, frames={}, artifacts={}",
+            homeId, state.sessionId, state.receivedFrameCount.get(),
+            if (s3EventsKey != null) "events+labeled+meta" else "raw_only",
         )
 
-        val closed = mapOf(
+        val closedKeys = mutableMapOf<String, Any?>(
             "type" to "session_closed",
             "session_id" to state.sessionId.toString(),
             "received_frames" to state.receivedFrameCount.get(),
+            "s3_raw_csi_key" to state.s3Key,
             "closed_at" to endedAt.toString(),
         )
-        session.sendMessage(TextMessage(objectMapper.writeValueAsString(closed)))
+        s3EventsKey?.let { closedKeys["s3_events_key"] = it }
+        s3LabeledEventsKey?.let { closedKeys["s3_labeled_events_key"] = it }
+        s3RunMetaKey?.let { closedKeys["s3_run_meta_key"] = it }
+        session.sendMessage(TextMessage(objectMapper.writeValueAsString(closedKeys)))
         session.close(CloseStatus.NORMAL)
     }
 

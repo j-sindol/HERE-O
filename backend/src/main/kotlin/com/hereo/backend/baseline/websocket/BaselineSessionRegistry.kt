@@ -33,12 +33,29 @@ class BaselineSessionRegistry {
         var nAntennas: Int = 0,
         var nSubcarriers: Int = 0,
         var expectedFrames: Int = 0,
-        // S3 Multipart state
+        // S3 Multipart state (raw CSI)
         var s3Key: String = "",
         var uploadId: String = "",
         val partBuffer: ByteArrayOutputStream = ByteArrayOutputStream(),
         val completedParts: MutableList<CompletedPart> = CopyOnWriteArrayList(),
         val partNumber: AtomicInteger = AtomicInteger(0),
         val receivedFrameCount: AtomicInteger = AtomicInteger(0),
+        // collection_artifacts (RPi 전송 시 설정)
+        @Volatile var artifactEventsJson: String? = null,
+        @Volatile var artifactLabeledEventsJson: String? = null,
+        @Volatile var artifactRunMetaJson: String? = null,
+        @Volatile var artifactMatchSummary: ArtifactMatchSummary? = null,
+    )
+
+    data class ArtifactMatchSummary(
+        val eventCount: Int,
+        val rawFrameCount: Int,
+        val labeledEventCount: Int,
+        val matchWindowMs: Int,
+        val withinWindowCount: Int,
+        val deltaMinMs: Long,
+        val deltaP50Ms: Long,
+        val deltaP95Ms: Long,
+        val deltaMaxMs: Long,
     )
 }

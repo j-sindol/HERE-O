@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest
+import software.amazon.awssdk.services.s3.model.PutObjectRequest
 import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest
 import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload
 import software.amazon.awssdk.services.s3.model.CompletedPart
@@ -110,6 +111,21 @@ class BaselineCsiS3Uploader(
                 .build()
         )
         log.info("multipart completed: s3Key={}, parts={}", s3Key, sortedParts.size)
+    }
+
+    /** 소규모 파일(events.jsonl, run_meta.json 등)을 S3에 단순 PUT 후 presigned URL 반환 */
+    fun uploadFileAndPresign(s3Key: String, content: String, contentType: String): Pair<String, String> {
+        s3Client.putObject(
+            software.amazon.awssdk.services.s3.model.PutObjectRequest.builder()
+                .bucket(bucket)
+                .key(s3Key)
+                .contentType(contentType)
+                .contentLength(content.toByteArray(Charsets.UTF_8).size.toLong())
+                .build(),
+            RequestBody.fromString(content, Charsets.UTF_8),
+        )
+        log.debug("file uploaded: s3Key={}", s3Key)
+        return Pair(s3Key, generatePresignedGetUrl(s3Key))
     }
 
     /** Multipart Complete 후 presigned GET URL 생성 (유효 1시간) */
