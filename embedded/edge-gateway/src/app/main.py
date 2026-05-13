@@ -213,7 +213,10 @@ async def main():
             "verbose runtime logging %s", "enabled" if enabled else "disabled"
         )
 
+    baseline_task: asyncio.Task | None = None
+
     async def on_mode_change(new_mode: str):
+        nonlocal baseline_task
         relay.set_mode(new_mode)
         role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
@@ -230,7 +233,9 @@ async def main():
                 tx_node.mac if tx_node else None,
             )
             _reset_frame_rotation(tx_node.mac if tx_node else None)
-            asyncio.create_task(
+            if baseline_task is not None and not baseline_task.done():
+                baseline_task.cancel()
+            baseline_task = asyncio.create_task(
                 _run_baseline(state, registry, ws_queue, on_mode_change)
             )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
@@ -243,6 +248,8 @@ async def main():
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
+            if baseline_task is not None and not baseline_task.done():
+                baseline_task.cancel()
             _reset_frame_rotation()
             role_controller.stop_all()
             await ws_queue.put(None)
@@ -470,7 +477,19 @@ async def _run_baseline(
     on_mode_change,
 ):
     uploader = BaselineUploader(state, registry)
-    await uploader.run(ws_queue)
+    try:
+        await uploader.run(ws_queue)
+    except asyncio.CancelledError:
+        log.info("baseline session cancelled")
+        raise
+
+    if state.mode != Mode.BASELINE_LEARNING:
+        log.info(
+            "baseline session finished without IDLE transition: current_mode=%s",
+            state.mode.value,
+        )
+        return
+
     state.transition("STOP_SCAN", "IDLE")
     await on_mode_change(Mode.IDLE)
     log.info("baseline session complete - mode -> IDLE")
