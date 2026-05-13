@@ -25,7 +25,6 @@ from core.config import (
     OCCUPANCY_SECS,
     ROLE_SWITCH_NODE_TIMEOUT_SECS,
     SWITCHING_MODE,
-    TX_FAIL_BLACKLIST_SECS,
     TX_ROTATION_INTERVAL_S,
     TX_REBOOT_BUDGET_S,
     TDM_PACKET_COUNT,
@@ -516,14 +515,7 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
         log.warning("role assignment skipped: no alive paired nodes")
         return None, []
 
-    candidates, blacklisted = role_controller.filter_tx_candidates(nodes)
-    if blacklisted:
-        log.warning(
-            "excluding blacklisted tx candidates for role assignment: blacklisted=%s duration_s=%d",
-            [node.mac for node in blacklisted],
-            TX_FAIL_BLACKLIST_SECS,
-        )
-
+    candidates = nodes
     current_tx = registry.get_tx()
     normalized_current_tx = _normalize_mac(current_tx.mac) if current_tx else None
     tx_node = None

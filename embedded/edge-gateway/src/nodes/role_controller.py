@@ -13,8 +13,6 @@ from core.config import (
     TDM_GUARD_TIME_MS,
     TDM_INTERVAL_MS,
     TDM_PACKET_COUNT,
-    TX_FAIL_BLACKLIST_SECS,
-    TX_FAIL_BLACKLIST_THRESHOLD,
     TX_HANDOFF_RETRY_LIMIT,
     TX_REBOOT_BUDGET_S,
 )
@@ -60,8 +58,6 @@ class RoleController:
         self._pending_interval_ms = TDM_INTERVAL_MS
         self._pending_guard_ms = TDM_GUARD_TIME_MS
         self._ready_rx_by_tx: dict[str, set[str]] = {}
-        self._tx_fail_counts: dict[str, int] = {}
-        self._tx_blacklist_until: dict[str, float] = {}
         self._last_time_sync_sent = 0.0
 
     def _send(self, payload: dict) -> None:
@@ -76,58 +72,6 @@ class RoleController:
             + self._pending_guard_ms
         ) / 1000.0
         return max(ROLE_SWITCH_NODE_TIMEOUT_SECS, burst_s + TX_REBOOT_BUDGET_S)
-
-    def _mark_tx_failure_locked(self, tx_mac: str, reason: str) -> None:
-        tx_mac = tx_mac.strip().upper()
-        next_count = self._tx_fail_counts.get(tx_mac, 0) + 1
-        self._tx_fail_counts[tx_mac] = next_count
-        if next_count < TX_FAIL_BLACKLIST_THRESHOLD:
-            log.warning(
-                "tx handoff failure recorded: tx=%s count=%d threshold=%d reason=%s",
-                tx_mac,
-                next_count,
-                TX_FAIL_BLACKLIST_THRESHOLD,
-                reason,
-            )
-            return
-
-        until = time.monotonic() + TX_FAIL_BLACKLIST_SECS
-        self._tx_blacklist_until[tx_mac] = until
-        self._tx_fail_counts[tx_mac] = 0
-        log.warning(
-            "tx blacklisted after repeated handoff failures: tx=%s blacklist_s=%ds reason=%s",
-            tx_mac,
-            TX_FAIL_BLACKLIST_SECS,
-            reason,
-        )
-
-    def _clear_tx_failure_locked(self, tx_mac: str) -> None:
-        tx_mac = tx_mac.strip().upper()
-        self._tx_fail_counts.pop(tx_mac, None)
-        self._tx_blacklist_until.pop(tx_mac, None)
-
-    def is_tx_blacklisted(self, mac: str) -> bool:
-        mac = mac.strip().upper()
-        if not mac:
-            return False
-        with self._lock:
-            until = self._tx_blacklist_until.get(mac)
-            if until is None:
-                return False
-            if until <= time.monotonic():
-                self._tx_blacklist_until.pop(mac, None)
-                return False
-            return True
-
-    def filter_tx_candidates(self, nodes):
-        allowed = []
-        blacklisted = []
-        for node in nodes:
-            if self.is_tx_blacklisted(node.mac):
-                blacklisted.append(node)
-            else:
-                allowed.append(node)
-        return allowed or nodes, blacklisted
 
     def sync_time(self, *, force: bool = False, reason: str = "manual") -> bool:
         now = time.monotonic()
@@ -292,7 +236,6 @@ class RoleController:
         with self._lock:
             if role == NodeRole.TX and self._pending_tx_mac == mac:
                 self._pending_tx_observed = True
-                self._clear_tx_failure_locked(mac)
             if role == NodeRole.TX:
                 self._state.observe_baseline_tx(mac)
             self._maybe_finish_pending_switch_locked()
@@ -317,13 +260,6 @@ class RoleController:
     def reconcile_alive_nodes(self, alive_macs: set[str]) -> None:
         normalized_alive = {mac.strip().upper() for mac in alive_macs if mac.strip()}
         with self._lock:
-            expired = [
-                mac for mac, until in self._tx_blacklist_until.items()
-                if until <= time.monotonic()
-            ]
-            for mac in expired:
-                self._tx_blacklist_until.pop(mac, None)
-
             for tx_mac in list(self._ready_rx_by_tx):
                 if tx_mac not in normalized_alive:
                     self._ready_rx_by_tx.pop(tx_mac, None)
@@ -336,7 +272,6 @@ class RoleController:
                     self._pending_tx_mac,
                     sorted(normalized_alive),
                 )
-                self._mark_tx_failure_locked(self._pending_tx_mac, "target_tx_dropped")
                 self._clear_pending_switch_locked()
                 return
 
@@ -363,7 +298,6 @@ class RoleController:
                 self._pending_tx_mac,
                 missing_ready,
             )
-            self._mark_tx_failure_locked(self._pending_tx_mac, "tx_not_observed")
             self._clear_pending_switch_locked()
             return False
 
@@ -372,7 +306,6 @@ class RoleController:
             self._pending_tx_mac,
             missing_ready,
         )
-        self._mark_tx_failure_locked(self._pending_tx_mac, "rx_not_ready")
         self._clear_pending_switch_locked()
         return False
 
@@ -394,20 +327,10 @@ class RoleController:
                 return
 
         nodes = sorted(nodes, key=lambda node: (node.esp_num or 0, node.mac))
-        candidates, blacklisted = self.filter_tx_candidates(nodes)
+        candidates = nodes
         current_tx = next((node for node in candidates if node.role == NodeRole.TX), None)
-        if current_tx is None and blacklisted:
-            current_tx = next((node for node in blacklisted if node.role == NodeRole.TX), None)
         if current_tx is None:
             current_tx = candidates[0]
-
-        if len(candidates) < 2:
-            log.warning(
-                "rotate_tx skipped: no alternate tx candidates available after blacklist current_tx=%s blacklisted=%s",
-                current_tx.mac if current_tx else "none",
-                [node.mac for node in blacklisted],
-            )
-            return
 
         try:
             current_idx = next(
@@ -436,7 +359,6 @@ class RoleController:
             self._pending_tx_mac,
             sorted(self._pending_ready_rx),
         )
-        self._clear_tx_failure_locked(self._pending_tx_mac)
         self._clear_pending_switch_locked()
 
     def _clear_pending_switch_locked(self) -> None:
