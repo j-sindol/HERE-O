@@ -33,6 +33,7 @@ class MosquittoConfiguration(private val props: MqttProperties) {
             isCleanSession = true
             connectionTimeout = props.connectionTimeoutSeconds
             keepAliveInterval = props.keepAliveSeconds
+            maxInflight = 200  // 기본값 10 → 200: 대형 빌딩 일괄 publish 시 Too many publishes in progress 방지
             if (props.username.isNotBlank()) {
                 userName = props.username
                 password = props.password.toCharArray()
