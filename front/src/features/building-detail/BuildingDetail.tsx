@@ -1046,6 +1046,7 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
   const hasHomePlan = home.homePlanRef !== null
   const hasNodes = home.espNodes.length > 0
   const [poweringOn, setPoweringOn] = useState(false)
+  const [expanded, setExpanded] = useState(false)
 
   async function handlePowerOn() {
     setPoweringOn(true)
@@ -1066,9 +1067,19 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-          ESP ({home.espNodes.length}개)
-        </span>
+        <button
+          type="button"
+          onClick={() => hasNodes && setExpanded((v) => !v)}
+          disabled={!hasNodes}
+          className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-text-muted transition hover:text-text-secondary disabled:cursor-default disabled:hover:text-text-muted"
+        >
+          {hasNodes && (
+            <span className="text-[10px] transition-transform" aria-hidden>
+              {expanded ? '▼' : '▶'}
+            </span>
+          )}
+          <span>ESP ({home.espNodes.length}개)</span>
+        </button>
         <div className="flex items-center gap-1.5">
           {hasHomePlan && (
             <button
@@ -1100,15 +1111,16 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
         <p className="text-[11px] text-text-muted">등록된 ESP가 없습니다.</p>
       )}
 
-      {home.espNodes.map((esp, idx) => (
-        <EspNodeRow
-          key={esp.espNum}
-          esp={esp}
-          displayNum={idx + 1}
-          homeId={home.homeId}
-          onSaved={onSaved}
-        />
-      ))}
+      {expanded &&
+        home.espNodes.map((esp, idx) => (
+          <EspNodeRow
+            key={esp.espNum}
+            esp={esp}
+            displayNum={idx + 1}
+            homeId={home.homeId}
+            onSaved={onSaved}
+          />
+        ))}
     </div>
   )
 }
