@@ -796,6 +796,12 @@ function HomeInstallPanel({
         </button>
       </div>
 
+      <div className="flex flex-col gap-3 rounded-md border border-border-subtle bg-surface-base/40 p-3">
+        <BaselineSection homeId={home.homeId} />
+        <div className="border-t border-border-subtle pt-3">
+          <RescueSection homeId={home.homeId} onTriggered={onSaved} />
+        </div>
+      </div>
       <RpiSection home={home} onSaved={onSaved} />
       <FireSensorSection home={home} onSaved={onSaved} />
       <HomePlanSection
@@ -811,12 +817,6 @@ function HomeInstallPanel({
         onSaved={onSaved}
         onStartEspEdit={onStartEspEdit}
       />
-      <div className="border-t border-border-subtle pt-3">
-        <BaselineSection homeId={home.homeId} />
-      </div>
-      <div className="border-t border-border-subtle pt-3">
-        <RescueSection homeId={home.homeId} onTriggered={onSaved} />
-      </div>
     </div>
   )
 }
