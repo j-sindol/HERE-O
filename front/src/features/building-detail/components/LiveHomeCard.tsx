@@ -54,7 +54,7 @@ export function LiveHomeCard({ home, mode }: Props) {
           </div>
           {liveState.aliveEspNodes.length > 0 && (
             <span className="text-[11px] text-text-muted">
-              ESP {liveState.aliveEspNodes.length}개 활성
+              wifi 단말 {liveState.aliveEspNodes.length}개 활성
             </span>
           )}
         </div>

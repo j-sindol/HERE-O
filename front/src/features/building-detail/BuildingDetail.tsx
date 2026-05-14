@@ -727,14 +727,18 @@ function InstallHomeCard({ home }: { home: Home }) {
           ok={home.homePlanRef !== null}
           detail={home.homePlanRef ?? undefined}
         />
-        <InstallStatusRow label="RPi" ok={home.rpi !== null} detail={home.rpi?.rpiDeviceId} />
         <InstallStatusRow
-          label="경보기"
+          label="중앙 단말"
+          ok={home.rpi !== null}
+          detail={home.rpi?.rpiDeviceId}
+        />
+        <InstallStatusRow
+          label="화재 경보기"
           ok={home.fireSensor !== null}
           detail={home.fireSensor?.serialNumber}
         />
         <InstallStatusRow
-          label="ESP"
+          label="wifi 단말"
           ok={home.espNodes.length > 0}
           detail={home.espNodes.length > 0 ? `${home.espNodes.length}개` : undefined}
         />
@@ -753,7 +757,7 @@ function InstallStatusRow({ label, ok, detail }: StatusRowProps) {
   return (
     <div className="flex items-center gap-1.5 text-[11px]">
       <span className={ok ? 'text-status-clear' : 'text-border-strong'}>{ok ? '✓' : '○'}</span>
-      <span className="w-12 flex-shrink-0 text-text-secondary">{label}</span>
+      <span className="w-20 flex-shrink-0 text-text-secondary">{label}</span>
       {detail ? (
         <span className="truncate font-mono text-[10px] text-text-muted">{detail}</span>
       ) : (
@@ -764,7 +768,7 @@ function InstallStatusRow({ label, ok, detail }: StatusRowProps) {
 }
 
 // ---------------------------------------------------------------------------
-// [306] RPi + [307] 화재경보기 + [308/309] ESP — home install panel
+// [306] RPi + [307] 화재 경보기 + [308/309] ESP — home install panel
 // ---------------------------------------------------------------------------
 type HomeInstallPanelProps = {
   home: Home
@@ -833,9 +837,9 @@ function RpiSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
     try {
       const res = await registerRpi(home.homeId, value)
       if (!res.homeAssignmentPublished) {
-        toast.error('RPi 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
+        toast.error('중앙 단말 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
       } else {
-        toast.success('RPi가 등록되었습니다.')
+        toast.success('중앙 단말이 등록되었습니다.')
       }
       onSaved()
     } catch (err) {
@@ -846,7 +850,9 @@ function RpiSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">RPi</span>
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
+        중앙 단말
+      </span>
       {home.rpi ? (
         <div className="rounded bg-surface-base px-2 py-1.5 font-mono text-[11px] text-text-secondary">
           {home.rpi.rpiDeviceId}
@@ -875,7 +881,7 @@ function RpiSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
   )
 }
 
-// [307] 화재경보기 등록 / 해제
+// [307] 화재 경보기 등록 / 해제
 function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void }) {
   const [serial, setSerial] = useState('')
   const [saving, setSaving] = useState(false)
@@ -888,9 +894,9 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
     try {
       const res = await registerFireSensor(home.homeId, value)
       if (!res.homeAssignmentPublished) {
-        toast.error('화재경보기 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
+        toast.error('화재 경보기 등록 완료. MQTT 발신 실패 — 네트워크를 확인해 주세요.')
       } else {
-        toast.success('화재경보기가 등록되었습니다.')
+        toast.success('화재 경보기가 등록되었습니다.')
       }
       setSerial('')
       onSaved()
@@ -904,7 +910,7 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
     setDeleting(true)
     try {
       await deleteFireSensor(home.homeId)
-      toast.success('화재경보기 등록이 해제되었습니다.')
+      toast.success('화재 경보기 등록이 해제되었습니다.')
       onSaved()
     } catch (err) {
       handleApiError(err)
@@ -915,7 +921,7 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
   return (
     <div className="flex flex-col gap-2">
       <span className="text-[11px] font-semibold uppercase tracking-wide text-text-muted">
-        화재경보기
+        화재 경보기
       </span>
       {home.fireSensor ? (
         <div className="flex items-center gap-2">
@@ -1053,9 +1059,9 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
     try {
       const res = await powerOnEsp(home.homeId)
       if (!res.espPowerOnPublished) {
-        toast.error('ESP 켜기 명령 전송 실패 — MQTT 브로커를 확인해 주세요.')
+        toast.error('wifi 단말 켜기 명령 전송 실패 — MQTT 브로커를 확인해 주세요.')
       } else {
-        toast.success('ESP 전원 켜기 명령을 RPi에 전송했습니다.')
+        toast.success('wifi 단말 전원 켜기 명령을 중앙 단말에 전송했습니다.')
       }
     } catch (err) {
       handleApiError(err)
@@ -1078,7 +1084,7 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
               {expanded ? '▼' : '▶'}
             </span>
           )}
-          <span>ESP ({home.espNodes.length}개)</span>
+          <span>wifi 단말 ({home.espNodes.length}개)</span>
         </button>
         <div className="flex items-center gap-1.5">
           {hasHomePlan && (
@@ -1097,18 +1103,20 @@ function EspSection({ home, onSaved, onStartEspEdit }: EspSectionProps) {
               disabled={poweringOn}
               className="rounded border border-action-secondary/60 px-2 py-0.5 text-[11px] text-action-secondary transition hover:bg-action-secondary/10 disabled:opacity-40"
             >
-              {poweringOn ? '전송 중…' : 'ESP 켜기'}
+              {poweringOn ? '전송 중…' : 'wifi 단말 켜기'}
             </button>
           )}
         </div>
       </div>
 
       {!hasHomePlan && (
-        <p className="text-[11px] text-text-muted">집 도면 매핑 후 ESP를 등록할 수 있습니다.</p>
+        <p className="text-[11px] text-text-muted">
+          집 도면 매핑 후 wifi 단말을 등록할 수 있습니다.
+        </p>
       )}
 
       {home.espNodes.length === 0 && hasHomePlan && (
-        <p className="text-[11px] text-text-muted">등록된 ESP가 없습니다.</p>
+        <p className="text-[11px] text-text-muted">등록된 wifi 단말이 없습니다.</p>
       )}
 
       {expanded &&
@@ -1139,7 +1147,7 @@ function EspNodeRow({ esp, displayNum, homeId, onSaved }: EspNodeRowProps) {
     setDeleting(true)
     try {
       await deleteEspNode(homeId, esp.espNum)
-      toast.success(`ESP #${displayNum} 삭제되었습니다.`)
+      toast.success(`wifi 단말 #${displayNum} 삭제되었습니다.`)
       onSaved()
     } catch (err) {
       handleApiError(err)
@@ -1150,7 +1158,7 @@ function EspNodeRow({ esp, displayNum, homeId, onSaved }: EspNodeRowProps) {
   return (
     <div className="flex items-center justify-between gap-1 rounded border border-border-subtle bg-surface-base p-2 text-[11px]">
       <div className="flex flex-col gap-0.5">
-        <span className="font-mono text-text-secondary">ESP #{displayNum}</span>
+        <span className="font-mono text-text-secondary">wifi 단말 #{displayNum}</span>
         <span className="text-text-muted">
           x {esp.x} / y {esp.y}
         </span>
@@ -1235,7 +1243,7 @@ function EspPlacementPanel({
         await updateEspNode(home.homeId, espNum, x, y)
       }
       if (pendingUpdates.size > 0) {
-        toast.success(`ESP ${pendingUpdates.size}개 위치가 수정되었습니다.`)
+        toast.success(`wifi 단말 ${pendingUpdates.size}개 위치가 수정되었습니다.`)
       }
       // 새 ESP 일괄 등록
       if (draftNodes.length > 0) {
@@ -1244,9 +1252,11 @@ function EspPlacementPanel({
           draftNodes.map(({ espNum, x, y }) => ({ espNum, x, y })),
         )
         if (!res.layoutPublished) {
-          toast.error('ESP 등록 완료. control/layout 발신 실패 — RPi 상태를 확인해 주세요.')
+          toast.error(
+            'wifi 단말 등록 완료. control/layout 발신 실패 — 중앙 단말 상태를 확인해 주세요.',
+          )
         } else {
-          toast.success(`ESP ${res.nodes.length}개가 등록되었습니다.`)
+          toast.success(`wifi 단말 ${res.nodes.length}개가 등록되었습니다.`)
         }
       }
       onDone()
@@ -1260,7 +1270,7 @@ function EspPlacementPanel({
     <div className="flex flex-col gap-3 rounded-lg border border-action-secondary/40 bg-surface-raised p-4">
       <div className="flex items-center justify-between">
         <span className="text-[13px] font-semibold text-text-primary">
-          {home.homeNumber} — ESP 배치
+          {home.homeNumber} — wifi 단말 배치
         </span>
         <button
           type="button"
@@ -1273,7 +1283,7 @@ function EspPlacementPanel({
 
       <div className="flex items-center justify-between">
         <p className="text-[11px] text-text-muted">
-          도면 클릭 → ESP 추가(파란). 주황 점 드래그 → 위치 수정.
+          도면 클릭 → wifi 단말 추가(파란). 주황 점 드래그 → 위치 수정.
         </p>
         <button
           type="button"
@@ -1851,7 +1861,7 @@ function HomePlanPanel({ home, homePlan, onOpenModal }: HomePlanPanelProps) {
           <span>
             인원 <strong className="text-text-primary">{home.liveState.personCount}</strong>명
           </span>
-          <span>ESP {home.liveState.aliveEspNodes.length}개 활성</span>
+          <span>wifi 단말 {home.liveState.aliveEspNodes.length}개 활성</span>
         </div>
       )}
     </div>
