@@ -18,7 +18,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "led_strip.h"
@@ -28,6 +27,19 @@
 #include "node_config.h"
 #include "role_manager.h"
 #include "signal_transmitter.h"
+#include "wifi_runtime.h"
+
+#if __has_include("secret.h")
+#include "secret.h"
+#endif
+
+#ifndef OCCUPANCY_WIFI_HARD_ON
+#define OCCUPANCY_WIFI_HARD_ON 0
+#endif
+
+#ifndef OCCUPANCY_WIFI_BSSID
+#define OCCUPANCY_WIFI_BSSID ""
+#endif
 
 #define HELLO_INTERVAL_MS 10000
 #define BUTTON_EVENT_REPEAT_COUNT 3
@@ -59,7 +71,7 @@
 static const char *TAG = "role_ctrl";
 static node_role_t s_role;
 static bool s_discovery_network_started = false;
-static esp_netif_t *s_discovery_sta_netif = NULL;
+static bool s_discovery_event_handler_registered = false;
 static role_control_role_change_callback_t s_role_change_callback = NULL;
 static role_control_stop_callback_t s_stop_callback = NULL;
 static role_control_scan_active_callback_t s_scan_active_callback = NULL;
@@ -77,6 +89,7 @@ bool role_control_get_esp_num(uint32_t *out_esp_num);
 void role_control_send_ready_for_tx(void);
 static void blink_pairing_complete_led(void);
 static void maybe_recover_hello_broadcast(void);
+static void build_sta_runtime_config(wifi_runtime_sta_config_t *config, bool allow_onboarding_wifi);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static uint32_t s_current_interval_ms = 0;
@@ -127,6 +140,34 @@ static bool parse_mac_string(const char *text, uint8_t mac[6])
         mac[i] = (uint8_t)parts[i];
     }
     return true;
+}
+
+static void build_sta_runtime_config(wifi_runtime_sta_config_t *config, bool allow_onboarding_wifi)
+{
+    const occupancy_sta_config_t *sta = node_config_get_sta_config();
+    char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN] = {0};
+    char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN] = {0};
+    char bssid[18] = {0};
+    bool has_onboarding_wifi = allow_onboarding_wifi &&
+                               role_control_get_onboarding_wifi(
+                                   ssid, sizeof(ssid),
+                                   password, sizeof(password),
+                                   bssid, sizeof(bssid)
+                               );
+
+    memset(config, 0, sizeof(*config));
+    if (!OCCUPANCY_WIFI_HARD_ON && has_onboarding_wifi) {
+        strncpy(config->ssid, ssid, sizeof(config->ssid) - 1);
+        strncpy(config->password, password, sizeof(config->password) - 1);
+        snprintf(config->bssid, sizeof(config->bssid), "%s", bssid);
+        config->bssid_set = bssid[0] != '\0';
+        return;
+    }
+
+    strncpy(config->ssid, sta->ssid, sizeof(config->ssid) - 1);
+    strncpy(config->password, sta->password, sizeof(config->password) - 1);
+    snprintf(config->bssid, sizeof(config->bssid), "%s", OCCUPANCY_WIFI_BSSID);
+    config->bssid_set = OCCUPANCY_WIFI_BSSID[0] != '\0';
 }
 
 static bool mac_equals(const uint8_t a[6], const uint8_t b[6])
@@ -557,8 +598,7 @@ bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
         out_password[password_len - 1] = '\0';
     }
     if (out_bssid != NULL && bssid_len > 0) {
-        strncpy(out_bssid, record.bssid, bssid_len - 1);
-        out_bssid[bssid_len - 1] = '\0';
+        snprintf(out_bssid, bssid_len, "%s", record.bssid);
     }
     return true;
 }
@@ -582,15 +622,7 @@ static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32
         return;
     }
 
-    if (id == WIFI_EVENT_STA_START) {
-        if (!s_discovery_network_started) {
-            return;
-        }
-        esp_err_t err = esp_wifi_connect();
-        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
-            ESP_LOGE(TAG, "discovery connect failed on start: %s", esp_err_to_name(err));
-        }
-    } else if (id == WIFI_EVENT_STA_CONNECTED) {
+    if (id == WIFI_EVENT_STA_CONNECTED) {
         ESP_LOGI(TAG, "discovery network connected");
         if (load_onboarding_state() == ONBOARDING_STATE_UNPROVISIONED) {
             ESP_LOGI(TAG, "discovery connected -> auto onboarding request");
@@ -600,11 +632,7 @@ static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32
         if (!s_discovery_network_started) {
             return;
         }
-        ESP_LOGW(TAG, "discovery network disconnected, retrying");
-        esp_err_t err = esp_wifi_connect();
-        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
-            ESP_LOGE(TAG, "discovery reconnect failed: %s", esp_err_to_name(err));
-        }
+        ESP_LOGW(TAG, "discovery network disconnected");
     }
 }
 
@@ -642,67 +670,40 @@ esp_err_t role_control_start_discovery_network(void)
         return ESP_OK;
     }
 
-    const occupancy_sta_config_t *sta = node_config_get_sta_config();
-    esp_err_t err = esp_netif_init();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-    err = esp_event_loop_create_default();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-    if (s_discovery_sta_netif == NULL) {
-        s_discovery_sta_netif = esp_netif_create_default_wifi_sta();
-    }
+    wifi_runtime_sta_config_t config = {0};
+    build_sta_runtime_config(&config, false);
 
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    err = esp_wifi_init(&init);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-    err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler, NULL);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-    err = esp_wifi_set_mode(WIFI_MODE_STA);
+    esp_err_t err = wifi_runtime_ensure_started(&config);
     if (err != ESP_OK) {
         return err;
     }
-
-    wifi_config_t cfg = {.sta = {}};
-    strncpy((char *)cfg.sta.ssid, sta->ssid, sizeof(cfg.sta.ssid));
-    strncpy((char *)cfg.sta.password, sta->password, sizeof(cfg.sta.password));
-    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-
-    err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = esp_wifi_start();
-    if (err != ESP_OK) {
-        return err;
+    if (!s_discovery_event_handler_registered) {
+        err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler, NULL);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            return err;
+        }
+        s_discovery_event_handler_registered = true;
     }
     s_discovery_network_started = true;
 
-    ESP_LOGI(TAG, "discovery network connecting to AP: ssid=%s ch=%u", sta->ssid, sta->channel);
+    ESP_LOGI(TAG, "discovery network connecting to AP: ssid=%s ch=%u", config.ssid, node_config_get_sta_config()->channel);
+    if (wifi_runtime_is_connected() && load_onboarding_state() == ONBOARDING_STATE_UNPROVISIONED) {
+        ESP_LOGI(TAG, "discovery already connected -> auto onboarding request");
+        send_onboarding_request();
+    }
     return ESP_OK;
 }
 
 esp_err_t role_control_stop_discovery_network(void)
 {
-    if (!s_discovery_network_started && s_discovery_sta_netif == NULL) {
+    if (!s_discovery_network_started && !s_discovery_event_handler_registered) {
         return ESP_OK;
     }
 
     s_discovery_network_started = false;
-    esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler);
-    esp_wifi_stop();
-    esp_wifi_deinit();
-
-    if (s_discovery_sta_netif != NULL) {
-        esp_netif_destroy(s_discovery_sta_netif);
-        s_discovery_sta_netif = NULL;
+    if (s_discovery_event_handler_registered) {
+        esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler);
+        s_discovery_event_handler_registered = false;
     }
     ESP_LOGI(TAG, "discovery network stopped");
     return ESP_OK;
@@ -1265,25 +1266,11 @@ static void handle_provision_and_pair_response(const cJSON *root)
         return;
     }
 
-    if (s_discovery_network_started) {
-        wifi_config_t cfg = {.sta = {}};
-        strncpy((char *)cfg.sta.ssid, record.ssid, sizeof(cfg.sta.ssid));
-        strncpy((char *)cfg.sta.password, record.password, sizeof(cfg.sta.password));
-        cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-        cfg.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-
-        uint8_t bssid_bytes[6] = {0};
-        if (parse_mac_string(record.bssid, bssid_bytes)) {
-            memcpy(cfg.sta.bssid, bssid_bytes, sizeof(cfg.sta.bssid));
-            cfg.sta.bssid_set = 1;
-        }
-
-        esp_err_t wifi_err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
-        if (wifi_err == ESP_OK) {
-            esp_wifi_disconnect();
-            wifi_err = esp_wifi_connect();
-        }
-        if (wifi_err != ESP_OK && wifi_err != ESP_ERR_WIFI_NOT_STARTED) {
+    if (s_discovery_network_started && !OCCUPANCY_WIFI_HARD_ON) {
+        wifi_runtime_sta_config_t config = {0};
+        build_sta_runtime_config(&config, true);
+        esp_err_t wifi_err = wifi_runtime_ensure_started(&config);
+        if (wifi_err != ESP_OK) {
             ESP_LOGW(TAG, "failed to apply onboarding Wi-Fi config immediately: %s", esp_err_to_name(wifi_err));
         }
     }
@@ -1662,6 +1649,12 @@ static void command_listener_task(void *pv)
                     handle_set_role(root);
                 } else if (strcmp(j_cmd->valuestring, "SET_SCAN_ACTIVE") == 0) {
                     handle_set_scan_active(root);
+                } else if (strcmp(j_cmd->valuestring, "TIMESYNC") == 0) {
+                    cJSON *j_ts = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+                    if (cJSON_IsNumber(j_ts)) {
+                        sync_server_time((int64_t)j_ts->valuedouble);
+                        ESP_LOGI(TAG, "TIMESYNC: server_time_ms=%.0f", j_ts->valuedouble);
+                    }
                 } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
                     if (!control_device_serial_matches(root, "STOP", true)) {
                         cJSON_Delete(root);
@@ -1684,7 +1677,7 @@ static void command_listener_task(void *pv)
                     } else {
                         ESP_LOGW(TAG, "STOP: runtime shutdown callback missing");
                     }
-                    ESP_LOGI(TAG, "STOP applied: control plane kept alive and CSI uplink sync disabled");
+                    ESP_LOGI(TAG, "STOP applied: Wi-Fi kept alive and CSI uplink sync disabled");
                 }
             }
 

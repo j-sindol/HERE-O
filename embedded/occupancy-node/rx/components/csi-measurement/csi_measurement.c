@@ -7,39 +7,58 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "esp_netif.h"
 #include "esp_wifi.h"
 
 #include "node_config.h"
 #include "role_control.h"
+#include "wifi_runtime.h"
 #include "wifi_frame_sync.h"
+
+#if __has_include("secret.h")
+#include "secret.h"
+#endif
+
+#ifndef OCCUPANCY_WIFI_HARD_ON
+#define OCCUPANCY_WIFI_HARD_ON 0
+#endif
+
+#ifndef OCCUPANCY_WIFI_BSSID
+#define OCCUPANCY_WIFI_BSSID ""
+#endif
 
 static const char *TAG = "csi_rx";
 static csi_measurement_callback_t s_callback = NULL;
-static esp_netif_t *s_sta_netif = NULL;
-static bool s_wifi_started = false;
 static bool s_debug_logging_enabled = false;
+static bool s_event_handler_registered = false;
 
 static void csi_cb(void *ctx, wifi_csi_info_t *data);
 void csi_measurement_set_debug_logging(bool enabled);
 
-static bool parse_mac_string_local(const char *text, uint8_t mac[6])
+static void build_sta_runtime_config(wifi_runtime_sta_config_t *config)
 {
-    unsigned int parts[6] = {0};
-    if (text == NULL || mac == NULL) {
-        return false;
+    const occupancy_sta_config_t *sta = node_config_get_sta_config();
+    char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN] = {0};
+    char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN] = {0};
+    char bssid[18] = {0};
+    bool has_onboarding_wifi = role_control_get_onboarding_wifi(
+        ssid, sizeof(ssid),
+        password, sizeof(password),
+        bssid, sizeof(bssid)
+    );
+
+    memset(config, 0, sizeof(*config));
+    if (!OCCUPANCY_WIFI_HARD_ON && has_onboarding_wifi) {
+        strncpy(config->ssid, ssid, sizeof(config->ssid) - 1);
+        strncpy(config->password, password, sizeof(config->password) - 1);
+        snprintf(config->bssid, sizeof(config->bssid), "%s", bssid);
+        config->bssid_set = bssid[0] != '\0';
+        return;
     }
 
-    if (sscanf(text, "%2x:%2x:%2x:%2x:%2x:%2x",
-               &parts[0], &parts[1], &parts[2],
-               &parts[3], &parts[4], &parts[5]) != 6) {
-        return false;
-    }
-
-    for (int i = 0; i < 6; i++) {
-        mac[i] = (uint8_t)parts[i];
-    }
-    return true;
+    strncpy(config->ssid, sta->ssid, sizeof(config->ssid) - 1);
+    strncpy(config->password, sta->password, sizeof(config->password) - 1);
+    snprintf(config->bssid, sizeof(config->bssid), "%s", OCCUPANCY_WIFI_BSSID);
+    config->bssid_set = OCCUPANCY_WIFI_BSSID[0] != '\0';
 }
 
 static bool get_canonical_mac(uint8_t mac[6])
@@ -180,15 +199,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     (void)arg;
     if (base != WIFI_EVENT) return;
 
-    if (id == WIFI_EVENT_STA_START) {
-        if (!s_wifi_started) {
-            return;
-        }
-        esp_err_t err = esp_wifi_connect();
-        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
-            ESP_LOGE(TAG, "RX connect failed on start: %s", esp_err_to_name(err));
-        }
-    } else if (id == WIFI_EVENT_STA_CONNECTED) {
+    if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
         // Expected transmitter is set dynamically in csi_cb() from role_control_get_current_tx_mac().
         // Setting AP BSSID here was wrong for WPA2 infra mode: TX ESP addr2 = TX MAC, not AP BSSID.
@@ -201,86 +212,57 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         enable_csi();
         role_control_send_ready_for_tx();
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (!s_wifi_started) {
-            return;
-        }
-        ESP_LOGW(TAG, "disconnected, retrying");
+        ESP_LOGW(TAG, "disconnected");
         wifi_frame_sync_reset();
-        esp_err_t err = esp_wifi_connect();
-        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
-            ESP_LOGE(TAG, "RX reconnect failed: %s", esp_err_to_name(err));
-        }
     }
 }
 
 esp_err_t csi_measurement_start(csi_measurement_callback_t callback)
 {
-    const occupancy_sta_config_t *sta = node_config_get_sta_config();
     s_callback = callback;
-    char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN] = {0};
-    char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN] = {0};
-    char bssid[18] = {0};
-    bool has_onboarding_wifi = role_control_get_onboarding_wifi(
-        ssid, sizeof(ssid),
-        password, sizeof(password),
-        bssid, sizeof(bssid)
-    );
+    wifi_runtime_sta_config_t config = {0};
+    build_sta_runtime_config(&config);
 
-    esp_err_t err = esp_netif_init();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+    esp_err_t err = wifi_runtime_ensure_started(&config);
+    if (err != ESP_OK) {
+        s_callback = NULL;
         return err;
     }
-    err = esp_event_loop_create_default();
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-
-    if (s_sta_netif == NULL) {
-        s_sta_netif = esp_netif_create_default_wifi_sta();
-    }
-
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    err = esp_wifi_init(&init);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        return err;
-    }
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-
-    wifi_config_t cfg = {.sta = {}};
-    strncpy((char *)cfg.sta.ssid, has_onboarding_wifi ? ssid : sta->ssid, sizeof(cfg.sta.ssid));
-    strncpy((char *)cfg.sta.password, has_onboarding_wifi ? password : sta->password, sizeof(cfg.sta.password));
-    cfg.sta.scan_method         = WIFI_ALL_CHANNEL_SCAN;
-    cfg.sta.threshold.authmode  = WIFI_AUTH_WPA2_PSK;
-    if (has_onboarding_wifi) {
-        uint8_t bssid_bytes[6] = {0};
-        if (parse_mac_string_local(bssid, bssid_bytes)) {
-            memcpy(cfg.sta.bssid, bssid_bytes, sizeof(cfg.sta.bssid));
-            cfg.sta.bssid_set = 1;
+    if (!s_event_handler_registered) {
+        err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL);
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+            s_callback = NULL;
+            return err;
         }
+        s_event_handler_registered = true;
     }
 
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    s_wifi_started = true;
-
-    ESP_LOGI(TAG, "connecting to AP: ssid=%s ch=%u", has_onboarding_wifi ? ssid : sta->ssid, sta->channel);
+    ESP_LOGI(
+        TAG,
+        "connecting to AP: ssid=%s ch=%u bssid=%s source=%s",
+        config.ssid,
+        node_config_get_sta_config()->channel,
+        config.bssid,
+        (!OCCUPANCY_WIFI_HARD_ON && role_control_is_onboarded()) ? "onboarding" : "secret.h"
+    );
+    if (wifi_runtime_is_connected()) {
+        const occupancy_radio_config_t *radio = node_config_get_radio_config();
+        if (radio->disable_power_save) {
+            ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+        }
+        enable_csi();
+        role_control_send_ready_for_tx();
+    }
     return ESP_OK;
 }
 
 esp_err_t csi_measurement_stop(void)
 {
-    s_wifi_started = false;
     esp_wifi_set_csi(false);
     esp_wifi_set_promiscuous(false);
-    esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler);
-
-    esp_wifi_stop();
-    esp_wifi_deinit();
-
-    if (s_sta_netif != NULL) {
-        esp_netif_destroy(s_sta_netif);
-        s_sta_netif = NULL;
+    if (s_event_handler_registered) {
+        esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler);
+        s_event_handler_registered = false;
     }
 
     s_callback = NULL;

@@ -75,6 +75,13 @@ def _rotation_enabled(state: State) -> bool:
     return state.rotates_tx
 
 
+def _normalize_mac(mac: str | None) -> str | None:
+    if mac is None:
+        return None
+    normalized = mac.strip().upper()
+    return normalized or None
+
+
 def _start_ap() -> None:
     script = Path(__file__).parents[2] / "scripts" / "start_ap.sh"
     if not script.exists():
@@ -107,6 +114,7 @@ async def main():
     def _start_active_scan_if_ready() -> None:
         if not state.is_scanning or not pairing.has_initial_tx:
             return
+        role_controller.timesync()
         tx_node, _ = _assign_roles(registry, role_controller)
         _reset_frame_rotation(tx_node.mac if tx_node else None)
         log.info(
@@ -120,6 +128,10 @@ async def main():
         log.info("initial TX finalized -> relay closed (tx=%s)", mac)
         loop.call_soon_threadsafe(_start_active_scan_if_ready)
 
+    def on_node_hello(mac: str, role: NodeRole) -> None:
+        pairing.handle_hello(mac, role)
+        role_controller.sync_time(reason="hello")
+
     pairing = PairingManager(
         registry,
         role_controller,
@@ -131,7 +143,7 @@ async def main():
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
-        on_hello=pairing.handle_hello,
+        on_hello=on_node_hello,
         on_provision_request=pairing.handle_provision_request,
         on_ready=role_controller.observe_ready,
     )
@@ -162,7 +174,7 @@ async def main():
     def _reset_frame_rotation(tx_mac: str | None = None) -> None:
         nonlocal frame_complete_count, frame_complete_tx_mac, frame_rotate_scheduled
         frame_complete_count = 0
-        frame_complete_tx_mac = tx_mac.strip().upper() if tx_mac else None
+        frame_complete_tx_mac = _normalize_mac(tx_mac)
         frame_rotate_scheduled = False
 
     def _run_frame_rotate() -> None:
@@ -212,8 +224,12 @@ async def main():
             "verbose runtime logging %s", "enabled" if enabled else "disabled"
         )
 
+    baseline_task: asyncio.Task | None = None
+
     async def on_mode_change(new_mode: str):
+        nonlocal baseline_task
         relay.set_mode(new_mode)
+        role_controller.sync_time(force=True, reason=f"mode:{new_mode}")
         role_controller.set_scan_active(state.is_scanning)
         if new_mode == Mode.BASELINE_LEARNING:
             if not pairing.has_initial_tx:
@@ -228,7 +244,9 @@ async def main():
                 tx_node.mac if tx_node else None,
             )
             _reset_frame_rotation(tx_node.mac if tx_node else None)
-            asyncio.create_task(
+            if baseline_task is not None and not baseline_task.done():
+                baseline_task.cancel()
+            baseline_task = asyncio.create_task(
                 _run_baseline(state, registry, ws_queue, on_mode_change)
             )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
@@ -240,6 +258,8 @@ async def main():
             tx_node, _ = _assign_roles(registry, role_controller)
             _reset_frame_rotation(tx_node.mac if tx_node else None)
         elif new_mode == Mode.IDLE:
+            if baseline_task is not None and not baseline_task.done():
+                baseline_task.cancel()
             _reset_frame_rotation()
             role_controller.stop_all()
             await ws_queue.put(None)
@@ -264,6 +284,7 @@ async def main():
     role_controller.set_scan_active(False)
 
     _start_ap()
+    role_controller.sync_time(force=True, reason="boot")
     log.info("booting - waiting for home-assignment")
     await state.wait_home_id()
     log.info("home_id: %s", state.home_id)
@@ -466,7 +487,19 @@ async def _run_baseline(
     on_mode_change,
 ):
     uploader = BaselineUploader(state, registry)
-    await uploader.run(ws_queue)
+    try:
+        await uploader.run(ws_queue)
+    except asyncio.CancelledError:
+        log.info("baseline session cancelled")
+        raise
+
+    if state.mode != Mode.BASELINE_LEARNING:
+        log.info(
+            "baseline session finished without IDLE transition: current_mode=%s",
+            state.mode.value,
+        )
+        return
+
     state.transition("STOP_SCAN", "IDLE")
     await on_mode_change(Mode.IDLE)
     log.info("baseline session complete - mode -> IDLE")
@@ -483,13 +516,21 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
         return None, []
 
     candidates = nodes
-    tx_node = next(
-        (node for node in candidates if node.role == NodeRole.TX),
-        candidates[0],
-    )
-    rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
+    current_tx = registry.get_tx()
+    normalized_current_tx = _normalize_mac(current_tx.mac) if current_tx else None
+    tx_node = None
+    if normalized_current_tx is not None:
+        tx_node = next(
+            (node for node in candidates if _normalize_mac(node.mac) == normalized_current_tx),
+            None,
+        )
+
+    if tx_node is None:
+        tx_node = candidates[0]
+
+    rx_macs = [node.mac for node in nodes if _normalize_mac(node.mac) != _normalize_mac(tx_node.mac)]
     role_controller.switch_role(tx_node.mac, rx_macs)
-    return tx_node, candidates
+    return tx_node, nodes
 
 
 async def _run_collection_ui(event_logger: CollectionEventLogger) -> None:
