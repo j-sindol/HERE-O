@@ -19,6 +19,9 @@ except Exception as _be_exc:
     _BREATHING_AVAILABLE = False
 
 from core.config import (
+    BASELINE_FIRST_FRAME_TIMEOUT_S,
+    BASELINE_MIN_ALIVE_NODES,
+    BASELINE_NODE_WAIT_TIMEOUT_S,
     COLLECTION_UI_ENABLED,
     FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
@@ -128,10 +131,6 @@ async def main():
         log.info("initial TX finalized -> relay closed (tx=%s)", mac)
         loop.call_soon_threadsafe(_start_active_scan_if_ready)
 
-    def on_node_hello(mac: str, role: NodeRole) -> None:
-        pairing.handle_hello(mac, role)
-        role_controller.sync_time(reason="hello")
-
     pairing = PairingManager(
         registry,
         role_controller,
@@ -140,6 +139,11 @@ async def main():
     frame_complete_count = 0
     frame_complete_tx_mac: str | None = None
     frame_rotate_scheduled = False
+
+    def on_node_hello(mac: str, role: NodeRole) -> None:
+        pairing.handle_hello(mac, role)
+        role_controller.sync_time(reason="hello")
+
     discovery = NodeDiscovery(
         registry,
         on_pairing_signal=pairing.handle_signal,
@@ -237,17 +241,17 @@ async def main():
                 _reset_frame_rotation()
                 role_controller.stop_all()
                 return
-            _drain_queue(ws_queue)
-            tx_node, candidates = _assign_roles(registry, role_controller)
-            state.begin_baseline_cycle(
-                [node.mac for node in candidates],
-                tx_node.mac if tx_node else None,
-            )
-            _reset_frame_rotation(tx_node.mac if tx_node else None)
             if baseline_task is not None and not baseline_task.done():
                 baseline_task.cancel()
             baseline_task = asyncio.create_task(
-                _run_baseline(state, registry, ws_queue, on_mode_change)
+                _prepare_and_run_baseline(
+                    state,
+                    registry,
+                    role_controller,
+                    ws_queue,
+                    on_mode_change,
+                    _reset_frame_rotation,
+                )
             )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
             if not pairing.has_initial_tx:
@@ -355,6 +359,8 @@ async def main():
                 continue
             if not pairing.has_initial_tx:
                 continue
+            if state.mode == Mode.BASELINE_LEARNING and not state.baseline_current_tx_mac:
+                continue
 
             paired_alive_nodes = _paired_alive_nodes_for_switching(registry)
             alive_macs = {
@@ -426,6 +432,8 @@ async def main():
         while True:
             await asyncio.sleep(interval)
             if _rotation_enabled(state) and pairing.has_initial_tx:
+                if state.mode == Mode.BASELINE_LEARNING and not state.baseline_current_tx_mac:
+                    continue
                 role_controller.rotate_tx()
 
     await start_csi_receiver(
@@ -503,6 +511,85 @@ async def _run_baseline(
     state.transition("STOP_SCAN", "IDLE")
     await on_mode_change(Mode.IDLE)
     log.info("baseline session complete - mode -> IDLE")
+
+
+async def _prepare_and_run_baseline(
+    state: State,
+    registry: NodeRegistry,
+    role_controller: RoleController,
+    ws_queue: asyncio.Queue,
+    on_mode_change,
+    reset_frame_rotation,
+):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + BASELINE_NODE_WAIT_TIMEOUT_S
+    last_log_at = 0.0
+
+    while True:
+        if state.mode != Mode.BASELINE_LEARNING:
+            return
+
+        paired_alive_nodes = _paired_alive_nodes_for_switching(registry)
+        alive_count = len(paired_alive_nodes)
+        if alive_count >= BASELINE_MIN_ALIVE_NODES:
+            break
+
+        now = loop.time()
+        if now >= deadline:
+            log.warning(
+                "baseline start aborted: alive paired nodes %d/%d not ready within %.1fs",
+                alive_count,
+                BASELINE_MIN_ALIVE_NODES,
+                BASELINE_NODE_WAIT_TIMEOUT_S,
+            )
+            state.transition("STOP_SCAN", "IDLE")
+            await on_mode_change(Mode.IDLE)
+            return
+
+        if now - last_log_at >= 5.0:
+            timeout_left = max(0.0, deadline - now)
+            log.info(
+                "baseline waiting for ESP HELLO: alive=%d required=%d timeout_left=%.1fs",
+                alive_count,
+                BASELINE_MIN_ALIVE_NODES,
+                timeout_left,
+            )
+            log.info(
+                "baseline live snapshot: alive_node=%s active_csi_node=[]",
+                sorted(
+                    node.esp_num
+                    for node in paired_alive_nodes
+                    if node.esp_num is not None
+                ),
+            )
+            last_log_at = now
+
+        await asyncio.sleep(0.5)
+
+    alive_macs = {node.mac.strip().upper() for node in paired_alive_nodes}
+    role_controller.reconcile_alive_nodes(alive_macs)
+    _drain_queue(ws_queue)
+    tx_node, candidates = _assign_roles(registry, role_controller)
+    if tx_node is None:
+        log.warning("baseline start aborted: no TX candidate after node wait")
+        state.transition("STOP_SCAN", "IDLE")
+        await on_mode_change(Mode.IDLE)
+        return
+
+    state.begin_baseline_cycle(
+        [node.mac for node in candidates],
+        tx_node.mac,
+    )
+    reset_frame_rotation(tx_node.mac)
+    log.info(
+        "baseline node gate passed: alive=%d required=%d first_frame_timeout_s=%.1f tx=%s",
+        len(candidates),
+        BASELINE_MIN_ALIVE_NODES,
+        BASELINE_FIRST_FRAME_TIMEOUT_S,
+        tx_node.mac,
+    )
+    role_controller.sync_time(force=True, reason="baseline-ready")
+    await _run_baseline(state, registry, ws_queue, on_mode_change)
 
 
 def _assign_roles(registry: NodeRegistry, role_controller: RoleController):

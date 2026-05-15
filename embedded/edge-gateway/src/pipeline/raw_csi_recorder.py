@@ -87,6 +87,18 @@ class RawCsiRecorder:
         timestamp_iso = datetime.fromtimestamp(
             timestamp_ms / 1000.0, tz=timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        rpi_received_at_ms = frame.get("rpi_received_at_ms")
+        rpi_received_at = None
+        if rpi_received_at_ms is not None:
+            rpi_received_at = datetime.fromtimestamp(
+                int(rpi_received_at_ms) / 1000.0, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        esp_timestamp_ms = frame.get("esp_timestamp_ms")
+        esp_timestamp = None
+        if esp_timestamp_ms is not None:
+            esp_timestamp = datetime.fromtimestamp(
+                int(esp_timestamp_ms) / 1000.0, tz=timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         raw_csi = frame.get("raw_csi") or []
         csi_pairs = [
             [int(raw_csi[i]), int(raw_csi[i + 1])]
@@ -100,6 +112,12 @@ class RawCsiRecorder:
         return {
             "timestamp_ms": timestamp_ms,
             "timestamp": timestamp_iso,
+            "timestamp_source": frame.get("timestamp_source"),
+            "esp_timestamp_ms": esp_timestamp_ms,
+            "esp_timestamp": esp_timestamp,
+            "rpi_received_at_ms": rpi_received_at_ms,
+            "rpi_received_at": rpi_received_at,
+            "rpi_to_esp_delta_ms": frame.get("rpi_to_esp_delta_ms"),
             "run_id": run_id,
             "room_id": room_id,
             "node_id": RAW_CSI_NODE_ID,

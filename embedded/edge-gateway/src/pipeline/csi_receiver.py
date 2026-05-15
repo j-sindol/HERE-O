@@ -17,14 +17,18 @@ from pipeline.inference import InferenceEngine
 log = logging.getLogger(__name__)
 
 
-def _timestamp_to_ms(value) -> int:
+def _now_ms() -> int:
+    return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+
+
+def _timestamp_to_ms(value) -> int | None:
     if value is None:
-        return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+        return None
     if isinstance(value, (int, float)):
         return int(value)
     text = str(value).strip()
     if not text:
-        return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+        return None
     try:
         return int(text)
     except ValueError:
@@ -34,7 +38,7 @@ def _timestamp_to_ms(value) -> int:
             datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() * 1000
         )
     except ValueError:
-        return int(datetime.now(tz=timezone.utc).timestamp() * 1000)
+        return None
 
 
 class _CsiProtocol(asyncio.DatagramProtocol):
@@ -62,6 +66,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._received_frames = 0
 
     def datagram_received(self, data: bytes, addr):
+        rpi_received_at_ms = _now_ms()
         try:
             frame = json.loads(data)
         except json.JSONDecodeError:
@@ -89,7 +94,14 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if tx_esp is None or rx_esp is None:
             return
 
-        frame["timestamp_ms"] = _timestamp_to_ms(frame.get("timestamp"))
+        esp_timestamp_ms = _timestamp_to_ms(frame.get("timestamp"))
+        frame["timestamp_ms"] = esp_timestamp_ms or rpi_received_at_ms
+        frame["timestamp_source"] = "esp" if esp_timestamp_ms is not None else "rpi_received"
+        frame["esp_timestamp_ms"] = esp_timestamp_ms
+        frame["rpi_received_at_ms"] = rpi_received_at_ms
+        frame["rpi_to_esp_delta_ms"] = (
+            rpi_received_at_ms - esp_timestamp_ms if esp_timestamp_ms is not None else None
+        )
         frame["tx_esp_num"] = tx_esp
         frame["rx_esp_num"] = rx_esp
         frame["link_id"] = f"tx{tx_esp:02d}-rx{rx_esp:02d}"
