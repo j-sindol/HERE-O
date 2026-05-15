@@ -31,6 +31,7 @@ if nmcli -t -f NAME connection show | grep -Fxq "$PROFILE"; then
     wifi.ssid "$SSID" \
     802-11-wireless.channel "$CHANNEL" \
     802-11-wireless.cloned-mac-address "$AP_BSSID" \
+    802-11-wireless.powersave 2 \
     wifi-sec.psk "$PASSWORD"
 else
   nmcli connection add type wifi ifname "$IFACE" con-name "$PROFILE" \
@@ -39,6 +40,7 @@ else
     802-11-wireless.band bg \
     802-11-wireless.channel "$CHANNEL" \
     802-11-wireless.cloned-mac-address "$AP_BSSID" \
+    802-11-wireless.powersave 2 \
     wifi-sec.key-mgmt wpa-psk \
     wifi-sec.proto rsn \
     wifi-sec.pairwise ccmp \
@@ -49,12 +51,13 @@ else
 fi
 
 nmcli connection up "$PROFILE"
+iw dev "$IFACE" set power_save off || true
 echo "[start_ap] hotspot up: ssid=$SSID channel=$CHANNEL bssid=$AP_BSSID"
 nmcli -t -f GENERAL.CONNECTION,IP4.ADDRESS device show "$IFACE" || true
 
 
 # max_num_sta 검증 (8 초과인지 확인)
-HOSTAPD_CONF=$(find /etc/hostapd /tmp/hostapd* /run -name "*.conf" 2>/dev/null | head -1)
+HOSTAPD_CONF=$(find /etc/hostapd /tmp/hostapd* /run -name "*.conf" 2>/dev/null | head -1 || true)
 if [[ -n "$HOSTAPD_CONF" ]]; then
   CURRENT=$(grep "^max_num_sta=" "$HOSTAPD_CONF" 2>/dev/null | cut -d= -f2 || echo "")
   if [[ -z "$CURRENT" ]]; then
