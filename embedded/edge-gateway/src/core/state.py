@@ -48,7 +48,7 @@ class State:
 
     @property
     def is_scanning(self) -> bool:
-        return self.mode in (Mode.FIRE, Mode.RESCUE)
+        return self.mode in (Mode.FIRE, Mode.RESCUE, Mode.BASELINE_LEARNING)
 
     @property
     def rotates_tx(self) -> bool:

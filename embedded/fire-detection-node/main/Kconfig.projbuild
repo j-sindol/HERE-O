@@ -14,6 +14,14 @@ menu "WiFi Configuration"
     config WIFI_PASSWORD2
         string "Secondary WiFi Password"
         default ""
+
+    config WIFI_SSID3
+        string "Tertiary WiFi SSID"
+        default ""
+
+    config WIFI_PASSWORD3
+        string "Tertiary WiFi Password"
+        default ""
 endmenu
 
 menu "MQTT Configuration"
