@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hereo.ai/schemas/collection/manifest_v1.schema.json",
+  "title": "HERE:O Collection Artifact Manifest v1",
+  "description": "Auditable manifest for one collection processing run. It records immutable raw inputs, derived artifact paths, schema versions, and hashes so labeled data can be regenerated and compared.",
+  "type": "object",
+  "additionalProperties": false,
+  "x-hereo-schema-version": "manifest_v1",
+  "required": [
+    "schema_version",
+    "manifest_id",
+    "room_id",
+    "run_id",
+    "generated_at",
+    "raw_immutability",
+    "artifacts",
+    "schema_versions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "manifest_v1"
+    },
+    "manifest_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "room_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "home_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "generator": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "rule_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "raw_immutability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_of_truth",
+        "raw_files_append_only",
+        "mutation_policy"
+      ],
+      "properties": {
+        "source_of_truth": {
+          "const": true
+        },
+        "raw_files_append_only": {
+          "const": true
+        },
+        "mutation_policy": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Expected value: never rewrite raw CSI or event JSONL; regenerate derived artifacts instead."
+        }
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw_files",
+        "event_files",
+        "derived_artifacts",
+        "source_sha256"
+      ],
+      "properties": {
+        "raw_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file_ref"
+          }
+        },
+        "event_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file_ref"
+          }
+        },
+        "derived_artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/file_ref"
+          }
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Hash over the ordered raw/event file references and their individual hashes."
+        }
+      }
+    },
+    "schema_versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "raw_csi",
+        "events",
+        "labeled_segments",
+        "segment_quality_report",
+        "manifest"
+      ],
+      "properties": {
+        "raw_csi": {
+          "const": "raw_csi_v1"
+        },
+        "events": {
+          "const": "events_v1"
+        },
+        "labeled_segments": {
+          "const": "labeled_segments_v1"
+        },
+        "segment_quality_report": {
+          "const": "segment_quality_report_v1"
+        },
+        "manifest": {
+          "const": "manifest_v1"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "file_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "line_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    }
+  }
+}
