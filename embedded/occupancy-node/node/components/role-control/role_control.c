@@ -34,6 +34,8 @@
 #define PAIRING_DEBOUNCE_MS 80
 #define PAIRING_LONG_PRESS_MS 3000
 #define CMD_BUF_SIZE 512
+#define ROLE_HELLO_STACK_BYTES 4096
+#define TX_BURST_STACK_BYTES 4096
 
 #define ROLE_CTRL_NAMESPACE "role_ctrl"
 #define KEY_PENDING_VALID "pending"
@@ -60,6 +62,7 @@ static volatile TickType_t s_temp_tx_advertise_until = 0;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
+static void send_ready_for_tx(const uint8_t tx_mac[6]);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -407,10 +410,6 @@ static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         ESP_LOGI(TAG, "discovery network connected");
-        if (load_onboarding_state() == ONBOARDING_STATE_UNPROVISIONED) {
-            ESP_LOGI(TAG, "discovery connected -> auto onboarding request");
-            send_onboarding_request();
-        }
     } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
         if (!s_discovery_network_started) {
             return;
@@ -420,6 +419,21 @@ static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32
         if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
             ESP_LOGE(TAG, "discovery reconnect failed: %s", esp_err_to_name(err));
         }
+    }
+}
+
+static void discovery_ip_event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_data)
+{
+    (void)arg;
+    (void)event_data;
+
+    if (base != IP_EVENT || id != IP_EVENT_STA_GOT_IP || !s_discovery_network_started) {
+        return;
+    }
+
+    if (load_onboarding_state() == ONBOARDING_STATE_UNPROVISIONED) {
+        ESP_LOGI(TAG, "discovery got IP -> auto onboarding request");
+        send_onboarding_request();
     }
 }
 
@@ -476,6 +490,7 @@ esp_err_t role_control_start_discovery_network(void)
         return err;
     }
     ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &discovery_ip_event_handler, NULL));
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 
     wifi_config_t cfg = {.sta = {}};
@@ -500,6 +515,7 @@ esp_err_t role_control_stop_discovery_network(void)
 
     s_discovery_network_started = false;
     esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, &discovery_wifi_event_handler);
+    esp_event_handler_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, &discovery_ip_event_handler);
     esp_wifi_stop();
     esp_wifi_deinit();
 
@@ -519,6 +535,12 @@ static void sync_server_time(int64_t server_time_ms)
 
     s_server_time_ms_at_sync = server_time_ms;
     s_local_ticks_at_sync = xTaskGetTickCount();
+}
+
+static void clear_switch_role_sync(void)
+{
+    s_has_switch_role_sync = false;
+    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
 }
 
 static esp_err_t persist_pending_tx_burst(const burst_args_t *args)
@@ -653,7 +675,7 @@ static void schedule_tx_burst(const uint8_t tx_mac[6], uint32_t packet_count, ui
     args->packet_count = packet_count;
     args->interval_ms = interval_ms;
     args->guard_time_ms = guard_time_ms;
-    xTaskCreate(burst_task, "tx_burst", 2048, args, 5, NULL);
+    xTaskCreate(burst_task, "tx_burst", TX_BURST_STACK_BYTES, args, 5, NULL);
 }
 
 static void restart_with_role(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
@@ -776,6 +798,49 @@ static void send_hello(void)
 
     close(sock);
     ESP_LOGI(TAG, "HELLO: %s", msg);
+}
+
+static void send_ready_for_tx(const uint8_t tx_mac[6])
+{
+    const occupancy_udp_config_t *udp = node_config_get_udp_config();
+    uint8_t mac[6] = {0};
+    char device_serial[32] = {0};
+
+    if (tx_mac == NULL ||
+        !get_canonical_mac(mac) ||
+        !role_control_get_device_serial(device_serial, sizeof(device_serial))) {
+        return;
+    }
+
+    int sock = open_broadcast_socket();
+    if (sock < 0) {
+        return;
+    }
+
+    struct sockaddr_in dest = {
+        .sin_family = AF_INET,
+        .sin_port = htons(udp->discovery_port),
+        .sin_addr.s_addr = htonl(INADDR_BROADCAST),
+    };
+
+    char msg[192];
+    int len = snprintf(
+        msg,
+        sizeof(msg),
+        "{\"type\":\"READY_FOR_TX\",\"mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"device_serial\":\"%s\"}",
+        MAC2STR(mac),
+        MAC2STR(tx_mac),
+        device_serial
+    );
+
+    if (sendto(sock, msg, (size_t)len, 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
+        ESP_LOGE(TAG, "READY_FOR_TX broadcast failed on port %u", udp->discovery_port);
+        close(sock);
+        return;
+    }
+
+    close(sock);
+    ESP_LOGI(TAG, "READY_FOR_TX: %s", msg);
 }
 
 static void send_button_event(void)
@@ -935,6 +1000,9 @@ static void handle_provision_and_pair_response(const cJSON *root)
 
     log_onboarding_record(&record);
     ESP_LOGI(TAG, "onboarding state -> %s", onboarding_state_name(load_onboarding_state()));
+    ESP_LOGI(TAG, "onboarding complete -> restarting as RX");
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
 }
 
 static bool is_button_pressed(const occupancy_pairing_button_config_t *cfg, int level)
@@ -974,8 +1042,7 @@ static void reset_role_to_rx_locally(void)
     clear_role_control_state();
     role_manager_clear();
     s_role = NODE_ROLE_RX;
-    s_has_switch_role_sync = false;
-    memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
+    clear_switch_role_sync();
     ESP_LOGI(TAG, "long press: cleared role state -> restarting as RX");
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_restart();
@@ -1121,10 +1188,13 @@ static void handle_set_role(const cJSON *root)
     }
 
     next_role = (strcmp(j_role->valuestring, "TX") == 0) ? NODE_ROLE_TX : NODE_ROLE_RX;
+    if (next_role == NODE_ROLE_RX) {
+        clear_temp_tx_advertise();
+        clear_pending_tx_burst();
+        clear_switch_role_sync();
+    }
+
     if (s_role == next_role) {
-        if (next_role == NODE_ROLE_RX) {
-            clear_temp_tx_advertise();
-        }
         if (persist_role) {
             role_manager_set(next_role);
         }
@@ -1218,11 +1288,14 @@ static void handle_switch_role(const cJSON *root)
     if (addressed_as_rx) {
         if (s_role != NODE_ROLE_RX) {
             ESP_LOGI(TAG, "SWITCH_ROLE: switching TX -> RX");
-            apply_role_change(NODE_ROLE_RX, NULL, true);
+            if (apply_role_change(NODE_ROLE_RX, NULL, true) == ESP_OK) {
+                send_ready_for_tx(tx_mac);
+            }
             return;
         }
 
         ESP_LOGI(TAG, "SWITCH_ROLE: I am RX (tx=" MACSTR ")", MAC2STR(tx_mac));
+        send_ready_for_tx(tx_mac);
         return;
     }
 
@@ -1286,7 +1359,12 @@ static void command_listener_task(void *pv)
                     continue;
                 }
                 ESP_LOGI(TAG, "STOP received");
+                clear_temp_tx_advertise();
                 clear_pending_tx_burst();
+                clear_switch_role_sync();
+                if (s_role != NODE_ROLE_RX) {
+                    apply_role_change(NODE_ROLE_RX, NULL, false);
+                }
             }
         }
 
@@ -1310,7 +1388,7 @@ void role_control_start(node_role_t current_role)
     if (xTaskCreate(discovery_listener_task, "role_disc", 4096, NULL, 4, NULL) != pdPASS) {
         log_task_create_failure("role_disc");
     }
-    if (xTaskCreate(hello_task, "role_hello", 2048, NULL, 3, NULL) != pdPASS) {
+    if (xTaskCreate(hello_task, "role_hello", ROLE_HELLO_STACK_BYTES, NULL, 3, NULL) != pdPASS) {
         log_task_create_failure("role_hello");
     }
     if (xTaskCreate(pairing_button_task, "pair_button", 3072, NULL, 3, NULL) != pdPASS) {
