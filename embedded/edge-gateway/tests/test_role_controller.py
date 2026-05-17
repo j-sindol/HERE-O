@@ -57,7 +57,14 @@ class FakeSocket:
 
 
 class RoleControllerTest(unittest.TestCase):
-    def test_rotate_tx_preserves_switch_role_payload_and_tracks_single_tx_locally(self):
+    def setUp(self):
+        self._old_demote_timeout = role_controller_module.TX_DEMOTE_CONFIRM_TIMEOUT_S
+        role_controller_module.TX_DEMOTE_CONFIRM_TIMEOUT_S = 0.0
+
+    def tearDown(self):
+        role_controller_module.TX_DEMOTE_CONFIRM_TIMEOUT_S = self._old_demote_timeout
+
+    def test_rotate_tx_demotes_old_tx_before_switching_next_tx(self):
         nodes = [
             FakeNode("192.168.0.101", "AA:AA:AA:AA:AA:01", NodeRole.TX, 1),
             FakeNode("192.168.0.102", "AA:AA:AA:AA:AA:02", NodeRole.RX, 2),
@@ -72,6 +79,9 @@ class RoleControllerTest(unittest.TestCase):
 
         self.assertEqual(rotated, "AA:AA:AA:AA:AA:02")
         payloads = [payload for payload, _target in fake_socket.sent]
+        self.assertEqual(payloads[0]["cmd"], "SET_ROLE")
+        self.assertEqual(payloads[0]["target_mac"], "AA:AA:AA:AA:AA:01")
+        self.assertEqual(payloads[0]["role"], "RX")
         switch_payloads = [payload for payload in payloads if payload["cmd"] == "SWITCH_ROLE"]
         self.assertEqual(len(switch_payloads), 1)
         self.assertEqual(switch_payloads[0]["current_tx_mac"], "AA:AA:AA:AA:AA:02")
@@ -105,6 +115,39 @@ class RoleControllerTest(unittest.TestCase):
         second_tx = controller.rotate_tx()
 
         self.assertEqual(second_tx, "AA:AA:AA:AA:AA:03")
+
+    def test_rotate_tx_uses_intended_tx_even_if_stale_hello_marks_previous_tx(self):
+        nodes = [
+            FakeNode("192.168.0.101", "AA:AA:AA:AA:AA:01", NodeRole.TX, 1),
+            FakeNode("192.168.0.102", "AA:AA:AA:AA:AA:02", NodeRole.RX, 2),
+            FakeNode("192.168.0.103", "AA:AA:AA:AA:AA:03", NodeRole.RX, 3),
+        ]
+        controller = RoleController(FakeRegistry(nodes), FakeState())
+        fake_socket = FakeSocket()
+        controller._sock.close()
+        controller._sock = fake_socket
+
+        first_tx = controller.rotate_tx()
+        controller.observe_csi("AA:AA:AA:AA:AA:01", first_tx)
+        nodes[0].role = NodeRole.TX
+
+        second_tx = controller.rotate_tx()
+
+        self.assertEqual(second_tx, "AA:AA:AA:AA:AA:03")
+
+    def test_current_tx_mac_reports_intended_tx_after_switch_command(self):
+        nodes = [
+            FakeNode("192.168.0.101", "AA:AA:AA:AA:AA:01", NodeRole.RX, 1),
+            FakeNode("192.168.0.102", "AA:AA:AA:AA:AA:02", NodeRole.RX, 2),
+        ]
+        controller = RoleController(FakeRegistry(nodes), FakeState())
+        fake_socket = FakeSocket()
+        controller._sock.close()
+        controller._sock = fake_socket
+
+        controller.apply_single_tx("AA:AA:AA:AA:AA:02", nodes)
+
+        self.assertEqual(controller.current_tx_mac(), "AA:AA:AA:AA:AA:02")
 
 
 if __name__ == "__main__":

@@ -1211,6 +1211,7 @@ static void handle_set_role(const cJSON *root)
         ESP_LOGI(TAG, "SET_ROLE: already %s (persist=%s)",
                  role_manager_role_name(next_role),
                  persist_role ? "true" : "false");
+        send_hello();
         return;
     }
 
@@ -1219,7 +1220,9 @@ static void handle_set_role(const cJSON *root)
              role_manager_role_name(next_role),
              persist_role ? "true" : "false");
     clear_temp_tx_advertise();
-    apply_role_change(next_role, NULL, persist_role);
+    if (apply_role_change(next_role, NULL, persist_role) == ESP_OK) {
+        send_hello();
+    }
 }
 
 static void handle_switch_role(const cJSON *root)

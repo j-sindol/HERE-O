@@ -10,18 +10,20 @@ logger = logging.getLogger(__name__)
 
 
 class NodeDiscovery:
-    """Listen for HELLO / BUTTON_EVENT / PROVISION_AND_PAIR_REQUEST on UDP 9000."""
+    """Listen for HELLO / READY / BUTTON / provisioning messages on UDP 9000."""
 
     def __init__(
         self,
         registry: NodeRegistry,
         on_pairing_signal=None,
         on_hello=None,
+        on_ready=None,
         on_provision_request=None,
     ) -> None:
         self._registry = registry
         self._on_pairing_signal = on_pairing_signal
         self._on_hello = on_hello
+        self._on_ready = on_ready
         self._on_provision_request = on_provision_request
         self._sock: socket.socket | None = None
         self._running = False
@@ -34,6 +36,15 @@ class NodeDiscovery:
             mac = str(data.get("mac", "")).strip().upper()
             if msg_type == "PROVISION_AND_PAIR_REQUEST":
                 return {"type": msg_type, "mac": mac, "ip": src_ip}
+            if msg_type == "READY_FOR_TX":
+                tx_mac = str(data.get("tx_mac", "")).strip().upper()
+                device_serial = str(data.get("device_serial", "")).strip()
+                return {
+                    "type": msg_type,
+                    "mac": mac,
+                    "tx_mac": tx_mac,
+                    "device_serial": device_serial,
+                }
             if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
                 device_serial = str(data.get("device_serial", "")).strip()
                 return {"type": msg_type, "mac": mac, "device_serial": device_serial}
@@ -52,41 +63,52 @@ class NodeDiscovery:
                 msg = self._parse(payload, src_ip)
                 if not msg:
                     continue
-
-                msg_type = msg["type"]
-
-                if msg_type == "PROVISION_AND_PAIR_REQUEST":
-                    logger.info("provision request: mac=%s ip=%s", msg["mac"], msg["ip"])
-                    if self._on_provision_request:
-                        self._on_provision_request(msg["mac"], msg["ip"])
-                    continue
-
-                if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
-                    ds = msg.get("device_serial", "")
-                    if ds and ds.lower() != DEVICE_SERIAL.lower():
-                        logger.debug(
-                            "button event ignored: device_serial mismatch (got=%s)", ds
-                        )
-                        continue
-                    if self._on_pairing_signal:
-                        self._on_pairing_signal(msg["mac"])
-                    continue
-
-                ip = msg["ip"]
-                mac = msg["mac"]
-                role = msg["role"]
-                if ip and mac:
-                    self._registry.register(ip, mac, role)
-                    if self._on_hello:
-                        self._on_hello(mac, role)
-                    logger.info(
-                        "node registered: ip=%s mac=%s role=%s",
-                        ip,
-                        mac,
-                        role.value,
-                    )
+                self._handle_message(msg)
             except OSError:
                 break
+
+    def _handle_message(self, msg) -> None:
+        msg_type = msg["type"]
+
+        if msg_type == "PROVISION_AND_PAIR_REQUEST":
+            logger.info("provision request: mac=%s ip=%s", msg["mac"], msg["ip"])
+            if self._on_provision_request:
+                self._on_provision_request(msg["mac"], msg["ip"])
+            return
+
+        if msg_type == "READY_FOR_TX":
+            ds = msg.get("device_serial", "")
+            if ds and ds.lower() != DEVICE_SERIAL.lower():
+                logger.debug("ready ignored: device_serial mismatch (got=%s)", ds)
+                return
+            if msg.get("mac") and msg.get("tx_mac") and self._on_ready:
+                self._on_ready(msg["mac"], msg["tx_mac"])
+            return
+
+        if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
+            ds = msg.get("device_serial", "")
+            if ds and ds.lower() != DEVICE_SERIAL.lower():
+                logger.debug(
+                    "button event ignored: device_serial mismatch (got=%s)", ds
+                )
+                return
+            if self._on_pairing_signal:
+                self._on_pairing_signal(msg["mac"])
+            return
+
+        ip = msg["ip"]
+        mac = msg["mac"]
+        role = msg["role"]
+        if ip and mac:
+            self._registry.register(ip, mac, role)
+            if self._on_hello:
+                self._on_hello(mac, role)
+            logger.info(
+                "node registered: ip=%s mac=%s role=%s",
+                ip,
+                mac,
+                role.value,
+            )
 
     def start(self) -> None:
         if self._running:

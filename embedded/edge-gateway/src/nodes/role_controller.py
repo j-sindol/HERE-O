@@ -13,6 +13,8 @@ from core.config import (
     TDM_GUARD_TIME_MS,
     TDM_INTERVAL_MS,
     TDM_PACKET_COUNT,
+    TX_DEMOTE_CONFIRM_TIMEOUT_S,
+    TX_DEMOTE_POLL_INTERVAL_S,
     TX_REBOOT_BUDGET_S,
 )
 from core.state import State
@@ -62,6 +64,7 @@ class RoleController:
         self._pending_recovery_attempts = 0
         self._current_tx_mac: str | None = None
         self._ready_rx_by_tx: dict[str, set[str]] = {}
+        self._last_rx_seen_at: dict[str, float] = {}
         self._last_time_sync_sent = 0.0
 
     def sync_time(
@@ -265,6 +268,9 @@ class RoleController:
         force_rx = False
         expected_tx = None
         with self._lock:
+            if role == NodeRole.RX:
+                self._last_rx_seen_at[mac] = time.monotonic()
+
             expected_tx = self._pending_tx_mac or self._current_tx_mac or self._state.baseline_current_tx_mac
             if role == NodeRole.TX and expected_tx == mac:
                 logger.info("handoff observed via HELLO: tx=%s", mac)
@@ -321,6 +327,11 @@ class RoleController:
         tx_mac = tx_mac.strip().upper()
         with self._lock:
             return set(self._ready_rx_by_tx.get(tx_mac, set()))
+
+    def current_tx_mac(self) -> str | None:
+        with self._lock:
+            mac = self._current_tx_mac or self._state.baseline_current_tx_mac
+        return mac.strip().upper() if mac else None
 
     def reconcile_alive_nodes(self, alive_macs: set[str]) -> bool:
         alive_macs = {mac.strip().upper() for mac in alive_macs}
@@ -423,7 +434,7 @@ class RoleController:
             key=lambda n: (n.esp_num is None, n.esp_num or 0, n.mac),
         )
 
-        old_tx = self._registry.get_tx()
+        old_tx = self._intended_tx_node(sorted_nodes)
         if old_tx is None:
             new_tx = sorted_nodes[0]
         else:
@@ -432,10 +443,50 @@ class RoleController:
             cur_idx = indices[0] if indices else -1
             new_tx = sorted_nodes[(cur_idx + 1) % len(sorted_nodes)]
 
+        if old_tx is not None and old_tx.mac != new_tx.mac:
+            demote_started_at = time.monotonic()
+            self.set_role(
+                old_tx.mac,
+                NodeRole.RX,
+                persistent=False,
+                target_ip=getattr(old_tx, "ip", None),
+            )
+            self._wait_for_rx_after(old_tx.mac, demote_started_at)
+
         if not self.apply_single_tx(new_tx.mac, sorted_nodes, persistent=False):
             return None
         logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
         return new_tx.mac
+
+    def _intended_tx_node(self, sorted_nodes: list) -> object | None:
+        with self._lock:
+            intended_mac = self._current_tx_mac or self._state.baseline_current_tx_mac
+
+        if intended_mac:
+            intended_mac = intended_mac.strip().upper()
+            for node in sorted_nodes:
+                if getattr(node, "mac", "").strip().upper() == intended_mac:
+                    return node
+
+        return self._registry.get_tx()
+
+    def _wait_for_rx_after(self, mac: str, started_at: float) -> bool:
+        mac = mac.strip().upper()
+        deadline = time.monotonic() + TX_DEMOTE_CONFIRM_TIMEOUT_S
+        while time.monotonic() < deadline:
+            with self._lock:
+                seen_at = self._last_rx_seen_at.get(mac, 0.0)
+            if seen_at >= started_at:
+                logger.info("TX demote confirmed by HELLO: mac=%s", mac)
+                return True
+            time.sleep(TX_DEMOTE_POLL_INTERVAL_S)
+
+        logger.warning(
+            "TX demote confirm timeout: mac=%s timeout_s=%.2f",
+            mac,
+            TX_DEMOTE_CONFIRM_TIMEOUT_S,
+        )
+        return False
 
     def _maybe_finish_pending_switch_locked(self) -> None:
         if not self._pending_tx_mac:
