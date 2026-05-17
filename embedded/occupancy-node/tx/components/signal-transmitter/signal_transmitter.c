@@ -137,6 +137,23 @@ static void initialize_debug_led(void)
     set_debug_led_level(false);
 }
 
+void signal_transmitter_clear_status_led(void)
+{
+    if (initialize_tx_status_rgb_led()) {
+        set_tx_status_rgb_led(0, 0, 0);
+        return;
+    }
+
+    const occupancy_tx_debug_led_config_t *led = node_config_get_tx_debug_led_config();
+    if (!led->enabled) {
+        return;
+    }
+
+    gpio_reset_pin((gpio_num_t)led->gpio_num);
+    ESP_ERROR_CHECK(gpio_set_direction((gpio_num_t)led->gpio_num, GPIO_MODE_OUTPUT));
+    set_debug_led_level(false);
+}
+
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;

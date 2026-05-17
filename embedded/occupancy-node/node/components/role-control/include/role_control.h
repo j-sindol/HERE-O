@@ -7,6 +7,7 @@
 #include "role_manager.h"
 
 typedef esp_err_t (*role_control_role_change_callback_t)(node_role_t new_role);
+typedef bool (*role_control_csi_ready_provider_t)(void);
 
 // Starts the SWITCH_ROLE command listener (port 5002) and periodic HELLO broadcaster (port 9000).
 void role_control_start(node_role_t current_role);
@@ -29,6 +30,12 @@ bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
 
 // Registers the application callback that applies TX/RX runtime changes without reboot.
 void role_control_set_role_change_callback(role_control_role_change_callback_t callback);
+
+// Registers a callback that reports whether the RX CSI path is fully enabled.
+void role_control_set_csi_ready_provider(role_control_csi_ready_provider_t provider);
+
+// Sends a READY_FOR_TX message staged by PREPARE_SWITCH after CSI becomes ready.
+void role_control_send_pending_ready_for_tx(void);
 
 // Applies any persisted TX burst that was staged before an intentional role-switch reboot.
 void role_control_resume_pending_state(void);

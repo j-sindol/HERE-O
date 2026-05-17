@@ -4,7 +4,9 @@
 
 enum {
     IEEE80211_MIN_HEADER_LEN = 24,
+    IEEE80211_ADDR1_OFFSET = 4,
     IEEE80211_ADDR2_OFFSET = 10,
+    IEEE80211_ADDR3_OFFSET = 16,
     IEEE80211_SEQUENCE_CONTROL_OFFSET = 22,
     IEEE80211_SEQUENCE_NUMBER_SHIFT = 4,
     IEEE80211_FRAME_TYPE_SHIFT = 2,
@@ -44,9 +46,19 @@ bool wifi_frame_sync_parse_header(
         | ((uint16_t)frame[IEEE80211_SEQUENCE_CONTROL_OFFSET + 1] << 8);
 
     memcpy(
+        out_frame_info->addr1,
+        frame + IEEE80211_ADDR1_OFFSET,
+        sizeof(out_frame_info->addr1)
+    );
+    memcpy(
         out_frame_info->transmitter_mac,
         frame + IEEE80211_ADDR2_OFFSET,
         sizeof(out_frame_info->transmitter_mac)
+    );
+    memcpy(
+        out_frame_info->addr3,
+        frame + IEEE80211_ADDR3_OFFSET,
+        sizeof(out_frame_info->addr3)
     );
     out_frame_info->sequence_number = sequence_control >> IEEE80211_SEQUENCE_NUMBER_SHIFT;
     out_frame_info->frame_control = frame_control;

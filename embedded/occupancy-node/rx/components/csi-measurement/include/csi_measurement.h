@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -21,3 +22,4 @@ typedef void (*csi_measurement_callback_t)(const csi_measurement_summary_t *summ
 
 esp_err_t csi_measurement_start(csi_measurement_callback_t callback);
 esp_err_t csi_measurement_stop(void);
+bool csi_measurement_is_ready(void);

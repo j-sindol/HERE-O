@@ -39,6 +39,7 @@ class SwitchSession:
     target_tx_mac: str
     target_ip: str | None
     expected_rx_macs: set[str]
+    prepare_target_ips: list[str] = field(default_factory=list)
     packet_count: int = TDM_PACKET_COUNT
     interval_ms: int = TDM_INTERVAL_MS
     guard_time_ms: int = TDM_GUARD_TIME_MS
@@ -241,6 +242,7 @@ class RoleController:
         expected_rx_macs: list[str],
         *,
         target_ip: str | None = None,
+        prepare_target_ips: list[str] | None = None,
         packet_count: int = TDM_PACKET_COUNT,
         interval_ms: int = TDM_INTERVAL_MS,
         guard_time_ms: int = TDM_GUARD_TIME_MS,
@@ -255,6 +257,11 @@ class RoleController:
                 switch_id=switch_id,
                 target_tx_mac=target_tx_mac,
                 target_ip=target_ip,
+                prepare_target_ips=[
+                    ip.strip()
+                    for ip in prepare_target_ips or []
+                    if ip and ip.strip()
+                ],
                 expected_rx_macs=expected_rx,
                 packet_count=packet_count,
                 interval_ms=interval_ms,
@@ -293,12 +300,18 @@ class RoleController:
             }
         ).encode()
         try:
-            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            targets = _targets(session.prepare_target_ips)
+            broadcast_target = (_ctrl_broadcast(), CONTROL_PORT)
+            if broadcast_target not in targets:
+                targets.append(broadcast_target)
+            for target in targets:
+                self._sock.sendto(payload, target)
             logger.info(
-                "PREPARE_SWITCH: id=%d target_tx=%s expected_rx=%s",
+                "PREPARE_SWITCH: id=%d target_tx=%s expected_rx=%s targets=%s",
                 session.switch_id,
                 session.target_tx_mac,
                 sorted(session.expected_rx_macs),
+                [target[0] for target in targets],
             )
         except OSError as exc:
             logger.error("PREPARE_SWITCH broadcast failed: %s", exc)
@@ -355,6 +368,7 @@ class RoleController:
             return False
 
         rx_macs: list[str] = []
+        prepare_target_ips: list[str] = []
         valid_nodes: list = []
         target_node = None
         for node in nodes:
@@ -362,6 +376,9 @@ class RoleController:
             if not mac:
                 continue
             valid_nodes.append(node)
+            ip = getattr(node, "ip", "")
+            if ip:
+                prepare_target_ips.append(ip)
             if mac == tx_mac:
                 target_node = node
             else:
@@ -378,6 +395,7 @@ class RoleController:
             tx_mac,
             rx_macs,
             target_ip=getattr(target_node, "ip", None),
+            prepare_target_ips=prepare_target_ips,
             packet_count=TDM_PACKET_COUNT,
             interval_ms=TDM_INTERVAL_MS,
             guard_time_ms=TDM_GUARD_TIME_MS,
@@ -599,7 +617,7 @@ class RoleController:
                     session.target_tx_mac,
                     missing_ready,
                 )
-                if missing_ready and session.recovery_attempts < PENDING_RECOVERY_MAX_ATTEMPTS:
+                if missing_ready:
                     recover_macs = missing_ready
                     session.recovery_attempts += 1
                     session.deadline = time.monotonic() + READY_FOR_TX_TIMEOUT_S
@@ -626,8 +644,10 @@ class RoleController:
         if recover_macs:
             for mac in recover_macs:
                 self.set_role(mac, NodeRole.RX, persistent=False)
+            if session is not None:
+                self._broadcast_prepare_switch(session)
             logger.warning(
-                "rotate_tx: forced RX recovery sent for tx=%s missing_ready=%s attempt=%d",
+                "rotate_tx: forced RX recovery and PREPARE retry sent for tx=%s missing_ready=%s attempt=%d",
                 session.target_tx_mac if session else "unknown",
                 recover_macs,
                 session.recovery_attempts if session else 0,
@@ -636,7 +656,7 @@ class RoleController:
 
         if start_session is not None:
             logger.warning(
-                "rotate_tx: starting TX with partial READY quorum id=%d tx=%s ready_rx=%s expected_rx=%s",
+                "rotate_tx: starting TX after full READY quorum id=%d tx=%s ready_rx=%s expected_rx=%s",
                 start_session.switch_id,
                 start_session.target_tx_mac,
                 sorted(start_session.ready_rx_macs),
@@ -689,7 +709,16 @@ class RoleController:
             )
             self._wait_for_rx_after(old_tx.mac, demote_started_at)
 
-        if not self.apply_single_tx(new_tx.mac, sorted_nodes, persistent=False):
+        switch_nodes = sorted_nodes
+        if old_tx is not None and old_tx.mac != new_tx.mac:
+            switch_nodes = [node for node in sorted_nodes if node.mac != old_tx.mac]
+            logger.info(
+                "rotate_tx: excluding recovering old TX from READY quorum old_tx=%s new_tx=%s",
+                old_tx.mac,
+                new_tx.mac,
+            )
+
+        if not self.apply_single_tx(new_tx.mac, switch_nodes, persistent=False):
             return None
         logger.info("TX rotated: %s -> %s", old_tx.mac if old_tx else "none", new_tx.mac)
         return new_tx.mac

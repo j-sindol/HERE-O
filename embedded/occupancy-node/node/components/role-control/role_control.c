@@ -35,6 +35,7 @@
 #define PAIRING_LONG_PRESS_MS 3000
 #define CMD_BUF_SIZE 512
 #define SOCKET_RETRY_DELAY_MS 1000
+#define SOCKET_RECREATE_DELAY_MS 50
 #define ROLE_HELLO_STACK_BYTES 4096
 #define TX_BURST_STACK_BYTES 4096
 
@@ -58,12 +59,101 @@ static node_role_t s_role;
 static bool s_discovery_network_started = false;
 static esp_netif_t *s_discovery_sta_netif = NULL;
 static role_control_role_change_callback_t s_role_change_callback = NULL;
+static role_control_csi_ready_provider_t s_csi_ready_provider = NULL;
 static volatile bool s_temp_tx_advertise = false;
 static volatile TickType_t s_temp_tx_advertise_until = 0;
+static portMUX_TYPE s_listener_sock_mux = portMUX_INITIALIZER_UNLOCKED;
+static int s_command_listener_sock = -1;
+static int s_discovery_listener_sock = -1;
+static volatile bool s_command_listener_recreate_requested = false;
+static portMUX_TYPE s_ready_for_tx_mux = portMUX_INITIALIZER_UNLOCKED;
+static bool s_ready_for_tx_pending = false;
+static uint8_t s_ready_for_tx_mac[6] = {0};
+static uint32_t s_ready_for_tx_switch_id = 0;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
 static void send_ready_for_tx(const uint8_t tx_mac[6], uint32_t switch_id);
+
+static void track_listener_socket(int *slot, int sock)
+{
+    taskENTER_CRITICAL(&s_listener_sock_mux);
+    *slot = sock;
+    taskEXIT_CRITICAL(&s_listener_sock_mux);
+}
+
+static bool release_listener_socket(int *slot, int sock)
+{
+    bool should_close = false;
+    taskENTER_CRITICAL(&s_listener_sock_mux);
+    if (*slot == sock) {
+        *slot = -1;
+        should_close = true;
+    }
+    taskEXIT_CRITICAL(&s_listener_sock_mux);
+    return should_close;
+}
+
+static void close_tracked_listener_socket(int *slot)
+{
+    int sock = -1;
+    taskENTER_CRITICAL(&s_listener_sock_mux);
+    sock = *slot;
+    *slot = -1;
+    taskEXIT_CRITICAL(&s_listener_sock_mux);
+
+    if (sock >= 0) {
+        close(sock);
+    }
+}
+
+static void close_listener_sockets_for_role_change(void)
+{
+    // Close listener sockets before Wi-Fi deinit/reinit. Keeping the command
+    // socket alive across the transition can leave queued lwIP pbufs tied to
+    // the old netif and panic on the next recvfrom(). The command listener is
+    // executing this handler, so mark it to leave the inner loop immediately
+    // after the current command is processed and bind a fresh socket.
+    s_command_listener_recreate_requested = true;
+    close_tracked_listener_socket(&s_command_listener_sock);
+    close_tracked_listener_socket(&s_discovery_listener_sock);
+    vTaskDelay(pdMS_TO_TICKS(SOCKET_RECREATE_DELAY_MS));
+}
+
+static void clear_pending_ready_for_tx(void)
+{
+    taskENTER_CRITICAL(&s_ready_for_tx_mux);
+    s_ready_for_tx_pending = false;
+    memset(s_ready_for_tx_mac, 0, sizeof(s_ready_for_tx_mac));
+    s_ready_for_tx_switch_id = 0;
+    taskEXIT_CRITICAL(&s_ready_for_tx_mux);
+}
+
+static void stage_ready_for_tx(const uint8_t tx_mac[6], uint32_t switch_id)
+{
+    taskENTER_CRITICAL(&s_ready_for_tx_mux);
+    memcpy(s_ready_for_tx_mac, tx_mac, sizeof(s_ready_for_tx_mac));
+    s_ready_for_tx_switch_id = switch_id;
+    s_ready_for_tx_pending = true;
+    taskEXIT_CRITICAL(&s_ready_for_tx_mux);
+    ESP_LOGI(TAG, "READY_FOR_TX staged until CSI-ready: id=%lu tx=" MACSTR,
+             (unsigned long)switch_id,
+             MAC2STR(tx_mac));
+}
+
+static void send_ready_for_tx_when_csi_ready(const uint8_t tx_mac[6], uint32_t switch_id)
+{
+    if (s_csi_ready_provider != NULL && s_csi_ready_provider()) {
+        clear_pending_ready_for_tx();
+        ESP_LOGI(TAG, "CSI already ready -> READY_FOR_TX now: id=%lu tx=" MACSTR,
+                 (unsigned long)switch_id,
+                 MAC2STR(tx_mac));
+        send_ready_for_tx(tx_mac, switch_id);
+        return;
+    }
+
+    stage_ready_for_tx(tx_mac, switch_id);
+}
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -392,6 +482,36 @@ void role_control_set_role_change_callback(role_control_role_change_callback_t c
     s_role_change_callback = callback;
 }
 
+void role_control_set_csi_ready_provider(role_control_csi_ready_provider_t provider)
+{
+    s_csi_ready_provider = provider;
+}
+
+void role_control_send_pending_ready_for_tx(void)
+{
+    uint8_t tx_mac[6] = {0};
+    uint32_t switch_id = 0;
+    bool pending = false;
+
+    taskENTER_CRITICAL(&s_ready_for_tx_mux);
+    if (s_ready_for_tx_pending) {
+        memcpy(tx_mac, s_ready_for_tx_mac, sizeof(tx_mac));
+        switch_id = s_ready_for_tx_switch_id;
+        s_ready_for_tx_pending = false;
+        memset(s_ready_for_tx_mac, 0, sizeof(s_ready_for_tx_mac));
+        s_ready_for_tx_switch_id = 0;
+        pending = true;
+    }
+    taskEXIT_CRITICAL(&s_ready_for_tx_mux);
+
+    if (pending) {
+        ESP_LOGI(TAG, "CSI-ready barrier satisfied -> READY_FOR_TX: id=%lu tx=" MACSTR,
+                 (unsigned long)switch_id,
+                 MAC2STR(tx_mac));
+        send_ready_for_tx(tx_mac, switch_id);
+    }
+}
+
 static void discovery_wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *event_data)
 {
     (void)arg;
@@ -542,6 +662,7 @@ static void clear_switch_role_sync(void)
 {
     s_has_switch_role_sync = false;
     memset(s_current_tx_mac, 0, sizeof(s_current_tx_mac));
+    clear_pending_ready_for_tx();
 }
 
 static esp_err_t persist_pending_tx_burst(const burst_args_t *args)
@@ -702,6 +823,10 @@ static void restart_with_role(node_role_t new_role, const burst_args_t *pending_
 
 static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pending_burst, bool persist_role)
 {
+    if (new_role == NODE_ROLE_TX) {
+        clear_pending_ready_for_tx();
+    }
+
     if (pending_burst != NULL && new_role == NODE_ROLE_TX) {
         clear_pending_tx_burst();
     } else {
@@ -712,7 +837,14 @@ static esp_err_t apply_role_change(node_role_t new_role, const burst_args_t *pen
         role_manager_set(new_role);
     }
 
+    if (s_role == NODE_ROLE_TX && new_role == NODE_ROLE_RX) {
+        ESP_LOGW(TAG, "TX -> RX requires reboot to restore fresh CSI driver state");
+        restart_with_role(new_role, pending_burst, persist_role);
+        return ESP_OK;
+    }
+
     if (s_role_change_callback != NULL) {
+        close_listener_sockets_for_role_change();
         esp_err_t err = s_role_change_callback(new_role);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "runtime role change failed -> fallback reboot (%s)", esp_err_to_name(err));
@@ -1087,6 +1219,7 @@ static void discovery_listener_task(void *pv)
         }
 
         ESP_LOGI(TAG, "discovery listener on port %u", udp->discovery_port);
+        track_listener_socket(&s_discovery_listener_sock, sock);
 
         while (1) {
             int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, NULL, NULL);
@@ -1113,8 +1246,10 @@ static void discovery_listener_task(void *pv)
             cJSON_Delete(root);
         }
 
-        close(sock);
-        vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
+        if (release_listener_socket(&s_discovery_listener_sock, sock)) {
+            close(sock);
+        }
+        vTaskDelay(pdMS_TO_TICKS(SOCKET_RECREATE_DELAY_MS));
     }
 }
 
@@ -1283,7 +1418,7 @@ static void handle_prepare_switch(const cJSON *root)
         } else {
             ESP_LOGI(TAG, "PREPARE_SWITCH: RX ready candidate for tx=" MACSTR, MAC2STR(tx_mac));
         }
-        send_ready_for_tx(tx_mac, switch_id);
+        send_ready_for_tx_when_csi_ready(tx_mac, switch_id);
         return;
     }
 
@@ -1499,6 +1634,7 @@ static void command_listener_task(void *pv)
         }
 
         ESP_LOGI(TAG, "command listener on port %u", udp->control_port);
+        track_listener_socket(&s_command_listener_sock, sock);
 
         while (1) {
             src_len = sizeof(src);
@@ -1544,10 +1680,18 @@ static void command_listener_task(void *pv)
             }
 
             cJSON_Delete(root);
+
+            if (s_command_listener_recreate_requested) {
+                s_command_listener_recreate_requested = false;
+                ESP_LOGI(TAG, "command listener recreating after role change");
+                break;
+            }
         }
 
-        close(sock);
-        vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
+        if (release_listener_socket(&s_command_listener_sock, sock)) {
+            close(sock);
+        }
+        vTaskDelay(pdMS_TO_TICKS(SOCKET_RECREATE_DELAY_MS));
     }
 }
 

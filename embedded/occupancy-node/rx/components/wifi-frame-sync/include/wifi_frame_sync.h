@@ -6,7 +6,9 @@
 
 // Parsed subset of the 802.11 MAC header that the RX pipeline uses for CSI alignment.
 typedef struct {
+    uint8_t addr1[6];
     uint8_t transmitter_mac[6];
+    uint8_t addr3[6];
     uint16_t sequence_number;
     uint16_t frame_control;
 } wifi_frame_sync_frame_info_t;

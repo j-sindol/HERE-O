@@ -62,6 +62,7 @@ static void handle_csi_summary(const csi_measurement_summary_t *summary)
 
 static esp_err_t start_rx_runtime(bool onboarded)
 {
+    signal_transmitter_clear_status_led();
     s_runtime_rx_onboarded_mode = onboarded;
     if (onboarded) {
         wifi_frame_sync_reset();
@@ -171,6 +172,7 @@ static void initialize_nvs(void)
 void app_main(void)
 {
     initialize_nvs();
+    signal_transmitter_clear_status_led();
     ESP_ERROR_CHECK(esp_netif_init());
 
     esp_err_t loop_err = esp_event_loop_create_default();
@@ -208,6 +210,7 @@ void app_main(void)
     }
 
     role_control_set_role_change_callback(apply_runtime_role);
+    role_control_set_csi_ready_provider(csi_measurement_is_ready);
     role_control_start(role);
     role_control_resume_pending_state();
 }

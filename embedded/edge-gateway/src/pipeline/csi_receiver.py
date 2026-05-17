@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections import Counter
 from datetime import datetime, timezone
 
 from core.config import (
@@ -66,34 +67,54 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._breathing_queue = breathing_queue
         self._on_csi_rx = on_csi_rx
         self._received_frames = 0
+        self._reject_counts = Counter()
+        self._accepted_by_rx = Counter()
+        self._accepted_by_link = Counter()
+
+    def _reject(self, reason: str) -> None:
+        self._reject_counts[reason] += 1
 
     def datagram_received(self, data: bytes, addr):
         rpi_received_at_ms = _now_ms()
         try:
             frame = json.loads(data)
         except json.JSONDecodeError:
+            self._reject("bad_json")
             return
 
         tx = str(frame.get("tx_mac", "")).strip().upper()
         rx = str(frame.get("rx_mac", "")).strip().upper()
         csi = frame.get("raw_csi")
 
-        if not tx or not rx or not csi:
+        if not tx:
+            self._reject("missing_tx_mac")
+            return
+        if not rx:
+            self._reject("missing_rx_mac")
+            return
+        if not csi:
+            self._reject("missing_raw_csi")
             return
 
         ds = str(frame.get("device_serial", "")).strip()
         if ds and ds.lower() != DEVICE_SERIAL.lower():
+            self._reject("device_serial_mismatch")
             log.debug("CSI rejected: device_serial mismatch (got=%s)", ds)
             return
 
         sequence = frame.get("sequence")
         if sequence is None:
+            self._reject("missing_sequence")
             log.debug("CSI rejected: missing sequence field (tx=%s rx=%s)", tx, rx)
             return
 
         tx_esp = self._registry.resolve_esp_num(tx)
         rx_esp = self._registry.resolve_esp_num(rx)
-        if tx_esp is None or rx_esp is None:
+        if tx_esp is None:
+            self._reject("unknown_tx_mac")
+            return
+        if rx_esp is None:
+            self._reject("unknown_rx_mac")
             return
 
         esp_timestamp_ms = _timestamp_to_ms(frame.get("timestamp"))
@@ -116,6 +137,8 @@ class _CsiProtocol(asyncio.DatagramProtocol):
 
         self._received_frames += 1
         self._tracker.update(rx_esp)
+        self._accepted_by_rx[str(rx_esp)] += 1
+        self._accepted_by_link[frame["link_id"]] += 1
         log.debug("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)
 
         if self._on_csi_rx is not None:
@@ -151,24 +174,42 @@ class _CsiProtocol(asyncio.DatagramProtocol):
     def error_received(self, exc):
         log.error("UDP error: %s", exc)
 
-    def consume_stats(self) -> int:
-        received = self._received_frames
+    def consume_stats(self) -> dict:
+        stats = {
+            "received": self._received_frames,
+            "rejects": dict(self._reject_counts),
+            "accepted_by_rx": dict(self._accepted_by_rx),
+            "accepted_by_link": dict(self._accepted_by_link),
+        }
         self._received_frames = 0
-        return received
+        self._reject_counts.clear()
+        self._accepted_by_rx.clear()
+        self._accepted_by_link.clear()
+        return stats
 
 
 async def _csi_stats_loop(protocol: _CsiProtocol, tracker: NodeTracker):
     while True:
         await asyncio.sleep(CSI_STATS_LOG_INTERVAL_S)
-        received = protocol.consume_stats()
+        stats = protocol.consume_stats()
         active_nodes = tracker.alive_nodes()
-        if received == 0 and not active_nodes:
+        received = stats["received"]
+        rejects = stats["rejects"]
+        accepted_by_rx = stats["accepted_by_rx"]
+        accepted_by_link = stats["accepted_by_link"]
+        link_top = dict(
+            sorted(accepted_by_link.items(), key=lambda item: item[1], reverse=True)[:8]
+        )
+        if received == 0 and not active_nodes and not rejects:
             continue
         log.info(
-            "csi rx stats: interval_s=%.1f received=%d active_rx=%s",
+            "csi rx stats: interval_s=%.1f accepted=%d active_rx=%s accepted_by_rx=%s link_top=%s rejects=%s",
             CSI_STATS_LOG_INTERVAL_S,
             received,
             active_nodes,
+            accepted_by_rx,
+            link_top,
+            rejects,
         )
 
 

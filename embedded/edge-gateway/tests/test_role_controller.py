@@ -83,11 +83,11 @@ class RoleControllerTest(unittest.TestCase):
         self.assertEqual(payloads[0]["target_mac"], "AA:AA:AA:AA:AA:01")
         self.assertEqual(payloads[0]["role"], "RX")
         prepare_payloads = [payload for payload in payloads if payload["cmd"] == "PREPARE_SWITCH"]
-        self.assertEqual(len(prepare_payloads), 1)
+        self.assertGreaterEqual(len(prepare_payloads), 1)
         self.assertEqual(prepare_payloads[0]["target_tx_mac"], "AA:AA:AA:AA:AA:02")
         self.assertEqual(
             prepare_payloads[0]["participant_rx_macs"],
-            ["AA:AA:AA:AA:AA:01", "AA:AA:AA:AA:AA:03"],
+            ["AA:AA:AA:AA:AA:03"],
         )
         self.assertEqual(
             [payload for payload in payloads if payload["cmd"] in {"SWITCH_ROLE", "START_TX"}],
@@ -133,6 +133,32 @@ class RoleControllerTest(unittest.TestCase):
                 ("AA:AA:AA:AA:AA:03", NodeRole.RX),
             ],
         )
+
+    def test_ready_timeout_retries_prepare_without_partial_start_tx(self):
+        nodes = [
+            FakeNode("192.168.0.101", "AA:AA:AA:AA:AA:01", NodeRole.TX, 1),
+            FakeNode("192.168.0.102", "AA:AA:AA:AA:AA:02", NodeRole.RX, 2),
+            FakeNode("192.168.0.103", "AA:AA:AA:AA:AA:03", NodeRole.RX, 3),
+        ]
+        controller = RoleController(FakeRegistry(nodes), FakeState())
+        fake_socket = FakeSocket()
+        controller._sock.close()
+        controller._sock = fake_socket
+
+        first_tx = controller.rotate_tx()
+        switch_id = controller.current_switch_id()
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:01", first_tx)
+
+        controller._switch_session.deadline = 0.0
+        rotated = controller.rotate_tx()
+
+        self.assertIsNone(rotated)
+        payloads = [payload for payload, _target in fake_socket.sent]
+        self.assertFalse(any(payload["cmd"] == "START_TX" for payload in payloads))
+        prepare_payloads = [payload for payload in payloads if payload["cmd"] == "PREPARE_SWITCH"]
+        self.assertGreaterEqual(len(prepare_payloads), 2)
+        self.assertEqual(prepare_payloads[-1]["switch_id"], switch_id)
+        self.assertEqual(prepare_payloads[-1]["target_tx_mac"], first_tx)
 
     def test_prepare_switch_forces_target_tx_hello_back_to_rx_before_quorum(self):
         nodes = [

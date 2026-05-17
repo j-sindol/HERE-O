@@ -10,6 +10,7 @@
 
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_timer.h"
 #include "lwip/sockets.h"
 
 #include "node_config.h"
@@ -18,11 +19,50 @@
 static const char *TAG = "data_uplink";
 #define UPLINK_LOG_INITIAL_FRAMES 3U
 #define UPLINK_LOG_EVERY_N_FRAMES 100U
+#define UPLINK_DIAG_LOG_INTERVAL_US (5LL * 1000LL * 1000LL)
+
+typedef struct {
+    uint32_t attempt;
+    uint32_t sent_ok;
+    uint32_t send_fail;
+    uint32_t skipped_not_ready;
+    uint32_t skipped_no_serial;
+    uint32_t json_truncated;
+} uplink_diag_counters_t;
 
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
 static char s_json_buf[1600];
 static uint32_t s_uplink_sent_count = 0;
+static uplink_diag_counters_t s_uplink_diag = {0};
+static int64_t s_last_uplink_diag_log_us = 0;
+
+static void maybe_log_uplink_diag(void)
+{
+    int64_t now_us = esp_timer_get_time();
+    if (s_last_uplink_diag_log_us != 0 &&
+        now_us - s_last_uplink_diag_log_us < UPLINK_DIAG_LOG_INTERVAL_US) {
+        return;
+    }
+
+    if (s_last_uplink_diag_log_us == 0) {
+        s_last_uplink_diag_log_us = now_us;
+        return;
+    }
+
+    ESP_LOGI(
+        TAG,
+        "uplink diag: attempt=%lu ok=%lu fail=%lu not_ready=%lu no_serial=%lu truncated=%lu",
+        (unsigned long)s_uplink_diag.attempt,
+        (unsigned long)s_uplink_diag.sent_ok,
+        (unsigned long)s_uplink_diag.send_fail,
+        (unsigned long)s_uplink_diag.skipped_not_ready,
+        (unsigned long)s_uplink_diag.skipped_no_serial,
+        (unsigned long)s_uplink_diag.json_truncated
+    );
+    memset(&s_uplink_diag, 0, sizeof(s_uplink_diag));
+    s_last_uplink_diag_log_us = now_us;
+}
 
 static void format_iso8601_utc(int64_t unix_ms, char *buf, size_t buf_len)
 {
@@ -71,6 +111,8 @@ esp_err_t data_sender_init(void)
     setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
 
     s_uplink_sent_count = 0;
+    memset(&s_uplink_diag, 0, sizeof(s_uplink_diag));
+    s_last_uplink_diag_log_us = 0;
     ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
     return ESP_OK;
 }
@@ -90,7 +132,13 @@ void data_sender_send_csi_summary(
     const uint8_t tx_mac[6],
     int64_t unix_ms)
 {
-    if (summary == NULL || tx_mac == NULL || s_sock < 0) {
+    if (summary == NULL || tx_mac == NULL) {
+        return;
+    }
+    s_uplink_diag.attempt++;
+    if (s_sock < 0) {
+        s_uplink_diag.skipped_not_ready++;
+        maybe_log_uplink_diag();
         return;
     }
 
@@ -98,10 +146,13 @@ void data_sender_send_csi_summary(
     char device_serial[32] = {0};
     format_iso8601_utc(unix_ms, timestamp, sizeof(timestamp));
     if (!role_control_get_device_serial(device_serial, sizeof(device_serial))) {
+        s_uplink_diag.skipped_no_serial++;
         ESP_LOGW(TAG, "uplink skipped: onboarding device_serial unavailable");
+        maybe_log_uplink_diag();
         return;
     }
 
+    bool truncated = false;
     int pos = snprintf(
         s_json_buf,
         sizeof(s_json_buf),
@@ -113,15 +164,36 @@ void data_sender_send_csi_summary(
         summary->rssi,
         timestamp
     );
+    if (pos < 0) {
+        s_uplink_diag.send_fail++;
+        maybe_log_uplink_diag();
+        return;
+    }
+    if (pos >= (int)sizeof(s_json_buf)) {
+        pos = (int)sizeof(s_json_buf) - 1;
+        truncated = true;
+    }
 
     for (int i = 0; i < summary->csi_len && pos < (int)sizeof(s_json_buf) - 12; i++) {
+        int remaining = (int)sizeof(s_json_buf) - pos;
+        if (remaining <= 12) {
+            truncated = true;
+            break;
+        }
         int n = snprintf(
             s_json_buf + pos,
-            sizeof(s_json_buf) - (size_t)pos,
+            (size_t)remaining,
             "%d,",
             summary->raw_csi[i]
         );
         if (n < 0) {
+            s_uplink_diag.send_fail++;
+            maybe_log_uplink_diag();
+            return;
+        }
+        if (n >= remaining) {
+            pos = (int)sizeof(s_json_buf) - 1;
+            truncated = true;
             break;
         }
         pos += n;
@@ -130,9 +202,38 @@ void data_sender_send_csi_summary(
     if (summary->csi_len > 0 && pos > 0 && s_json_buf[pos - 1] == ',') {
         pos--;
     }
-    pos += snprintf(s_json_buf + pos, sizeof(s_json_buf) - (size_t)pos, "]}");
+    int remaining = (int)sizeof(s_json_buf) - pos;
+    if (remaining <= 0) {
+        s_uplink_diag.send_fail++;
+        maybe_log_uplink_diag();
+        return;
+    }
+    int suffix_len = snprintf(s_json_buf + pos, (size_t)remaining, "]}");
+    if (suffix_len < 0) {
+        s_uplink_diag.send_fail++;
+        maybe_log_uplink_diag();
+        return;
+    }
+    if (suffix_len >= remaining) {
+        truncated = true;
+        pos = (int)sizeof(s_json_buf) - 1;
+    } else {
+        pos += suffix_len;
+    }
+    if (truncated) {
+        s_uplink_diag.json_truncated++;
+        maybe_log_uplink_diag();
+        return;
+    }
 
-    sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
+    int sent = sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
+    if (sent < 0) {
+        s_uplink_diag.send_fail++;
+        ESP_LOGE(TAG, "uplink send failed");
+        maybe_log_uplink_diag();
+        return;
+    }
+    s_uplink_diag.sent_ok++;
 
     uint32_t sent_count = ++s_uplink_sent_count;
     if (sent_count <= UPLINK_LOG_INITIAL_FRAMES ||
@@ -149,4 +250,5 @@ void data_sender_send_csi_summary(
             summary->rssi
         );
     }
+    maybe_log_uplink_diag();
 }
