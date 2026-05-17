@@ -82,13 +82,49 @@ class RoleControllerTest(unittest.TestCase):
         self.assertEqual(payloads[0]["cmd"], "SET_ROLE")
         self.assertEqual(payloads[0]["target_mac"], "AA:AA:AA:AA:AA:01")
         self.assertEqual(payloads[0]["role"], "RX")
-        switch_payloads = [payload for payload in payloads if payload["cmd"] == "SWITCH_ROLE"]
-        self.assertEqual(len(switch_payloads), 1)
-        self.assertEqual(switch_payloads[0]["current_tx_mac"], "AA:AA:AA:AA:AA:02")
+        prepare_payloads = [payload for payload in payloads if payload["cmd"] == "PREPARE_SWITCH"]
+        self.assertEqual(len(prepare_payloads), 1)
+        self.assertEqual(prepare_payloads[0]["target_tx_mac"], "AA:AA:AA:AA:AA:02")
         self.assertEqual(
-            switch_payloads[0]["current_rx_macs"],
+            prepare_payloads[0]["participant_rx_macs"],
             ["AA:AA:AA:AA:AA:01", "AA:AA:AA:AA:AA:03"],
         )
+        self.assertEqual(
+            [payload for payload in payloads if payload["cmd"] in {"SWITCH_ROLE", "START_TX"}],
+            [],
+        )
+        self.assertEqual(
+            [(node.mac, node.role) for node in nodes],
+            [
+                ("AA:AA:AA:AA:AA:01", NodeRole.RX),
+                ("AA:AA:AA:AA:AA:02", NodeRole.RX),
+                ("AA:AA:AA:AA:AA:03", NodeRole.RX),
+            ],
+        )
+
+    def test_ready_quorum_starts_target_tx(self):
+        nodes = [
+            FakeNode("192.168.0.101", "AA:AA:AA:AA:AA:01", NodeRole.TX, 1),
+            FakeNode("192.168.0.102", "AA:AA:AA:AA:AA:02", NodeRole.RX, 2),
+            FakeNode("192.168.0.103", "AA:AA:AA:AA:AA:03", NodeRole.RX, 3),
+        ]
+        controller = RoleController(FakeRegistry(nodes), FakeState())
+        fake_socket = FakeSocket()
+        controller._sock.close()
+        controller._sock = fake_socket
+
+        first_tx = controller.rotate_tx()
+        switch_id = controller.current_switch_id()
+
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:01", first_tx)
+        payloads = [payload for payload, _target in fake_socket.sent]
+        self.assertFalse(any(payload["cmd"] == "START_TX" for payload in payloads))
+
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:03", first_tx)
+        payloads = [payload for payload, _target in fake_socket.sent]
+        start_payloads = [payload for payload in payloads if payload["cmd"] == "START_TX"]
+        self.assertEqual(len(start_payloads), 1)
+        self.assertEqual(start_payloads[0]["target_mac"], "AA:AA:AA:AA:AA:02")
         self.assertEqual(
             [(node.mac, node.role) for node in nodes],
             [
@@ -97,6 +133,26 @@ class RoleControllerTest(unittest.TestCase):
                 ("AA:AA:AA:AA:AA:03", NodeRole.RX),
             ],
         )
+
+    def test_prepare_switch_forces_target_tx_hello_back_to_rx_before_quorum(self):
+        nodes = [
+            FakeNode("192.168.0.101", "AA:AA:AA:AA:AA:01", NodeRole.RX, 1),
+            FakeNode("192.168.0.102", "AA:AA:AA:AA:AA:02", NodeRole.TX, 2),
+            FakeNode("192.168.0.103", "AA:AA:AA:AA:AA:03", NodeRole.RX, 3),
+        ]
+        controller = RoleController(FakeRegistry(nodes), FakeState())
+        fake_socket = FakeSocket()
+        controller._sock.close()
+        controller._sock = fake_socket
+
+        controller.apply_single_tx("AA:AA:AA:AA:AA:02", nodes)
+        controller.observe_role("AA:AA:AA:AA:AA:02", NodeRole.TX)
+
+        payloads = [payload for payload, _target in fake_socket.sent]
+        self.assertEqual(payloads[-1]["cmd"], "SET_ROLE")
+        self.assertEqual(payloads[-1]["target_mac"], "AA:AA:AA:AA:AA:02")
+        self.assertEqual(payloads[-1]["role"], "RX")
+        self.assertEqual(nodes[1].role, NodeRole.RX)
 
     def test_rotate_tx_can_continue_after_target_tx_csi_from_any_rx(self):
         nodes = [
@@ -110,6 +166,9 @@ class RoleControllerTest(unittest.TestCase):
         controller._sock = fake_socket
 
         first_tx = controller.rotate_tx()
+        switch_id = controller.current_switch_id()
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:01", first_tx)
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:03", first_tx)
         controller.observe_csi("AA:AA:AA:AA:AA:01", first_tx)
 
         second_tx = controller.rotate_tx()
@@ -128,6 +187,9 @@ class RoleControllerTest(unittest.TestCase):
         controller._sock = fake_socket
 
         first_tx = controller.rotate_tx()
+        switch_id = controller.current_switch_id()
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:01", first_tx)
+        controller.observe_ready(switch_id, "AA:AA:AA:AA:AA:03", first_tx)
         controller.observe_csi("AA:AA:AA:AA:AA:01", first_tx)
         nodes[0].role = NodeRole.TX
 
@@ -148,6 +210,8 @@ class RoleControllerTest(unittest.TestCase):
         controller.apply_single_tx("AA:AA:AA:AA:AA:02", nodes)
 
         self.assertEqual(controller.current_tx_mac(), "AA:AA:AA:AA:AA:02")
+        payloads = [payload for payload, _target in fake_socket.sent]
+        self.assertEqual(payloads[-1]["cmd"], "PREPARE_SWITCH")
 
 
 if __name__ == "__main__":

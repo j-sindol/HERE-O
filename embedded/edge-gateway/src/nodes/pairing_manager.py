@@ -11,9 +11,15 @@ log = logging.getLogger(__name__)
 
 
 class PairingManager:
-    def __init__(self, registry: NodeRegistry, role_controller: RoleController) -> None:
+    def __init__(
+        self,
+        registry: NodeRegistry,
+        role_controller: RoleController,
+        on_initial_tx_selected=None,
+    ) -> None:
         self._registry = registry
         self._role_controller = role_controller
+        self._on_initial_tx_selected = on_initial_tx_selected
         self._home_id: str | None = None
         self._assigned: dict[int, str] = {}
         self._active = False
@@ -21,6 +27,14 @@ class PairingManager:
         self._eligible_initial_tx_on_disconnect: set[str] = set()
         self._pending_button_macs: set[str] = set()
         self._selected_initial_tx_mac: str | None = None
+
+    @property
+    def has_initial_tx(self) -> bool:
+        return bool(self._selected_initial_tx_mac)
+
+    @property
+    def selected_initial_tx_mac(self) -> str | None:
+        return self._selected_initial_tx_mac
 
     def configure(self, home_id: str | None, layout: dict | None) -> None:
         if home_id:
@@ -49,6 +63,7 @@ class PairingManager:
                     self._home_id,
                     self._selected_initial_tx_mac,
                 )
+                self._notify_initial_tx_selected(self._selected_initial_tx_mac)
             return
 
         if self._active or self._assigned:
@@ -116,6 +131,7 @@ class PairingManager:
             save_initial_tx(self._home_id, mac)
             self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
             log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
+            self._notify_initial_tx_selected(mac)
             return
 
         # While pairing is active, a paired board that is still advertising as TX
@@ -147,6 +163,7 @@ class PairingManager:
                 save_initial_tx(self._home_id, mac)
                 self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
+                self._notify_initial_tx_selected(mac)
                 return
 
             if mac in self._assigned.values():
@@ -223,3 +240,7 @@ class PairingManager:
             if saved_mac == mac:
                 return esp_num
         return -1
+
+    def _notify_initial_tx_selected(self, mac: str) -> None:
+        if self._on_initial_tx_selected:
+            self._on_initial_tx_selected(mac)

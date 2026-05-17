@@ -4,12 +4,15 @@ import socket
 import subprocess
 import threading
 import time
+from dataclasses import dataclass, field
 
 from core.config import (
     CONTROL_PORT,
     CTRL_BROADCAST,
     DEVICE_SERIAL,
+    READY_FOR_TX_TIMEOUT_S,
     ROLE_SWITCH_NODE_TIMEOUT_SECS,
+    START_TX_FIRST_CSI_TIMEOUT_S,
     TDM_GUARD_TIME_MS,
     TDM_INTERVAL_MS,
     TDM_PACKET_COUNT,
@@ -25,6 +28,27 @@ SET_ROLE_RETRY_COUNT = 3
 SET_ROLE_RETRY_DELAY_SECS = 0.15
 TIME_SYNC_MIN_INTERVAL_SECS = 3.0
 PENDING_RECOVERY_MAX_ATTEMPTS = 1
+SWITCH_PHASE_PREPARING = "PREPARING"
+SWITCH_PHASE_STARTED = "STARTED"
+SWITCH_PHASE_ACTIVE = "ACTIVE"
+
+
+@dataclass
+class SwitchSession:
+    switch_id: int
+    target_tx_mac: str
+    target_ip: str | None
+    expected_rx_macs: set[str]
+    packet_count: int = TDM_PACKET_COUNT
+    interval_ms: int = TDM_INTERVAL_MS
+    guard_time_ms: int = TDM_GUARD_TIME_MS
+    ready_rx_macs: set[str] = field(default_factory=set)
+    started_tx: bool = False
+    first_csi_seen: bool = False
+    phase: str = SWITCH_PHASE_PREPARING
+    created_at: float = field(default_factory=time.monotonic)
+    deadline: float = 0.0
+    recovery_attempts: int = 0
 
 
 def _ctrl_broadcast() -> str:
@@ -65,6 +89,8 @@ class RoleController:
         self._current_tx_mac: str | None = None
         self._ready_rx_by_tx: dict[str, set[str]] = {}
         self._last_rx_seen_at: dict[str, float] = {}
+        self._next_switch_id = 1
+        self._switch_session: SwitchSession | None = None
         self._last_time_sync_sent = 0.0
 
     def sync_time(
@@ -148,6 +174,8 @@ class RoleController:
 
     def stop_all(self, target_ips: list[str] | None = None) -> None:
         payload = json.dumps({"cmd": "STOP", "device_serial": DEVICE_SERIAL}).encode()
+        with self._lock:
+            self._clear_pending_switch_locked()
         try:
             for target in _targets(target_ips):
                 self._sock.sendto(payload, target)
@@ -207,6 +235,107 @@ class RoleController:
         except OSError as exc:
             logger.error("SET_ROLE broadcast failed: %s", exc)
 
+    def begin_switch(
+        self,
+        target_tx_mac: str,
+        expected_rx_macs: list[str],
+        *,
+        target_ip: str | None = None,
+        packet_count: int = TDM_PACKET_COUNT,
+        interval_ms: int = TDM_INTERVAL_MS,
+        guard_time_ms: int = TDM_GUARD_TIME_MS,
+    ) -> int:
+        target_tx_mac = target_tx_mac.strip().upper()
+        expected_rx = {mac.strip().upper() for mac in expected_rx_macs if mac and mac.strip()}
+
+        with self._lock:
+            switch_id = self._next_switch_id
+            self._next_switch_id += 1
+            session = SwitchSession(
+                switch_id=switch_id,
+                target_tx_mac=target_tx_mac,
+                target_ip=target_ip,
+                expected_rx_macs=expected_rx,
+                packet_count=packet_count,
+                interval_ms=interval_ms,
+                guard_time_ms=guard_time_ms,
+                deadline=time.monotonic() + READY_FOR_TX_TIMEOUT_S,
+            )
+            self._switch_session = session
+            self._pending_tx_mac = target_tx_mac
+            self._pending_deadline = session.deadline
+            self._pending_tx_observed = False
+            self._pending_expected_rx = set(expected_rx)
+            self._pending_ready_rx = set()
+            self._pending_recovery_attempts = 0
+            self._current_tx_mac = target_tx_mac
+            self._ready_rx_by_tx[target_tx_mac] = set()
+
+        for mac in expected_rx:
+            self._registry.set_role(mac, NodeRole.RX)
+        self._registry.set_role(target_tx_mac, NodeRole.RX)
+        self._broadcast_prepare_switch(session)
+        return switch_id
+
+    def current_switch_id(self) -> int | None:
+        with self._lock:
+            return self._switch_session.switch_id if self._switch_session is not None else None
+
+    def _broadcast_prepare_switch(self, session: SwitchSession) -> None:
+        payload = json.dumps(
+            {
+                "cmd": "PREPARE_SWITCH",
+                "switch_id": session.switch_id,
+                "target_tx_mac": session.target_tx_mac,
+                "participant_rx_macs": sorted(session.expected_rx_macs),
+                "server_time_ms": int(time.time() * 1000),
+                "device_serial": DEVICE_SERIAL,
+            }
+        ).encode()
+        try:
+            self._sock.sendto(payload, (_ctrl_broadcast(), CONTROL_PORT))
+            logger.info(
+                "PREPARE_SWITCH: id=%d target_tx=%s expected_rx=%s",
+                session.switch_id,
+                session.target_tx_mac,
+                sorted(session.expected_rx_macs),
+            )
+        except OSError as exc:
+            logger.error("PREPARE_SWITCH broadcast failed: %s", exc)
+
+    def _send_start_tx(self, session: SwitchSession) -> None:
+        payload = json.dumps(
+            {
+                "cmd": "START_TX",
+                "switch_id": session.switch_id,
+                "target_mac": session.target_tx_mac,
+                "tx_mac": session.target_tx_mac,
+                "packet_count": session.packet_count,
+                "interval_ms": session.interval_ms,
+                "guard_time_ms": session.guard_time_ms,
+                "server_time_ms": int(time.time() * 1000),
+                "scan_active": self._state.is_scanning,
+                "device_serial": DEVICE_SERIAL,
+            }
+        ).encode()
+        try:
+            targets = _targets([session.target_ip] if session.target_ip else None)
+            for target in targets:
+                self._sock.sendto(payload, target)
+            for mac in session.expected_rx_macs:
+                self._registry.set_role(mac, NodeRole.RX)
+            self._registry.set_role(session.target_tx_mac, NodeRole.TX)
+            self._state.observe_baseline_tx(session.target_tx_mac)
+            logger.info(
+                "START_TX: id=%d target_tx=%s ready_rx=%s targets=%s",
+                session.switch_id,
+                session.target_tx_mac,
+                sorted(session.ready_rx_macs),
+                [target[0] for target in targets],
+            )
+        except OSError as exc:
+            logger.error("START_TX failed: %s", exc)
+
     def force_all_rx(self, nodes: list, persistent: bool = True) -> None:
         for node in nodes:
             mac = getattr(node, "mac", "")
@@ -227,28 +356,28 @@ class RoleController:
 
         rx_macs: list[str] = []
         valid_nodes: list = []
-        target_present = False
+        target_node = None
         for node in nodes:
             mac = getattr(node, "mac", "").strip().upper()
             if not mac:
                 continue
             valid_nodes.append(node)
             if mac == tx_mac:
-                target_present = True
+                target_node = node
             else:
                 rx_macs.append(mac)
 
         if not valid_nodes:
             return False
 
-        if not target_present:
+        if target_node is None:
             logger.warning("apply_single_tx skipped: target tx not in nodes tx=%s", tx_mac)
             return False
 
-        self._track_single_tx_locally(tx_mac, valid_nodes)
-        self.switch_role(
+        self.begin_switch(
             tx_mac,
             rx_macs,
+            target_ip=getattr(target_node, "ip", None),
             packet_count=TDM_PACKET_COUNT,
             interval_ms=TDM_INTERVAL_MS,
             guard_time_ms=TDM_GUARD_TIME_MS,
@@ -266,43 +395,79 @@ class RoleController:
     def observe_role(self, mac: str, role: NodeRole) -> None:
         mac = mac.strip().upper()
         force_rx = False
+        force_rx_reason = "unexpected"
+        switch_id = None
         expected_tx = None
         with self._lock:
             if role == NodeRole.RX:
                 self._last_rx_seen_at[mac] = time.monotonic()
 
-            expected_tx = self._pending_tx_mac or self._current_tx_mac or self._state.baseline_current_tx_mac
-            if role == NodeRole.TX and expected_tx == mac:
+            session = self._switch_session
+            expected_tx = (
+                session.target_tx_mac if session is not None else None
+            ) or self._current_tx_mac or self._state.baseline_current_tx_mac
+            if (
+                role == NodeRole.TX
+                and session is not None
+                and session.phase == SWITCH_PHASE_PREPARING
+                and session.target_tx_mac == mac
+            ):
+                force_rx = True
+                force_rx_reason = "target_pre_quorum"
+                switch_id = session.switch_id
+            elif role == NodeRole.TX and expected_tx == mac:
                 logger.info("handoff observed via HELLO: tx=%s", mac)
                 self._pending_tx_observed = True
                 self._current_tx_mac = mac
-                self._state.observe_baseline_tx(mac)
-                self._maybe_finish_pending_switch_locked()
             elif role == NodeRole.TX and expected_tx and expected_tx != mac:
                 force_rx = True
 
         if force_rx:
-            logger.warning(
-                "unexpected TX observed via HELLO: mac=%s expected=%s -> forcing RX",
-                mac,
-                expected_tx,
-            )
+            if force_rx_reason == "target_pre_quorum":
+                logger.warning(
+                    "target TX advertised before READY quorum: mac=%s switch_id=%s -> forcing RX",
+                    mac,
+                    switch_id,
+                )
+            else:
+                logger.warning(
+                    "unexpected TX observed via HELLO: mac=%s expected=%s -> forcing RX",
+                    mac,
+                    expected_tx,
+                )
             self.set_role(mac, NodeRole.RX, persistent=False)
 
-    def observe_ready(self, rx_mac: str, tx_mac: str) -> None:
+    def observe_ready(self, switch_id: int, rx_mac: str, tx_mac: str) -> None:
         rx_mac = rx_mac.strip().upper()
         tx_mac = tx_mac.strip().upper()
+        start_session: SwitchSession | None = None
         with self._lock:
             ready = self._ready_rx_by_tx.setdefault(tx_mac, set())
             if rx_mac not in ready:
                 ready.add(rx_mac)
                 logger.info("RX ready observed: tx=%s rx=%s", tx_mac, rx_mac)
 
-            if self._pending_tx_mac != tx_mac:
+            session = self._switch_session
+            if (
+                session is None
+                or session.phase != SWITCH_PHASE_PREPARING
+                or session.switch_id != switch_id
+                or session.target_tx_mac != tx_mac
+                or rx_mac not in session.expected_rx_macs
+            ):
                 return
 
-            self._pending_ready_rx.add(rx_mac)
-            self._maybe_finish_pending_switch_locked()
+            session.ready_rx_macs.add(rx_mac)
+            self._pending_ready_rx = set(session.ready_rx_macs)
+            if session.ready_rx_macs >= session.expected_rx_macs:
+                session.phase = SWITCH_PHASE_STARTED
+                session.started_tx = True
+                session.deadline = time.monotonic() + START_TX_FIRST_CSI_TIMEOUT_S
+                self._pending_deadline = session.deadline
+                start_session = session
+
+        if start_session is not None:
+            self._send_start_tx(start_session)
 
     def observe_csi(self, rx_mac: str, tx_mac: str) -> None:
         rx_mac = rx_mac.strip().upper()
@@ -315,13 +480,27 @@ class RoleController:
             if rx_mac not in ready:
                 ready.add(rx_mac)
 
-            if self._pending_tx_mac != tx_mac or rx_mac not in self._pending_expected_rx:
+            session = self._switch_session
+            if (
+                session is None
+                or session.phase != SWITCH_PHASE_STARTED
+                or session.target_tx_mac != tx_mac
+            ):
                 return
 
-            if rx_mac not in self._pending_ready_rx:
-                self._pending_ready_rx.add(rx_mac)
-                logger.info("RX ready inferred from CSI: tx=%s rx=%s", tx_mac, rx_mac)
-            self._maybe_finish_pending_switch_locked()
+            session.first_csi_seen = True
+            session.phase = SWITCH_PHASE_ACTIVE
+            self._pending_tx_mac = None
+            self._pending_deadline = 0.0
+            self._pending_tx_observed = True
+            self._current_tx_mac = tx_mac
+            self._state.observe_baseline_tx(tx_mac)
+            logger.info(
+                "switch active after first CSI: id=%d tx=%s rx=%s",
+                session.switch_id,
+                tx_mac,
+                rx_mac,
+            )
 
     def ready_rx_macs(self, tx_mac: str) -> set[str]:
         tx_mac = tx_mac.strip().upper()
@@ -335,80 +514,137 @@ class RoleController:
 
     def reconcile_alive_nodes(self, alive_macs: set[str]) -> bool:
         alive_macs = {mac.strip().upper() for mac in alive_macs}
+        start_session: SwitchSession | None = None
         with self._lock:
-            if not self._pending_tx_mac:
+            session = self._switch_session
+            if session is None or session.phase == SWITCH_PHASE_ACTIVE:
                 return False
 
-            if self._pending_tx_mac not in alive_macs:
+            if session.target_tx_mac not in alive_macs:
                 logger.warning(
                     "pending switch cleared: target tx dropped tx=%s alive=%s",
-                    self._pending_tx_mac,
+                    session.target_tx_mac,
                     sorted(alive_macs),
                 )
                 self._clear_pending_switch_locked()
                 return True
 
-            dropped_rx = sorted(self._pending_expected_rx - alive_macs)
+            dropped_rx = sorted(session.expected_rx_macs - alive_macs)
             if not dropped_rx:
                 return False
 
-            self._pending_expected_rx &= alive_macs
-            self._pending_ready_rx &= alive_macs
+            session.expected_rx_macs &= alive_macs
+            session.ready_rx_macs &= alive_macs
+            self._pending_expected_rx = set(session.expected_rx_macs)
+            self._pending_ready_rx = set(session.ready_rx_macs)
             logger.warning(
                 "pending switch pruned dropped rx: tx=%s dropped_rx=%s remaining_expected_rx=%s",
-                self._pending_tx_mac,
+                session.target_tx_mac,
                 dropped_rx,
-                sorted(self._pending_expected_rx),
+                sorted(session.expected_rx_macs),
             )
-            self._maybe_finish_pending_switch_locked()
+            if (
+                session.phase == SWITCH_PHASE_PREPARING
+                and session.ready_rx_macs >= session.expected_rx_macs
+            ):
+                session.phase = SWITCH_PHASE_STARTED
+                session.started_tx = True
+                session.deadline = time.monotonic() + START_TX_FIRST_CSI_TIMEOUT_S
+                self._pending_deadline = session.deadline
+                start_session = session
+
+        if start_session is not None:
+            self._send_start_tx(start_session)
             return True
+
+        return True
 
     def is_switch_in_progress(self) -> bool:
         return self._switch_in_progress()
 
     def _switch_in_progress(self) -> bool:
         with self._lock:
-            pending_tx_mac = self._pending_tx_mac
-            pending_deadline = self._pending_deadline
+            session = self._switch_session
 
-        if not pending_tx_mac:
+        if session is None or session.phase == SWITCH_PHASE_ACTIVE:
             return False
 
-        if time.monotonic() <= pending_deadline:
+        if time.monotonic() <= session.deadline:
             with self._lock:
-                missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
-                tx_observed = self._pending_tx_observed
+                session = self._switch_session
+                if session is None or session.phase == SWITCH_PHASE_ACTIVE:
+                    return False
+                missing_ready = sorted(session.expected_rx_macs - session.ready_rx_macs)
             logger.info(
-                "rotate_tx: waiting for handoff/ready tx=%s tx_observed=%s missing_ready=%s",
-                pending_tx_mac,
-                tx_observed,
+                "rotate_tx: waiting for switch id=%d phase=%s tx=%s missing_ready=%s",
+                session.switch_id,
+                session.phase,
+                session.target_tx_mac,
                 missing_ready,
             )
             return True
 
+        recover_macs: list[str] = []
+        start_session: SwitchSession | None = None
         with self._lock:
-            missing_ready = sorted(self._pending_expected_rx - self._pending_ready_rx)
-            recovery_attempts = self._pending_recovery_attempts
-        logger.warning("rotate_tx: AP handoff timeout for tx=%s missing_ready=%s", pending_tx_mac, missing_ready)
+            session = self._switch_session
+            if session is None or session.phase == SWITCH_PHASE_ACTIVE:
+                return False
 
-        if missing_ready and recovery_attempts < PENDING_RECOVERY_MAX_ATTEMPTS:
-            for mac in missing_ready:
+            if session.phase == SWITCH_PHASE_PREPARING:
+                missing_ready = sorted(session.expected_rx_macs - session.ready_rx_macs)
+                logger.warning(
+                    "rotate_tx: READY_FOR_TX timeout id=%d tx=%s missing_ready=%s",
+                    session.switch_id,
+                    session.target_tx_mac,
+                    missing_ready,
+                )
+                if missing_ready and session.recovery_attempts < PENDING_RECOVERY_MAX_ATTEMPTS:
+                    recover_macs = missing_ready
+                    session.recovery_attempts += 1
+                    session.deadline = time.monotonic() + READY_FOR_TX_TIMEOUT_S
+                    self._pending_deadline = session.deadline
+                else:
+                    session.phase = SWITCH_PHASE_STARTED
+                    session.started_tx = True
+                    session.deadline = time.monotonic() + START_TX_FIRST_CSI_TIMEOUT_S
+                    self._pending_deadline = session.deadline
+                    start_session = session
+            elif session.phase == SWITCH_PHASE_STARTED:
+                logger.warning(
+                    "rotate_tx: first CSI timeout id=%d tx=%s -> allowing next rotation",
+                    session.switch_id,
+                    session.target_tx_mac,
+                )
+                session.phase = SWITCH_PHASE_ACTIVE
+                self._pending_tx_mac = None
+                self._pending_deadline = 0.0
+                self._current_tx_mac = session.target_tx_mac
+                self._state.observe_baseline_tx(session.target_tx_mac)
+                return False
+
+        if recover_macs:
+            for mac in recover_macs:
                 self.set_role(mac, NodeRole.RX, persistent=False)
-            with self._lock:
-                if self._pending_tx_mac == pending_tx_mac:
-                    self._pending_recovery_attempts += 1
-                    self._pending_deadline = time.monotonic() + TX_REBOOT_BUDGET_S
             logger.warning(
                 "rotate_tx: forced RX recovery sent for tx=%s missing_ready=%s attempt=%d",
-                pending_tx_mac,
-                missing_ready,
-                recovery_attempts + 1,
+                session.target_tx_mac if session else "unknown",
+                recover_macs,
+                session.recovery_attempts if session else 0,
             )
             return True
 
-        with self._lock:
-            if self._pending_tx_mac == pending_tx_mac:
-                self._clear_pending_switch_locked()
+        if start_session is not None:
+            logger.warning(
+                "rotate_tx: starting TX with partial READY quorum id=%d tx=%s ready_rx=%s expected_rx=%s",
+                start_session.switch_id,
+                start_session.target_tx_mac,
+                sorted(start_session.ready_rx_macs),
+                sorted(start_session.expected_rx_macs),
+            )
+            self._send_start_tx(start_session)
+            return True
+
         return False
 
     def rotate_tx(self) -> str | None:
@@ -505,6 +741,7 @@ class RoleController:
         self._clear_pending_switch_locked()
 
     def _clear_pending_switch_locked(self) -> None:
+        self._switch_session = None
         self._pending_tx_mac = None
         self._pending_deadline = 0.0
         self._pending_tx_observed = False

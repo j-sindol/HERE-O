@@ -63,7 +63,7 @@ static volatile TickType_t s_temp_tx_advertise_until = 0;
 
 static void send_hello(void);
 static void send_onboarding_request(void);
-static void send_ready_for_tx(const uint8_t tx_mac[6]);
+static void send_ready_for_tx(const uint8_t tx_mac[6], uint32_t switch_id);
 
 static uint8_t s_current_tx_mac[6] = {0};
 static volatile int64_t s_server_time_ms_at_sync = 0;
@@ -801,7 +801,7 @@ static void send_hello(void)
     ESP_LOGI(TAG, "HELLO: %s", msg);
 }
 
-static void send_ready_for_tx(const uint8_t tx_mac[6])
+static void send_ready_for_tx(const uint8_t tx_mac[6], uint32_t switch_id)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
     uint8_t mac[6] = {0};
@@ -828,7 +828,8 @@ static void send_ready_for_tx(const uint8_t tx_mac[6])
     int len = snprintf(
         msg,
         sizeof(msg),
-        "{\"type\":\"READY_FOR_TX\",\"mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"device_serial\":\"%s\"}",
+        "{\"type\":\"READY_FOR_TX\",\"switch_id\":%lu,\"mac\":\"" MACSTR "\",\"tx_mac\":\"" MACSTR "\",\"device_serial\":\"%s\"}",
+        (unsigned long)switch_id,
         MAC2STR(mac),
         MAC2STR(tx_mac),
         device_serial
@@ -1225,6 +1226,154 @@ static void handle_set_role(const cJSON *root)
     }
 }
 
+static void handle_prepare_switch(const cJSON *root)
+{
+    clear_temp_tx_advertise();
+    uint8_t my_mac[6] = {0};
+    if (!get_canonical_mac(my_mac)) {
+        ESP_LOGW(TAG, "PREPARE_SWITCH: failed to read canonical MAC");
+        return;
+    }
+
+    cJSON *j_tx = cJSON_GetObjectItemCaseSensitive(root, "target_tx_mac");
+    cJSON *j_rx = cJSON_GetObjectItemCaseSensitive(root, "participant_rx_macs");
+    cJSON *j_switch_id = cJSON_GetObjectItemCaseSensitive(root, "switch_id");
+    cJSON *j_time = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+
+    if (!control_device_serial_matches(root, "PREPARE_SWITCH", true)) {
+        return;
+    }
+
+    if (!cJSON_IsString(j_tx) || !cJSON_IsArray(j_rx) || !cJSON_IsNumber(j_switch_id)) {
+        ESP_LOGW(TAG, "PREPARE_SWITCH: missing fields");
+        return;
+    }
+
+    uint8_t tx_mac[6] = {0};
+    if (!parse_mac_string(j_tx->valuestring, tx_mac)) {
+        ESP_LOGW(TAG, "PREPARE_SWITCH: invalid target_tx_mac");
+        return;
+    }
+
+    uint32_t switch_id = (uint32_t)j_switch_id->valueint;
+    if (cJSON_IsNumber(j_time)) {
+        sync_server_time((int64_t)j_time->valuedouble);
+    }
+    memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
+    s_has_switch_role_sync = true;
+
+    bool addressed_as_rx = false;
+    int rx_count = cJSON_GetArraySize(j_rx);
+    for (int i = 0; i < rx_count; i++) {
+        cJSON *item = cJSON_GetArrayItem(j_rx, i);
+        uint8_t rx_mac[6] = {0};
+        if (cJSON_IsString(item) && parse_mac_string(item->valuestring, rx_mac) && mac_equals(rx_mac, my_mac)) {
+            addressed_as_rx = true;
+            break;
+        }
+    }
+
+    if (addressed_as_rx) {
+        clear_pending_tx_burst();
+        if (s_role != NODE_ROLE_RX) {
+            ESP_LOGI(TAG, "PREPARE_SWITCH: switching TX -> RX before tx=" MACSTR, MAC2STR(tx_mac));
+            if (apply_role_change(NODE_ROLE_RX, NULL, false) != ESP_OK) {
+                return;
+            }
+        } else {
+            ESP_LOGI(TAG, "PREPARE_SWITCH: RX ready candidate for tx=" MACSTR, MAC2STR(tx_mac));
+        }
+        send_ready_for_tx(tx_mac, switch_id);
+        return;
+    }
+
+    if (mac_equals(tx_mac, my_mac)) {
+        clear_pending_tx_burst();
+        if (s_role != NODE_ROLE_RX) {
+            ESP_LOGI(TAG, "PREPARE_SWITCH: target TX waits as RX until START_TX");
+            if (apply_role_change(NODE_ROLE_RX, NULL, false) != ESP_OK) {
+                return;
+            }
+        } else {
+            ESP_LOGI(TAG, "PREPARE_SWITCH: target TX waiting for START_TX");
+        }
+        return;
+    }
+
+    ESP_LOGD(TAG, "PREPARE_SWITCH: not addressed (my_mac=" MACSTR " tx=" MACSTR ")", MAC2STR(my_mac), MAC2STR(tx_mac));
+}
+
+static void handle_start_tx(const cJSON *root)
+{
+    clear_temp_tx_advertise();
+    uint8_t my_mac[6] = {0};
+    uint8_t target_mac[6] = {0};
+    if (!get_canonical_mac(my_mac)) {
+        ESP_LOGW(TAG, "START_TX: failed to read canonical MAC");
+        return;
+    }
+
+    cJSON *j_target = cJSON_GetObjectItemCaseSensitive(root, "target_mac");
+    cJSON *j_tx = cJSON_GetObjectItemCaseSensitive(root, "tx_mac");
+    cJSON *j_switch_id = cJSON_GetObjectItemCaseSensitive(root, "switch_id");
+    cJSON *j_count = cJSON_GetObjectItemCaseSensitive(root, "packet_count");
+    cJSON *j_ivl = cJSON_GetObjectItemCaseSensitive(root, "interval_ms");
+    cJSON *j_guard = cJSON_GetObjectItemCaseSensitive(root, "guard_time_ms");
+    cJSON *j_time = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+
+    if (!control_device_serial_matches(root, "START_TX", true)) {
+        return;
+    }
+
+    if (!cJSON_IsString(j_target) || !cJSON_IsString(j_tx) ||
+        !cJSON_IsNumber(j_switch_id) || !cJSON_IsNumber(j_count) ||
+        !cJSON_IsNumber(j_ivl) || !cJSON_IsNumber(j_guard)) {
+        ESP_LOGW(TAG, "START_TX: missing fields");
+        return;
+    }
+
+    if (!parse_mac_string(j_target->valuestring, target_mac) || !mac_equals(target_mac, my_mac)) {
+        return;
+    }
+
+    uint8_t tx_mac[6] = {0};
+    if (!parse_mac_string(j_tx->valuestring, tx_mac) || !mac_equals(tx_mac, my_mac)) {
+        ESP_LOGW(TAG, "START_TX: invalid tx_mac");
+        return;
+    }
+
+    uint32_t switch_id = (uint32_t)j_switch_id->valueint;
+    uint32_t pkt_count = (uint32_t)j_count->valueint;
+    uint32_t interval_ms = (uint32_t)j_ivl->valueint;
+    uint32_t guard_ms = (uint32_t)j_guard->valueint;
+
+    if (cJSON_IsNumber(j_time)) {
+        sync_server_time((int64_t)j_time->valuedouble);
+    }
+    memcpy(s_current_tx_mac, tx_mac, sizeof(s_current_tx_mac));
+    s_has_switch_role_sync = true;
+
+    if (s_role != NODE_ROLE_TX) {
+        burst_args_t pending = {
+            .packet_count = pkt_count,
+            .interval_ms = interval_ms,
+            .guard_time_ms = guard_ms,
+        };
+        memcpy(pending.tx_mac, tx_mac, sizeof(pending.tx_mac));
+        ESP_LOGI(TAG, "START_TX: id=%lu switching RX -> TX", (unsigned long)switch_id);
+        if (apply_role_change(NODE_ROLE_TX, &pending, false) == ESP_OK) {
+            send_hello();
+        }
+        return;
+    }
+
+    ESP_LOGI(TAG, "START_TX: id=%lu already TX -> %lu pkts x %lu ms (guard %lu ms)",
+             (unsigned long)switch_id,
+             (unsigned long)pkt_count, (unsigned long)interval_ms, (unsigned long)guard_ms);
+    schedule_tx_burst(tx_mac, pkt_count, interval_ms, guard_ms);
+    send_hello();
+}
+
 static void handle_switch_role(const cJSON *root)
 {
     clear_temp_tx_advertise();
@@ -1240,6 +1389,7 @@ static void handle_switch_role(const cJSON *root)
     cJSON *j_ivl = cJSON_GetObjectItemCaseSensitive(root, "interval_ms");
     cJSON *j_guard = cJSON_GetObjectItemCaseSensitive(root, "guard_time_ms");
     cJSON *j_time = cJSON_GetObjectItemCaseSensitive(root, "server_time_ms");
+    cJSON *j_switch_id = cJSON_GetObjectItemCaseSensitive(root, "switch_id");
 
     if (!control_device_serial_matches(root, "SWITCH_ROLE", true)) {
         return;
@@ -1260,6 +1410,7 @@ static void handle_switch_role(const cJSON *root)
     uint32_t pkt_count = (uint32_t)j_count->valueint;
     uint32_t interval_ms = (uint32_t)j_ivl->valueint;
     uint32_t guard_ms = (uint32_t)j_guard->valueint;
+    uint32_t switch_id = cJSON_IsNumber(j_switch_id) ? (uint32_t)j_switch_id->valueint : 0;
 
     if (cJSON_IsNumber(j_time)) {
         sync_server_time((int64_t)j_time->valuedouble);
@@ -1302,13 +1453,13 @@ static void handle_switch_role(const cJSON *root)
         if (s_role != NODE_ROLE_RX) {
             ESP_LOGI(TAG, "SWITCH_ROLE: switching TX -> RX");
             if (apply_role_change(NODE_ROLE_RX, NULL, true) == ESP_OK) {
-                send_ready_for_tx(tx_mac);
+                send_ready_for_tx(tx_mac, switch_id);
             }
             return;
         }
 
         ESP_LOGI(TAG, "SWITCH_ROLE: I am RX (tx=" MACSTR ")", MAC2STR(tx_mac));
-        send_ready_for_tx(tx_mac);
+        send_ready_for_tx(tx_mac, switch_id);
         return;
     }
 
@@ -1369,7 +1520,11 @@ static void command_listener_task(void *pv)
 
             cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
             if (cJSON_IsString(j_cmd)) {
-                if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
+                if (strcmp(j_cmd->valuestring, "PREPARE_SWITCH") == 0) {
+                    handle_prepare_switch(root);
+                } else if (strcmp(j_cmd->valuestring, "START_TX") == 0) {
+                    handle_start_tx(root);
+                } else if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
                     handle_switch_role(root);
                 } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
                     handle_set_role(root);

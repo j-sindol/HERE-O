@@ -18,16 +18,16 @@ class NodeDiscoveryTest(unittest.TestCase):
         discovery = NodeDiscovery(
             registry,
             on_hello=lambda mac, role: seen_hello.append((mac, role)),
-            on_ready=lambda rx_mac, tx_mac: seen_ready.append((rx_mac, tx_mac)),
+            on_ready=lambda switch_id, rx_mac, tx_mac: seen_ready.append((switch_id, rx_mac, tx_mac)),
         )
 
         msg = NodeDiscovery._parse(
-            '{"type":"READY_FOR_TX","mac":"aa:aa:aa:aa:aa:01","tx_mac":"bb:bb:bb:bb:bb:02"}',
+            '{"type":"READY_FOR_TX","switch_id":17,"mac":"aa:aa:aa:aa:aa:01","tx_mac":"bb:bb:bb:bb:bb:02"}',
             "192.168.0.101",
         )
         discovery._handle_message(msg)
 
-        self.assertEqual(seen_ready, [("AA:AA:AA:AA:AA:01", "BB:BB:BB:BB:BB:02")])
+        self.assertEqual(seen_ready, [(17, "AA:AA:AA:AA:AA:01", "BB:BB:BB:BB:BB:02")])
         self.assertEqual(seen_hello, [])
         self.assertEqual(registry.all_nodes(), [])
 

@@ -330,7 +330,8 @@ async def main():
                 stable_rounds = 0
                 continue
             paired_alive_nodes = _paired_alive_nodes_for_switching(registry)
-            if len(paired_alive_nodes) < 2:
+            required = _baseline_required_alive_count(registry)
+            if len(paired_alive_nodes) < required:
                 stable_rounds = 0
                 continue
 
@@ -338,17 +339,31 @@ async def main():
             if stable_rounds < 2:
                 continue
 
-            tx_node, candidates = _assign_roles(registry, role_controller)
-            if tx_node is None:
+            initial_tx_mac = pairing.selected_initial_tx_mac
+            if not initial_tx_mac:
                 stable_rounds = 0
                 continue
 
-            _reset_frame_rotation(tx_node.mac)
+            initial_tx_mac = initial_tx_mac.strip().upper()
+            candidates = sorted(
+                paired_alive_nodes,
+                key=lambda node: (node.esp_num is None, node.esp_num or 0, node.mac),
+            )
+            if not any(node.mac.strip().upper() == initial_tx_mac for node in candidates):
+                stable_rounds = 0
+                continue
+
+            if not role_controller.apply_single_tx(initial_tx_mac, candidates, persistent=False):
+                stable_rounds = 0
+                continue
+
+            _reset_frame_rotation(initial_tx_mac)
 
             log.info(
-                "boot role resync applied: tx=%s alive_nodes=%s",
-                tx_node.mac,
+                "boot role resync applied: tx=%s alive_nodes=%s required=%d",
+                initial_tx_mac,
                 [node.mac for node in candidates],
+                required,
             )
             resynced = True
 
@@ -665,8 +680,7 @@ def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
         (node for node in candidates if node.role == NodeRole.TX),
         candidates[0],
     )
-    rx_macs = [node.mac for node in candidates if node.mac != tx_node.mac]
-    role_controller.switch_role(tx_node.mac, rx_macs)
+    role_controller.apply_single_tx(tx_node.mac, candidates, persistent=False)
     return tx_node, candidates
 
 

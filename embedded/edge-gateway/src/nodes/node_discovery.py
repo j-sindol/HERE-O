@@ -39,10 +39,12 @@ class NodeDiscovery:
             if msg_type == "READY_FOR_TX":
                 tx_mac = str(data.get("tx_mac", "")).strip().upper()
                 device_serial = str(data.get("device_serial", "")).strip()
+                switch_id = int(data.get("switch_id") or 0)
                 return {
                     "type": msg_type,
                     "mac": mac,
                     "tx_mac": tx_mac,
+                    "switch_id": switch_id,
                     "device_serial": device_serial,
                 }
             if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
@@ -82,7 +84,7 @@ class NodeDiscovery:
                 logger.debug("ready ignored: device_serial mismatch (got=%s)", ds)
                 return
             if msg.get("mac") and msg.get("tx_mac") and self._on_ready:
-                self._on_ready(msg["mac"], msg["tx_mac"])
+                self._on_ready(msg.get("switch_id", 0), msg["mac"], msg["tx_mac"])
             return
 
         if msg_type in {"PAIRING_SIGNAL", "BUTTON_EVENT"}:
