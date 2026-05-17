@@ -15,6 +15,15 @@
 static const char *TAG = "main";
 static node_role_t s_runtime_role = NODE_ROLE_RX;
 static bool s_runtime_rx_onboarded_mode = false;
+static bool s_runtime_active = false;
+
+static esp_err_t log_runtime_error(const char *context, esp_err_t err)
+{
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "%s failed: %s", context, esp_err_to_name(err));
+    }
+    return err;
+}
 
 static void log_network_config(node_role_t role)
 {
@@ -56,43 +65,92 @@ static esp_err_t start_rx_runtime(bool onboarded)
     s_runtime_rx_onboarded_mode = onboarded;
     if (onboarded) {
         wifi_frame_sync_reset();
-        ESP_ERROR_CHECK(baseline_storage_init());
-        ESP_ERROR_CHECK(data_sender_init());
-        return csi_measurement_start(handle_csi_summary);
+        esp_err_t err = baseline_storage_init();
+        if (err != ESP_OK) {
+            return log_runtime_error("baseline_storage_init", err);
+        }
+        err = data_sender_init();
+        if (err != ESP_OK) {
+            return log_runtime_error("data_sender_init", err);
+        }
+        err = csi_measurement_start(handle_csi_summary);
+        if (err == ESP_OK) {
+            s_runtime_active = true;
+        } else {
+            log_runtime_error("csi_measurement_start", err);
+        }
+        return err;
     }
 
-    return role_control_start_discovery_network();
+    esp_err_t err = role_control_start_discovery_network();
+    if (err == ESP_OK) {
+        s_runtime_active = true;
+    } else {
+        log_runtime_error("role_control_start_discovery_network", err);
+    }
+    return err;
 }
 
 static esp_err_t stop_rx_runtime(bool onboarded)
 {
     (void)onboarded;
     if (s_runtime_rx_onboarded_mode) {
-        ESP_ERROR_CHECK(data_sender_deinit());
-        return csi_measurement_stop();
+        esp_err_t err = data_sender_deinit();
+        if (err != ESP_OK) {
+            return log_runtime_error("data_sender_deinit", err);
+        }
+        err = csi_measurement_stop();
+        if (err == ESP_OK) {
+            s_runtime_active = false;
+        } else {
+            log_runtime_error("csi_measurement_stop", err);
+        }
+        return err;
     }
 
-    return role_control_stop_discovery_network();
+    esp_err_t err = role_control_stop_discovery_network();
+    if (err == ESP_OK) {
+        s_runtime_active = false;
+    } else {
+        log_runtime_error("role_control_stop_discovery_network", err);
+    }
+    return err;
 }
 
 static esp_err_t apply_runtime_role(node_role_t new_role)
 {
     bool onboarded = role_control_is_onboarded();
 
-    if (s_runtime_role == new_role) {
+    if (s_runtime_role == new_role && s_runtime_active) {
         return ESP_OK;
     }
 
-    if (s_runtime_role == NODE_ROLE_TX) {
-        ESP_ERROR_CHECK(signal_transmitter_stop());
-    } else {
-        ESP_ERROR_CHECK(stop_rx_runtime(onboarded));
+    if (s_runtime_active) {
+        if (s_runtime_role == NODE_ROLE_TX) {
+            esp_err_t err = signal_transmitter_stop();
+            if (err != ESP_OK) {
+                return log_runtime_error("signal_transmitter_stop", err);
+            }
+            s_runtime_active = false;
+        } else {
+            esp_err_t err = stop_rx_runtime(onboarded);
+            if (err != ESP_OK) {
+                return err;
+            }
+        }
     }
 
     if (new_role == NODE_ROLE_TX) {
-        ESP_ERROR_CHECK(signal_transmitter_start());
+        esp_err_t err = signal_transmitter_start();
+        if (err != ESP_OK) {
+            return log_runtime_error("signal_transmitter_start", err);
+        }
+        s_runtime_active = true;
     } else {
-        ESP_ERROR_CHECK(start_rx_runtime(onboarded));
+        esp_err_t err = start_rx_runtime(onboarded);
+        if (err != ESP_OK) {
+            return err;
+        }
     }
 
     s_runtime_role = new_role;
@@ -134,7 +192,17 @@ void app_main(void)
 
     s_runtime_role = role;
     if (role == NODE_ROLE_TX) {
-        ESP_ERROR_CHECK(signal_transmitter_start());
+        esp_err_t err = signal_transmitter_start();
+        if (err == ESP_OK) {
+            s_runtime_active = true;
+        } else {
+            log_runtime_error("boot TX runtime start", err);
+            s_runtime_role = NODE_ROLE_RX;
+            err = start_rx_runtime(onboarded);
+            if (err != ESP_OK) {
+                ESP_ERROR_CHECK(err);
+            }
+        }
     } else {
         ESP_ERROR_CHECK(start_rx_runtime(onboarded));
     }

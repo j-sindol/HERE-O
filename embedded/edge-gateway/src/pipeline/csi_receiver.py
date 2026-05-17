@@ -21,6 +21,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         ws_queue: asyncio.Queue,
         record_queue: asyncio.Queue,
         frame_grouper=None,
+        on_csi_rx=None,
     ):
         self._tracker = node_tracker
         self._registry = registry
@@ -29,6 +30,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._ws_queue = ws_queue
         self._record_queue = record_queue
         self._frame_grouper = frame_grouper
+        self._on_csi_rx = on_csi_rx
 
     def datagram_received(self, data: bytes, addr):
         try:
@@ -63,6 +65,9 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         self._tracker.update(rx_esp)
         log.info("CSI rx: tx_esp=%d rx_esp=%d len=%d seq=%s", tx_esp, rx_esp, len(csi), sequence)  # 추가
 
+        if self._on_csi_rx is not None:
+            self._on_csi_rx(rx, tx)
+
         self._engine.push(tx_esp, rx_esp, csi)
 
         if self._frame_grouper is not None:
@@ -95,11 +100,12 @@ async def start_csi_receiver(
     ws_queue: asyncio.Queue,
     record_queue: asyncio.Queue,
     frame_grouper=None,
+    on_csi_rx=None,
 ):
     loop = asyncio.get_running_loop()
     await loop.create_datagram_endpoint(
         lambda: _CsiProtocol(
-            node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper
+            node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper, on_csi_rx
         ),
         local_addr=("0.0.0.0", CSI_UDP_PORT),
     )

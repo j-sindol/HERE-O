@@ -34,6 +34,7 @@
 #define PAIRING_DEBOUNCE_MS 80
 #define PAIRING_LONG_PRESS_MS 3000
 #define CMD_BUF_SIZE 512
+#define SOCKET_RETRY_DELAY_MS 1000
 #define ROLE_HELLO_STACK_BYTES 4096
 #define TX_BURST_STACK_BYTES 4096
 
@@ -1059,51 +1060,60 @@ static void hello_task(void *pv)
 static void discovery_listener_task(void *pv)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
-
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-    if (sock < 0) {
-        ESP_LOGE(TAG, "discovery socket failed");
-        vTaskDelete(NULL);
-        return;
-    }
-
-    int reuse = 1;
-    setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
-
-    struct sockaddr_in bind_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(udp->discovery_port),
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-    };
-    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
-        ESP_LOGE(TAG, "discovery bind failed on port %u", udp->discovery_port);
-        close(sock);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    ESP_LOGI(TAG, "discovery listener on port %u", udp->discovery_port);
-
     static char buf[CMD_BUF_SIZE];
+
     while (1) {
-        int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, NULL, NULL);
-        if (n <= 0) {
-            continue;
-        }
-        buf[n] = '\0';
-
-        cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
-        if (!root) {
+        int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+        if (sock < 0) {
+            ESP_LOGE(TAG, "discovery socket failed");
+            vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
             continue;
         }
 
-        cJSON *j_type = cJSON_GetObjectItemCaseSensitive(root, "type");
-        if (cJSON_IsString(j_type) &&
-            strcmp(j_type->valuestring, "PROVISION_AND_PAIR_RESPONSE") == 0) {
-            handle_provision_and_pair_response(root);
+        int reuse = 1;
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+        struct sockaddr_in bind_addr = {
+            .sin_family = AF_INET,
+            .sin_port = htons(udp->discovery_port),
+            .sin_addr.s_addr = htonl(INADDR_ANY),
+        };
+        if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
+            ESP_LOGE(TAG, "discovery bind failed on port %u", udp->discovery_port);
+            close(sock);
+            vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
+            continue;
         }
 
-        cJSON_Delete(root);
+        ESP_LOGI(TAG, "discovery listener on port %u", udp->discovery_port);
+
+        while (1) {
+            int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, NULL, NULL);
+            if (n < 0) {
+                ESP_LOGW(TAG, "discovery recv failed, recreating socket");
+                break;
+            }
+            if (n == 0) {
+                continue;
+            }
+            buf[n] = '\0';
+
+            cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
+            if (!root) {
+                continue;
+            }
+
+            cJSON *j_type = cJSON_GetObjectItemCaseSensitive(root, "type");
+            if (cJSON_IsString(j_type) &&
+                strcmp(j_type->valuestring, "PROVISION_AND_PAIR_RESPONSE") == 0) {
+                handle_provision_and_pair_response(root);
+            }
+
+            cJSON_Delete(root);
+        }
+
+        close(sock);
+        vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
     }
 }
 
@@ -1305,70 +1315,81 @@ static void handle_switch_role(const cJSON *root)
 static void command_listener_task(void *pv)
 {
     const occupancy_udp_config_t *udp = node_config_get_udp_config();
-
-    int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
-    if (sock < 0) {
-        ESP_LOGE(TAG, "socket failed");
-        vTaskDelete(NULL);
-        return;
-    }
-
-    int bc = 1;
-    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
-
-    struct sockaddr_in bind_addr = {
-        .sin_family = AF_INET,
-        .sin_port = htons(udp->control_port),
-        .sin_addr.s_addr = htonl(INADDR_ANY),
-    };
-    if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
-        ESP_LOGE(TAG, "bind failed on port %u", udp->control_port);
-        close(sock);
-        vTaskDelete(NULL);
-        return;
-    }
-
-    ESP_LOGI(TAG, "command listener on port %u", udp->control_port);
-
     static char buf[CMD_BUF_SIZE];
     struct sockaddr_in src;
     socklen_t src_len = sizeof(src);
 
     while (1) {
-        int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, (struct sockaddr *)&src, &src_len);
-        if (n <= 0) {
-            continue;
-        }
-        buf[n] = '\0';
-
-        cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
-        if (!root) {
-            ESP_LOGW(TAG, "JSON parse failed");
+        int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_IP);
+        if (sock < 0) {
+            ESP_LOGE(TAG, "socket failed");
+            vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
             continue;
         }
 
-        cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
-        if (cJSON_IsString(j_cmd)) {
-            if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
-                handle_switch_role(root);
-            } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
-                handle_set_role(root);
-            } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
-                if (!control_device_serial_matches(root, "STOP", true)) {
-                    cJSON_Delete(root);
-                    continue;
-                }
-                ESP_LOGI(TAG, "STOP received");
-                clear_temp_tx_advertise();
-                clear_pending_tx_burst();
-                clear_switch_role_sync();
-                if (s_role != NODE_ROLE_RX) {
-                    apply_role_change(NODE_ROLE_RX, NULL, false);
+        int bc = 1;
+        setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+        int reuse = 1;
+        setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+
+        struct sockaddr_in bind_addr = {
+            .sin_family = AF_INET,
+            .sin_port = htons(udp->control_port),
+            .sin_addr.s_addr = htonl(INADDR_ANY),
+        };
+        if (bind(sock, (struct sockaddr *)&bind_addr, sizeof(bind_addr)) < 0) {
+            ESP_LOGE(TAG, "bind failed on port %u", udp->control_port);
+            close(sock);
+            vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
+            continue;
+        }
+
+        ESP_LOGI(TAG, "command listener on port %u", udp->control_port);
+
+        while (1) {
+            src_len = sizeof(src);
+            int n = recvfrom(sock, buf, sizeof(buf) - 1, 0, (struct sockaddr *)&src, &src_len);
+            if (n < 0) {
+                ESP_LOGW(TAG, "command recv failed, recreating socket");
+                break;
+            }
+            if (n == 0) {
+                continue;
+            }
+            buf[n] = '\0';
+
+            cJSON *root = cJSON_ParseWithLength(buf, (size_t)n);
+            if (!root) {
+                ESP_LOGW(TAG, "JSON parse failed");
+                continue;
+            }
+
+            cJSON *j_cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
+            if (cJSON_IsString(j_cmd)) {
+                if (strcmp(j_cmd->valuestring, "SWITCH_ROLE") == 0) {
+                    handle_switch_role(root);
+                } else if (strcmp(j_cmd->valuestring, "SET_ROLE") == 0) {
+                    handle_set_role(root);
+                } else if (strcmp(j_cmd->valuestring, "STOP") == 0) {
+                    if (!control_device_serial_matches(root, "STOP", true)) {
+                        cJSON_Delete(root);
+                        continue;
+                    }
+                    ESP_LOGI(TAG, "STOP received");
+                    clear_temp_tx_advertise();
+                    clear_pending_tx_burst();
+                    clear_switch_role_sync();
+                    if (s_role != NODE_ROLE_RX) {
+                        apply_role_change(NODE_ROLE_RX, NULL, false);
+                    }
                 }
             }
+
+            cJSON_Delete(root);
         }
 
-        cJSON_Delete(root);
+        close(sock);
+        vTaskDelay(pdMS_TO_TICKS(SOCKET_RETRY_DELAY_MS));
     }
 }
 

@@ -1,5 +1,6 @@
 #include "data_uplink.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -15,9 +16,13 @@
 #include "role_control.h"
 
 static const char *TAG = "data_uplink";
+#define UPLINK_LOG_INITIAL_FRAMES 3U
+#define UPLINK_LOG_EVERY_N_FRAMES 100U
+
 static int s_sock = -1;
 static struct sockaddr_in s_dest = {0};
 static char s_json_buf[1600];
+static uint32_t s_uplink_sent_count = 0;
 
 static void format_iso8601_utc(int64_t unix_ms, char *buf, size_t buf_len)
 {
@@ -65,6 +70,7 @@ esp_err_t data_sender_init(void)
     int bc = 1;
     setsockopt(s_sock, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
 
+    s_uplink_sent_count = 0;
     ESP_LOGI(TAG, "uplink ready: broadcast :%u", udp->uplink_port);
     return ESP_OK;
 }
@@ -128,14 +134,19 @@ void data_sender_send_csi_summary(
 
     sendto(s_sock, s_json_buf, (size_t)pos, 0, (struct sockaddr *)&s_dest, sizeof(s_dest));
 
-    ESP_LOGI(
-        TAG,
-        "uplink sent: device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d",
-        device_serial,
-        MAC2STR(summary->rx_mac),
-        MAC2STR(tx_mac),
-        (unsigned int)summary->sequence_number,
-        summary->csi_len,
-        summary->rssi
-    );
+    uint32_t sent_count = ++s_uplink_sent_count;
+    if (sent_count <= UPLINK_LOG_INITIAL_FRAMES ||
+        (sent_count % UPLINK_LOG_EVERY_N_FRAMES) == 0) {
+        ESP_LOGI(
+            TAG,
+            "uplink sent: count=%lu device_serial=%s rx=" MACSTR " tx=" MACSTR " seq=%u len=%d rssi=%d",
+            (unsigned long)sent_count,
+            device_serial,
+            MAC2STR(summary->rx_mac),
+            MAC2STR(tx_mac),
+            (unsigned int)summary->sequence_number,
+            summary->csi_len,
+            summary->rssi
+        );
+    }
 }

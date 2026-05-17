@@ -144,7 +144,16 @@ async def main():
             if state.rotates_tx:
                 role_controller.rotate_tx()
 
-    await start_csi_receiver(node_tracker, registry, engine, state, ws_queue, record_queue, frame_grouper)
+    await start_csi_receiver(
+        node_tracker,
+        registry,
+        engine,
+        state,
+        ws_queue,
+        record_queue,
+        frame_grouper,
+        on_csi_rx=role_controller.observe_csi,
+    )
     log.info("gateway running - mode: IDLE")
 
     try:

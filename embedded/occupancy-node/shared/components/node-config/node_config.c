@@ -43,7 +43,7 @@ static const occupancy_radio_config_t RADIO_CONFIG = {
 };
 
 static const occupancy_csi_debug_config_t CSI_DEBUG_CONFIG = {
-    .mode = OCCUPANCY_CSI_DEBUG_SAMPLE,
+    .mode = OCCUPANCY_CSI_DEBUG_DISABLED,
     .sample_pairs = 16,
 };
 
@@ -51,6 +51,12 @@ static const occupancy_tx_debug_led_config_t TX_DEBUG_LED_CONFIG = {
     .enabled = true,
     .gpio_num = 38,
     .active_high = true,
+};
+
+static const occupancy_status_rgb_led_config_t STATUS_RGB_LED_CONFIG = {
+    .enabled = true,
+    .gpio_num = 38,
+    .pixel_count = 1,
 };
 
 static const occupancy_pairing_button_config_t PAIRING_BUTTON_CONFIG = {
@@ -87,6 +93,11 @@ const occupancy_csi_debug_config_t *node_config_get_csi_debug_config(void)
 const occupancy_tx_debug_led_config_t *node_config_get_tx_debug_led_config(void)
 {
     return &TX_DEBUG_LED_CONFIG;
+}
+
+const occupancy_status_rgb_led_config_t *node_config_get_status_rgb_led_config(void)
+{
+    return &STATUS_RGB_LED_CONFIG;
 }
 
 const occupancy_pairing_button_config_t *node_config_get_pairing_button_config(void)

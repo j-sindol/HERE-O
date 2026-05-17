@@ -2,7 +2,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#if __has_include("esp_wifi_types_generic.h")
 #include "esp_wifi_types_generic.h"
+#else
+#include "esp_wifi_types.h"
+#endif
 
 #define OCCUPANCY_WIFI_SSID_MAX_LEN     32
 #define OCCUPANCY_WIFI_PASSWORD_MAX_LEN 64
@@ -54,6 +58,12 @@ typedef struct {
 typedef struct {
     bool enabled;
     int8_t gpio_num;
+    uint8_t pixel_count;
+} occupancy_status_rgb_led_config_t;
+
+typedef struct {
+    bool enabled;
+    int8_t gpio_num;
     bool active_low;
 } occupancy_pairing_button_config_t;
 
@@ -63,4 +73,5 @@ const occupancy_udp_config_t *node_config_get_udp_config(void);
 const occupancy_radio_config_t *node_config_get_radio_config(void);
 const occupancy_csi_debug_config_t *node_config_get_csi_debug_config(void);
 const occupancy_tx_debug_led_config_t *node_config_get_tx_debug_led_config(void);
+const occupancy_status_rgb_led_config_t *node_config_get_status_rgb_led_config(void);
 const occupancy_pairing_button_config_t *node_config_get_pairing_button_config(void);

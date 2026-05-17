@@ -1,5 +1,6 @@
 #include "csi_measurement.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -15,9 +16,18 @@
 #include "wifi_frame_sync.h"
 
 static const char *TAG = "csi_rx";
+#define CSI_SUMMARY_SAMPLE_MOD 5U
+#define CSI_DEBUG_LOG_INITIAL_FRAMES 3U
+#define CSI_DEBUG_LOG_EVERY_N_FRAMES 256U
+#define CSI_RAMP_CHECK_BYTES 16U
+
 static csi_measurement_callback_t s_callback = NULL;
 static esp_netif_t *s_sta_netif = NULL;
 static bool s_wifi_started = false;
+static uint32_t s_csi_debug_frame_count = 0;
+static uint32_t s_csi_ramp_drop_count = 0;
+static uint8_t s_connected_bssid[6] = {0};
+static bool s_has_connected_bssid = false;
 
 static void csi_cb(void *ctx, wifi_csi_info_t *data);
 
@@ -107,6 +117,59 @@ static void log_iq_sample(const int8_t *buf, int len)
     ESP_LOGI(TAG, "%s", line);
 }
 
+static bool should_log_csi_debug(void)
+{
+    const occupancy_csi_debug_config_t *dbg = node_config_get_csi_debug_config();
+    if (dbg->mode == OCCUPANCY_CSI_DEBUG_DISABLED) {
+        return false;
+    }
+
+    uint32_t count = ++s_csi_debug_frame_count;
+    return count <= CSI_DEBUG_LOG_INITIAL_FRAMES ||
+           (count % CSI_DEBUG_LOG_EVERY_N_FRAMES) == 0;
+}
+
+static bool is_monotonic_ramp_csi(const int8_t *buf, int len)
+{
+    if (buf == NULL || len < (int)CSI_RAMP_CHECK_BYTES) {
+        return false;
+    }
+
+    for (int i = 0; i < (int)CSI_RAMP_CHECK_BYTES; i++) {
+        if (buf[i] != (int8_t)i) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool mac_is_zero(const uint8_t mac[6])
+{
+    static const uint8_t zero_mac[6] = {0};
+    return mac == NULL || memcmp(mac, zero_mac, sizeof(zero_mac)) == 0;
+}
+
+static bool mac_equals(const uint8_t lhs[6], const uint8_t rhs[6])
+{
+    return lhs != NULL && rhs != NULL && memcmp(lhs, rhs, 6) == 0;
+}
+
+static bool is_expected_csi_source(const uint8_t transmitter_mac[6], const uint8_t current_tx_mac[6])
+{
+    if (transmitter_mac == NULL) {
+        return false;
+    }
+
+    if (!mac_is_zero(current_tx_mac) && mac_equals(transmitter_mac, current_tx_mac)) {
+        return true;
+    }
+
+    // In WPA2 infrastructure mode, TX data can be relayed over the air by the AP.
+    // Accepting the connected BSSID keeps CSI capture alive while the payload is
+    // still labeled with current_tx_mac by role_control.
+    return s_has_connected_bssid && mac_equals(transmitter_mac, s_connected_bssid);
+}
+
 static void csi_cb(void *ctx, wifi_csi_info_t *data)
 {
     (void)ctx;
@@ -116,11 +179,25 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
         return;
     }
 
-    if (!wifi_frame_sync_is_expected_transmitter(frame_info.transmitter_mac)) {
+    if (!wifi_frame_sync_is_data_frame(&frame_info)) {
+        return;
+    }
+
+    uint8_t current_tx_mac[6] = {0};
+    role_control_get_current_tx_mac(current_tx_mac);
+    if (!mac_is_zero(current_tx_mac)) {
+        wifi_frame_sync_set_expected_transmitter(current_tx_mac);
+    }
+
+    if (!is_expected_csi_source(frame_info.transmitter_mac, current_tx_mac)) {
         return;
     }
 
     wifi_frame_sync_record_frame(&frame_info);
+    if (CSI_SUMMARY_SAMPLE_MOD > 1U &&
+        ((uint32_t)frame_info.sequence_number % CSI_SUMMARY_SAMPLE_MOD) != 0U) {
+        return;
+    }
 
     csi_measurement_summary_t summary = {
         .rssi           = data->rx_ctrl.rssi,
@@ -136,9 +213,25 @@ static void csi_cb(void *ctx, wifi_csi_info_t *data)
         memcpy(summary.raw_csi, data->buf, (size_t)summary.csi_len);
     }
 
-    ESP_LOGI(TAG, "CSI: src=" MACSTR " len=%d rssi=%d seq=%u",
-             MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.sequence_number);
-    log_iq_sample(summary.raw_csi, summary.csi_len);
+    if (is_monotonic_ramp_csi(summary.raw_csi, summary.csi_len)) {
+        uint32_t drop_count = ++s_csi_ramp_drop_count;
+        if (drop_count <= CSI_DEBUG_LOG_INITIAL_FRAMES ||
+            (drop_count % CSI_DEBUG_LOG_EVERY_N_FRAMES) == 0) {
+            ESP_LOGW(TAG,
+                     "CSI ramp-like sample dropped: count=%lu src=" MACSTR " len=%d seq=%u",
+                     (unsigned long)drop_count,
+                     MAC2STR(summary.tx_mac),
+                     summary.csi_len,
+                     summary.sequence_number);
+        }
+        return;
+    }
+
+    if (should_log_csi_debug()) {
+        ESP_LOGI(TAG, "CSI sample: src=" MACSTR " len=%d rssi=%d seq=%u",
+                 MAC2STR(summary.tx_mac), summary.csi_len, summary.rssi, summary.sequence_number);
+        log_iq_sample(summary.raw_csi, summary.csi_len);
+    }
 
     if (s_callback != NULL) {
         s_callback(&summary);
@@ -160,8 +253,10 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_event_sta_connected_t *ev = (wifi_event_sta_connected_t *)event_data;
-        // Lock CSI filter to the AP BSSID so only TX frames contribute.
-        wifi_frame_sync_set_expected_transmitter(ev->bssid);
+        memcpy(s_connected_bssid, ev->bssid, sizeof(s_connected_bssid));
+        s_has_connected_bssid = true;
+        // CSI source filtering accepts the current SWITCH_ROLE tx_mac and, for
+        // infrastructure/WPA2 relay traffic, the connected AP BSSID.
         ESP_LOGI(TAG, "connected: bssid=" MACSTR " ch=%u", MAC2STR(ev->bssid), ev->channel);
 
         const occupancy_radio_config_t *radio = node_config_get_radio_config();
@@ -175,6 +270,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         }
         ESP_LOGW(TAG, "disconnected, retrying");
         wifi_frame_sync_reset();
+        memset(s_connected_bssid, 0, sizeof(s_connected_bssid));
+        s_has_connected_bssid = false;
         esp_err_t err = esp_wifi_connect();
         if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_STARTED) {
             ESP_LOGE(TAG, "RX reconnect failed: %s", esp_err_to_name(err));
@@ -186,6 +283,10 @@ esp_err_t csi_measurement_start(csi_measurement_callback_t callback)
 {
     const occupancy_sta_config_t *sta = node_config_get_sta_config();
     s_callback = callback;
+    s_csi_debug_frame_count = 0;
+    s_csi_ramp_drop_count = 0;
+    memset(s_connected_bssid, 0, sizeof(s_connected_bssid));
+    s_has_connected_bssid = false;
     char ssid[OCCUPANCY_WIFI_SSID_MAX_LEN] = {0};
     char password[OCCUPANCY_WIFI_PASSWORD_MAX_LEN] = {0};
     char bssid[18] = {0};
@@ -230,8 +331,12 @@ esp_err_t csi_measurement_start(csi_measurement_callback_t callback)
     }
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
     s_wifi_started = true;
+    err = esp_wifi_start();
+    if (err != ESP_OK) {
+        s_wifi_started = false;
+        return err;
+    }
 
     ESP_LOGI(TAG, "connecting to AP: ssid=%s ch=%u", has_onboarding_wifi ? ssid : sta->ssid, sta->channel);
     return ESP_OK;
@@ -254,6 +359,8 @@ esp_err_t csi_measurement_stop(void)
 
     s_callback = NULL;
     wifi_frame_sync_reset();
+    memset(s_connected_bssid, 0, sizeof(s_connected_bssid));
+    s_has_connected_bssid = false;
     ESP_LOGI(TAG, "RX runtime stopped");
     return ESP_OK;
 }
