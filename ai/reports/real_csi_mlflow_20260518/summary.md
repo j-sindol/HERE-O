@@ -1,18 +1,18 @@
 # Real CSI MLflow Model Comparison
 
-- MLflow tracking URI: `file:///C:/tmp/S14P31A206_ai_pipeline/ai/reports/real_csi_mlflow_20260518/mlruns`
+- Server MLflow tracking UI: `https://k14a206.p.ssafy.io/mlflow`
 - MLflow experiment: `hereo-real-csi-baseline`
-- Runs: 8
+- Runs uploaded to server: 8
 
-| task | model | balanced_accuracy | f1_macro | false_vacant_rate | false_occupied_rate |
-|---|---:|---:|---:|---:|---:|
-| m1 | dummy_most_frequent | 0.5000 | 0.2487 | 1.0000 | 0.0000 |
-| m1 | rule_threshold | 0.5091 | 0.3881 | 0.8100 | 0.1717 |
-| m1 | logreg_balanced | 0.7364 | 0.7077 | 0.3150 | 0.2121 |
-| m1 | lightgbm_balanced | 0.8773 | 0.8423 | 0.2050 | 0.0404 |
-| m3 | dummy_most_frequent | 0.5000 | 0.3311 |  |  |
-| m3 | rule_threshold | 0.4723 | 0.4320 |  |  |
-| m3 | logreg_balanced | 0.6933 | 0.6869 |  |  |
-| m3 | lightgbm_balanced | 0.7791 | 0.7745 |  |  |
+| task | model | server_run_id | balanced_accuracy | f1_macro |
+|---|---|---|---:|---:|
+| m1 | dummy_most_frequent | 5810229dc8a343da9e6075497a5c8b88 | 0.5000 | 0.2487 |
+| m1 | lightgbm_balanced | c633ae0d9d7845f5916fa2fd449f3d63 | 0.8773 | 0.8423 |
+| m1 | logreg_balanced | 95269c5adfd7410fbe6356847cae78d6 | 0.7364 | 0.7077 |
+| m1 | rule_threshold | ac7078bb46234704b6e935589fc8e2a2 | 0.5091 | 0.3881 |
+| m3 | dummy_most_frequent | 99a1e144404d40489f28b56533970ee3 | 0.5000 | 0.3311 |
+| m3 | lightgbm_balanced | f8c1d9ba86204f1abd808f4753257a18 | 0.7791 | 0.7745 |
+| m3 | logreg_balanced | 08f0735b8f794dabaf91f03e68174e5f | 0.6933 | 0.6869 |
+| m3 | rule_threshold | cb42ba91b537467c90546044f3037fd1 | 0.4723 | 0.4320 |
 
 M1 `false_vacant_rate` is the conservative safety metric: true occupied but predicted empty.

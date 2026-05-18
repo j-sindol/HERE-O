@@ -76,6 +76,15 @@ uv run python -m ml.train.train_real_csi_mlflow_compare `
   --output-dir reports\real_csi_mlflow_20260518 `
   --experiment-name hereo-real-csi-baseline `
   --jira-key S14P31A206-580
+
+$env:MLFLOW_TRACKING_USERNAME="<server-user>"
+$env:MLFLOW_TRACKING_PASSWORD="<server-password>"
+python -m ml.train.upload_real_csi_mlflow_ajax `
+  --base-url https://k14a206.p.ssafy.io/mlflow `
+  --report-dir reports\real_csi_mlflow_20260518 `
+  --windows-csv C:\tmp\hereo_real_csi\20260518\windows_20260518_full.csv `
+  --experiment-name hereo-real-csi-baseline `
+  --jira-key S14P31A206-580
 ```
 
 ## Evaluation Rule

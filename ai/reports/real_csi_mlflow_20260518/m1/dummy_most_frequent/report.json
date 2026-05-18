@@ -57,5 +57,6 @@
   "f1_macro": 0.24874371859296482,
   "false_vacant_rate": 1.0,
   "false_occupied_rate": 0.0,
-  "mlflow_run_id": "3f3bb4de07b54f058e14d4d0c88f29ea"
+  "mlflow_run_id": "3f3bb4de07b54f058e14d4d0c88f29ea",
+  "server_mlflow_run_id": "5810229dc8a343da9e6075497a5c8b88"
 }

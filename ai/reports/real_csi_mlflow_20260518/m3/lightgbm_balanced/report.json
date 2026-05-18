@@ -54,5 +54,6 @@
   },
   "balanced_accuracy": 0.7790816326530612,
   "f1_macro": 0.7744641192917054,
-  "mlflow_run_id": "60f7134e4f9140fbbc30638be9b4678a"
+  "mlflow_run_id": "60f7134e4f9140fbbc30638be9b4678a",
+  "server_mlflow_run_id": "f8c1d9ba86204f1abd808f4753257a18"
 }
