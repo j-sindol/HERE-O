@@ -8,7 +8,6 @@ from nodes.node_tracker import NodeTracker
 
 log = logging.getLogger(__name__)
 
-# spec §12: timeout_ms = guard_time_ms + (packet_count * interval_ms) + 500
 _TIMEOUT_MS = TDM_GUARD_TIME_MS + (TDM_PACKET_COUNT * TDM_INTERVAL_MS) + 500
 _TIMEOUT_S = _TIMEOUT_MS / 1000.0
 _WARMUP_S = FRAME_GROUPER_WARMUP_MS / 1000.0
@@ -32,13 +31,15 @@ class _FrameSet:
 
 
 class FrameGrouper:
-    """Groups CSI frames by (current_tx_mac, sequence).
+    """Groups CSI frames by (current_tx_mac, sequence)."""
 
-    A frame set is complete when every expected RX node has contributed.
-    Expired sets are dropped with a diagnostic log.
-    """
-
-    def __init__(self, registry: NodeRegistry, node_tracker: NodeTracker, ready_rx_provider=None, on_complete=None) -> None:
+    def __init__(
+        self,
+        registry: NodeRegistry,
+        node_tracker: NodeTracker,
+        ready_rx_provider=None,
+        on_complete=None,
+    ) -> None:
         self._registry = registry
         self._node_tracker = node_tracker
         self._ready_rx_provider = ready_rx_provider
@@ -96,7 +97,6 @@ class FrameGrouper:
         return active_rx_macs
 
     def _expected_rx_macs(self, tx_mac: str) -> set[str]:
-        """Prefer CSI-active RX nodes over stale READY state, then fall back to HELLO-alive nodes."""
         alive_rx = self._alive_rx_macs(tx_mac)
         ready_rx = set(self._ready_rx_provider(tx_mac)) if self._ready_rx_provider else set()
         active_csi_rx = self._active_csi_rx_macs(tx_mac)

@@ -134,8 +134,8 @@ Table fire_sensor [headercolor: #16A085] {
 Table esp_node [headercolor: #16A085] {
   home_id varchar(50) [not null]
   esp_num int [not null, note: '디바이스가 MQTT로 보내는 숫자 ID. 세대 내 고유']
-  x decimal(10,4) [not null, note: '집 도면 로컬 x (m)']
-  y decimal(10,4) [not null, note: '집 도면 로컬 y (m)']
+  x decimal(10,4) [not null, note: 'HOME 도면 컨테이너 기준 정규화 x (0~1, Sprint 6)']
+  y decimal(10,4) [not null, note: 'HOME 도면 컨테이너 기준 정규화 y (0~1, Sprint 6)']
   registered_at timestamptz [not null, default: `NOW()`]
   updated_at timestamptz [not null, default: `NOW()`]
   last_seen_at timestamptz [note: 'occupancy alive_node 최종 포함 시각']
@@ -218,7 +218,7 @@ Table incident_occupancy_snapshot [headercolor: #C0392B] {
   snapshot_at timestamptz [not null]
   person_count int [not null]
   vital_status vital_status_enum [not null]
-  person_positions jsonb [not null, note: '[{zoneId, label, x, y, confidence}] 절대좌표']
+  person_positions jsonb [not null, note: '[{zoneId, label, x, y, confidence}] — x, y 는 HOME 도면 정규화 (0~1, Sprint 6)']
   alive_node_esp_nums "int[]" [not null, note: '디바이스 원본 alive_node']
 
   Indexes {

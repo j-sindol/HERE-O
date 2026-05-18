@@ -61,14 +61,11 @@ def _resolve_serial() -> str:
 DEVICE_SERIAL = _resolve_serial()
 
 
-def _resolve_ap_bssid() -> str:
-    try:
-        mac = open("/sys/class/net/wlan0/address").read().strip().upper()
-        if mac and mac != "00:00:00:00:00:00":
-            return mac
-    except OSError:
-        pass
-    return ""
+def _normalize_optional_mac(value: str | None) -> str:
+    if not value:
+        return ""
+    mac = value.strip().upper()
+    return "" if mac in {"", "00:00:00:00:00:00"} else mac
 
 
 def _resolve_store_dir() -> Path:
@@ -87,7 +84,9 @@ def _resolve_store_dir() -> Path:
 
 AP_SSID = os.getenv("AP_SSID", "CSI_TEST_AP")
 AP_PASSWORD = os.getenv("AP_PASSWORD", "12345678")
-AP_BSSID = os.getenv("AP_BSSID") or _resolve_ap_bssid()
+AP_BSSID = _normalize_optional_mac(os.getenv("AP_BSSID"))
+if not AP_BSSID:
+    log.info("AP_BSSID not configured; ESP provisioning will use SSID/password without BSSID pinning")
 
 WS_SERVER = os.getenv("WS_SERVER", os.getenv("SERVER_WS_URL", "ws://localhost:8080"))
 
@@ -123,14 +122,17 @@ CSI_STATS_LOG_INTERVAL_S = 5.0
 
 SWITCH_PACKET_COUNT = int(os.getenv("SWITCH_PACKET_COUNT", "100"))
 SWITCH_INTERVAL_MS = int(os.getenv("SWITCH_INTERVAL_MS", "10"))
-SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "3"))
+SWITCH_GUARD_MS = int(os.getenv("SWITCH_GUARD_MS", "2000"))
 SWITCHING_MODE = "frame" if os.getenv("SWITCHING_MODE", "time").lower() == "frame" else "time"
 FRAME_COMPLETE_ROTATE_COUNT = int(os.getenv("FRAME_COMPLETE_ROTATE_COUNT", "1"))
 TX_ROTATION_INTERVAL_S = int(os.getenv("TX_ROTATION_INTERVAL_S", "0"))
 # ESP reboot + AP handoff + wlan0 reconnect 에 필요한 여유 시간
 TX_REBOOT_BUDGET_S = int(os.getenv("TX_REBOOT_BUDGET_S", "15"))
+TX_DEMOTE_CONFIRM_TIMEOUT_S = float(os.getenv("TX_DEMOTE_CONFIRM_TIMEOUT_S", "0.7"))
+TX_DEMOTE_POLL_INTERVAL_S = float(os.getenv("TX_DEMOTE_POLL_INTERVAL_S", "0.05"))
+READY_FOR_TX_TIMEOUT_S = float(os.getenv("READY_FOR_TX_TIMEOUT_S", "3.0"))
+START_TX_FIRST_CSI_TIMEOUT_S = float(os.getenv("START_TX_FIRST_CSI_TIMEOUT_S", "5.0"))
 SCAN_BURST_INTERVAL_S = float(os.getenv("SCAN_BURST_INTERVAL_S", "3"))
-TX_HANDOFF_RETRY_LIMIT = int(os.getenv("TX_HANDOFF_RETRY_LIMIT", "1"))
 _DEFAULT_ROTATION_INTERVAL_S = (
     float(TX_ROTATION_INTERVAL_S)
     if TX_ROTATION_INTERVAL_S > 0
@@ -156,3 +158,8 @@ CONTROL_PORT = CTRL_UDP_PORT
 TDM_PACKET_COUNT = SWITCH_PACKET_COUNT
 TDM_INTERVAL_MS = SWITCH_INTERVAL_MS
 TDM_GUARD_TIME_MS = SWITCH_GUARD_MS
+
+# Compatibility defaults for readiness and runtime switching modules.
+BASELINE_FIRST_FRAME_TIMEOUT_S = float(os.getenv("BASELINE_FIRST_FRAME_TIMEOUT_S", "30"))
+BASELINE_MIN_ALIVE_NODES = int(os.getenv("BASELINE_MIN_ALIVE_NODES", "8"))
+BASELINE_NODE_WAIT_TIMEOUT_S = float(os.getenv("BASELINE_NODE_WAIT_TIMEOUT_S", "60"))

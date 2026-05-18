@@ -1,11 +1,11 @@
 menu "WiFi Configuration"
     config WIFI_SSID
         string "Primary WiFi SSID"
-        default "myssid"
+        default "WIFI_CSI_AP"
 
     config WIFI_PASSWORD
         string "Primary WiFi Password"
-        default "mypassword"
+        default "12345678"
 
     config WIFI_SSID2
         string "Secondary WiFi SSID"
@@ -22,6 +22,33 @@ menu "WiFi Configuration"
     config WIFI_PASSWORD3
         string "Tertiary WiFi Password"
         default ""
+endmenu
+
+menu "Alarm Player Configuration"
+    config DFPLAYER_UART_TX_GPIO
+        int "DFPlayer UART TX GPIO"
+        default 6
+
+    config DFPLAYER_UART_RX_GPIO
+        int "DFPlayer UART RX GPIO"
+        default 7
+
+    config DFPLAYER_UART_BAUD_RATE
+        int "DFPlayer UART baud rate"
+        default 9600
+
+    config DFPLAYER_VOLUME
+        int "DFPlayer volume (0..30)"
+        range 0 30
+        default 24
+
+    config DFPLAYER_TRACK_INDEX
+        int "DFPlayer track index"
+        default 1
+
+    config ALARM_STOP_BUTTON_GPIO
+        int "Alarm stop button GPIO"
+        default 9
 endmenu
 
 menu "MQTT Configuration"

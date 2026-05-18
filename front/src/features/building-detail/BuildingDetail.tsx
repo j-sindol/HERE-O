@@ -5,9 +5,6 @@ import { useIncidentsStore } from '@/stores/incidentsStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
 import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
-import { FloorPlan3D, type ZoneStatus3D } from './components/FloorPlan3D'
-import { RenderModeToggle } from './components/RenderModeToggle'
-import { useRenderMode } from '@/hooks/useRenderMode'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
 import { handleApiError } from '@/lib/handleApiError'
@@ -31,7 +28,7 @@ import { getBaselineHistory } from '@/features/building-install/api/getBaselineH
 import { startRescue } from '@/features/building-install/api/startRescue'
 import { powerOnEsp } from '@/features/building-install/api/powerOnEsp'
 import { EspPlacementCanvas, type DraftEspNode } from './components/EspPlacementCanvas'
-import { Esp3DPlacementCanvas } from './components/Esp3DPlacementCanvas'
+import { HomePlanImageView } from './components/HomePlanImageView'
 import type { Baseline, BaselineHistoryItem } from '@/types/baseline'
 import type {
   BuildingDetail as BuildingDetailType,
@@ -39,7 +36,6 @@ import type {
   FloorPlanRefMapEntry,
   Home,
 } from '@/types/building'
-import type { FloorPlanPolygonJson } from '@/types/floorPlan'
 import type { IncidentMode, LiveStatus } from '@/types/incident'
 
 type Props = {
@@ -939,7 +935,7 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
             type="text"
             value={serial}
             onChange={(e) => setSerial(e.target.value)}
-            placeholder="FS-7F12-9933"
+            placeholder="FS-E83D-C182-29C4"
             disabled={saving}
             className="rounded border border-border-default bg-surface-base px-2 py-1 text-[14px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
           />
@@ -1189,12 +1185,11 @@ function EspPlacementPanel({
   onDone,
   onCancel,
 }: EspPlacementPanelProps) {
-  const polygonJson = home.homePlanRef
-    ? (homePlans.find((p) => `HP-${buildingId}-${p.typeCode}` === home.homePlanRef)?.polygonJson ??
-      null)
+  const homePlanEntry = home.homePlanRef
+    ? homePlans.find((p) => `HP-${buildingId}-${p.typeCode}` === home.homePlanRef)
     : null
+  const imageUrl = homePlanEntry?.s3ImageUrl ?? null
 
-  const [espRenderMode, setEspRenderMode] = useState<'2d' | '3d'>('2d')
   const [draftNodes, setDraftNodes] = useState<DraftEspNode[]>([])
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
   const [pendingUpdates, setPendingUpdates] = useState<Map<number, { x: number; y: number }>>(
@@ -1277,47 +1272,23 @@ function EspPlacementPanel({
         </button>
       </div>
 
-      <div className="flex items-center justify-between">
-        <p className="text-[13px] text-text-muted">
-          도면 클릭 → wifi 단말 추가(파란). 주황 점 드래그 → 위치 수정.
-        </p>
-        <button
-          type="button"
-          onClick={() => setEspRenderMode((m) => (m === '2d' ? '3d' : '2d'))}
-          className="rounded border border-border-subtle bg-surface-panel/80 px-2 py-0.5 text-[13px] text-text-secondary hover:border-action-primary hover:text-action-primary"
-        >
-          {espRenderMode === '3d' ? '2D' : '3D'}
-        </button>
-      </div>
+      <p className="text-[13px] text-text-muted">
+        도면 클릭 → wifi 단말 추가(파란). 주황 점 드래그 → 위치 수정.
+      </p>
 
       <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-        {espRenderMode === '2d' ? (
-          <EspPlacementCanvas
-            polygonJson={polygonJson}
-            existingNodes={home.espNodes}
-            draftNodes={draftNodes}
-            selectedDraftId={selectedDraftId}
-            onAddNode={handleAddNode}
-            onSelectDraft={setSelectedDraftId}
-            onRemoveDraft={removeDraft}
-            onUpdateExistingNode={(espNum, x, y) => {
-              setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
-            }}
-          />
-        ) : (
-          <Esp3DPlacementCanvas
-            polygonJson={polygonJson}
-            existingNodes={home.espNodes}
-            draftNodes={draftNodes}
-            selectedDraftId={selectedDraftId}
-            onAddNode={handleAddNode}
-            onSelectDraft={setSelectedDraftId}
-            onRemoveDraft={removeDraft}
-            onUpdateExistingNode={(espNum, x, y) => {
-              setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
-            }}
-          />
-        )}
+        <EspPlacementCanvas
+          imageUrl={imageUrl}
+          existingNodes={home.espNodes}
+          draftNodes={draftNodes}
+          selectedDraftId={selectedDraftId}
+          onAddNode={handleAddNode}
+          onSelectDraft={setSelectedDraftId}
+          onRemoveDraft={removeDraft}
+          onUpdateExistingNode={(espNum, x, y) => {
+            setPendingUpdates((prev) => new Map(prev).set(espNum, { x, y }))
+          }}
+        />
       </div>
 
       {draftNodes.length > 0 && (
@@ -1663,10 +1634,8 @@ type FloorViewProps = {
 }
 
 function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorViewProps) {
-  const { mode: renderMode, toggle: toggleRenderMode } = useRenderMode()
   const [modalOpen, setModalOpen] = useState(false)
-  const [modalRenderMode, setModalRenderMode] = useState<'2d' | '3d'>('3d')
-  const [modalHomePlan, setModalHomePlan] = useState<FloorPlanPolygonJson>(null)
+  const [modalHomeImageUrl, setModalHomeImageUrl] = useState<string | null>(null)
   const [modalHomeLabel, setModalHomeLabel] = useState('')
 
   const floorPlan = floor.floorPlanRef ? detail.floorPlans[floor.floorPlanRef] : null
@@ -1689,8 +1658,8 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
   const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
   const homePlan = selectedHome?.homePlanRef ? detail.homePlans[selectedHome.homePlanRef] : null
 
-  function openModal(polygonJson: FloorPlanPolygonJson, label: string) {
-    setModalHomePlan(polygonJson)
+  function openModal(imageUrl: string | null, label: string) {
+    setModalHomeImageUrl(imageUrl)
     setModalHomeLabel(label)
     setModalOpen(true)
   }
@@ -1700,7 +1669,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
     if (!home) return
     onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)
     const plan = home.homePlanRef ? detail.homePlans[home.homePlanRef] : null
-    if (plan?.polygonJson) openModal(plan.polygonJson, home.homeNumber)
+    if (plan?.s3ImageUrl) openModal(plan.s3ImageUrl, home.homeNumber)
   }
 
   return (
@@ -1709,25 +1678,13 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       <div className="flex flex-1 flex-col gap-3">
         {floorPlan ? (
           <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-            <RenderModeToggle mode={renderMode} onToggle={toggleRenderMode} />
-            {renderMode === '3d' ? (
-              <FloorPlan3D
-                polygonJson={floorPlan.polygonJson}
-                zoneStatuses={zoneStatuses as ZoneStatus3D[]}
-                dimmedZoneIds={dimmedZoneIds}
-                selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
-                onZoneClick={handleZoneClick}
-                className="h-full w-full"
-              />
-            ) : (
-              <FloorPlanCanvas
-                polygonJson={floorPlan.polygonJson}
-                zoneStatuses={zoneStatuses}
-                dimmedZoneIds={dimmedZoneIds}
-                selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
-                onZoneClick={handleZoneClick}
-              />
-            )}
+            <FloorPlanCanvas
+              polygonJson={floorPlan.polygonJson}
+              zoneStatuses={zoneStatuses}
+              dimmedZoneIds={dimmedZoneIds}
+              selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
+              onZoneClick={handleZoneClick}
+            />
           </div>
         ) : null}
 
@@ -1754,9 +1711,9 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
       {selectedHome && (
         <HomePlanPanel
           home={selectedHome}
-          homePlan={homePlan?.polygonJson ?? null}
+          imageUrl={homePlan?.s3ImageUrl ?? null}
           onOpenModal={() =>
-            homePlan?.polygonJson && openModal(homePlan.polygonJson, selectedHome.homeNumber)
+            homePlan?.s3ImageUrl && openModal(homePlan.s3ImageUrl, selectedHome.homeNumber)
           }
         />
       )}
@@ -1776,30 +1733,17 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
               <span className="text-[17px] font-semibold text-text-primary">
                 {modalHomeLabel} — 집 도면
               </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setModalRenderMode((m) => (m === '2d' ? '3d' : '2d'))}
-                  className="rounded border border-border-subtle px-2 py-0.5 text-[14px] text-text-secondary hover:border-action-primary hover:text-action-primary"
-                >
-                  {modalRenderMode === '3d' ? '2D' : '3D'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="text-[22px] leading-none text-text-muted hover:text-text-secondary"
-                >
-                  ×
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="text-[22px] leading-none text-text-muted hover:text-text-secondary"
+              >
+                ×
+              </button>
             </div>
             {/* Canvas */}
             <div className="aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-              {modalRenderMode === '3d' ? (
-                <FloorPlan3D polygonJson={modalHomePlan} className="h-full w-full" />
-              ) : (
-                <FloorPlanCanvas polygonJson={modalHomePlan} className="h-full w-full" />
-              )}
+              <HomePlanImageView imageUrl={modalHomeImageUrl} className="h-full w-full" />
             </div>
           </div>
         </div>
@@ -1813,11 +1757,11 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
 // ---------------------------------------------------------------------------
 type HomePlanPanelProps = {
   home: Home
-  homePlan: FloorPlanPolygonJson
+  imageUrl: string | null
   onOpenModal?: () => void
 }
 
-function HomePlanPanel({ home, homePlan, onOpenModal }: HomePlanPanelProps) {
+function HomePlanPanel({ home, imageUrl, onOpenModal }: HomePlanPanelProps) {
   return (
     <div className="flex w-72 flex-shrink-0 flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4">
       <div className="flex items-center justify-between">
@@ -1829,15 +1773,15 @@ function HomePlanPanel({ home, homePlan, onOpenModal }: HomePlanPanelProps) {
         )}
       </div>
 
-      {/* HOME plan canvas — 클릭 시 모달 */}
-      {homePlan ? (
+      {/* HOME plan image — 클릭 시 모달 */}
+      {imageUrl ? (
         <div
           className="relative aspect-square w-full cursor-pointer overflow-hidden rounded border border-border-subtle"
           onClick={onOpenModal}
           title="클릭하면 크게 볼 수 있습니다"
         >
-          <FloorPlan3D
-            polygonJson={homePlan}
+          <HomePlanImageView
+            imageUrl={imageUrl}
             liveState={home.liveState}
             className="h-full w-full"
           />

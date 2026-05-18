@@ -47,8 +47,9 @@ function buildBuildingLiveSnapshot(buildingId: number, incidentId: number) {
     const esps = espNodesForHome(homeId)
     if (esps.length === 0) return { homeId, liveState: null }
 
-    // Drift person around first esp node position
+    // Drift person around first esp node position (좌표는 정규화 0~1)
     const base = esps[0]
+    const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
     return {
       homeId,
       liveState: {
@@ -58,8 +59,8 @@ function buildBuildingLiveSnapshot(buildingId: number, incidentId: number) {
           {
             zoneId: 'living-room',
             label: '거실',
-            x: jitter(base.x + 1.0),
-            y: jitter(base.y + 1.5),
+            x: clamp01(jitter(base.x + 0.1)),
+            y: clamp01(jitter(base.y + 0.15)),
             confidence: Math.round((0.75 + Math.random() * 0.2) * 100) / 100,
           },
         ],

@@ -8,6 +8,7 @@ import websockets.exceptions
 
 from core.config import (
     BASELINE_DURATION_S,
+    BASELINE_FIRST_FRAME_TIMEOUT_S,
     BASELINE_SAMPLING_RATE_HZ,
     FREQ_MHZ,
     WS_SERVER,
@@ -35,6 +36,7 @@ class BaselineUploader:
         self._seq = 0
         self._sent = 0
         self._duration_s = BASELINE_DURATION_S
+        self._first_frame_timeout_s = BASELINE_FIRST_FRAME_TIMEOUT_S
 
     async def run(self, queue: asyncio.Queue):
         hid = self._state.home_id
@@ -188,7 +190,7 @@ class BaselineUploader:
         loop = asyncio.get_running_loop()
         started_at = loop.time()
         while True:
-            remaining = self._duration_s - (loop.time() - started_at)
+            remaining = self._first_frame_timeout_s - (loop.time() - started_at)
             if remaining <= 0:
                 return None
             try:
@@ -267,4 +269,9 @@ class BaselineUploader:
             "noise_floor": raw.get("noise_floor", 0),
             "iq": raw.get("raw_csi", []),
             "timestamp": raw.get("timestamp", _ts()),
+            "timestamp_ms": raw.get("timestamp_ms"),
+            "timestamp_source": raw.get("timestamp_source"),
+            "esp_timestamp_ms": raw.get("esp_timestamp_ms"),
+            "rpi_received_at_ms": raw.get("rpi_received_at_ms"),
+            "rpi_to_esp_delta_ms": raw.get("rpi_to_esp_delta_ms"),
         }

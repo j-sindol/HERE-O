@@ -50,6 +50,7 @@ data class BuildingDetailResponse(
         val typeCode: String,
         val ocrStatus: String,
         val polygonJson: Any?,
+        val s3ImageUrl: String?,
     )
 
     data class ActiveIncidentInfo(
