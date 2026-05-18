@@ -48,7 +48,7 @@ export function loadSeed(): void {
   home1201.homePlanId = HOME_PLAN_ID
   home1201.floorPlanZoneId = 'zone-1'
   home1201.rpiDeviceId = 'RPI-MAC-AA:BB:CC:DD:EE:FF'
-  home1201.fireSensorSerial = 'FS-7F12-9933'
+  home1201.fireSensorSerial = 'FS-E83D-C182-29C4'
 
   // espNodes key: `${homeId}:${espNum}` — Sprint 6: 좌표는 HOME 도면 컨테이너 기준 0~1 정규화
   db.espNodes.set(`${TARGET_HOME}:1`, { espNum: 1, x: 0.25, y: 0.2, homeId: TARGET_HOME })

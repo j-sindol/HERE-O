@@ -935,7 +935,7 @@ function FireSensorSection({ home, onSaved }: { home: Home; onSaved: () => void 
             type="text"
             value={serial}
             onChange={(e) => setSerial(e.target.value)}
-            placeholder="FS-7F12-9933"
+            placeholder="FS-E83D-C182-29C4"
             disabled={saving}
             className="rounded border border-border-default bg-surface-base px-2 py-1 text-[14px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
           />
