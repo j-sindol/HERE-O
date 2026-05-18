@@ -1105,7 +1105,6 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 | WS | SUB | `/topic/fire-buildings` | 활성 이벤트 리스트 (주기 스냅샷) |
 | WS | SUB | `/topic/buildings/{id}/live` | 건물 세대 live 상태 배열 (주기 스냅샷) |
 | WS | SUB | `/topic/buildings/{id}/floor-plans` | OCR 결과 실시간 알림 (단발 이벤트) |
-| Admin | POST | `/admin/migrations/esp-coords-normalize?dryRun={true\|false}` | **Sprint 6 일회성**: ESP 좌표 0~1 정규화 마이그레이션. `local`/`dev` 프로파일 한정 노출. 운영 가이드: [`sprint6-esp-coords-migration-guide.md`](./sprint6-esp-coords-migration-guide.md) |
 
 ---
 
