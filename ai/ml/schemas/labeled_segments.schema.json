@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hereo.ai/schemas/collection/labeled_segments_v1.schema.json",
+  "title": "HERE:O Labeled Segment v1",
+  "description": "Post-processed training segment derived from immutable raw CSI and event sidecars. This artifact is reproducible and may be regenerated when segmentation rules change.",
+  "type": "object",
+  "additionalProperties": false,
+  "x-hereo-schema-version": "labeled_segments_v1",
+  "required": [
+    "schema_version",
+    "segment_id",
+    "label",
+    "tier",
+    "boundary_source",
+    "start_ts_ms",
+    "end_ts_ms",
+    "duration_ms",
+    "anchor_event_ids",
+    "raw_csi_refs",
+    "quality",
+    "exclude_reason",
+    "collection_mode",
+    "generated_at",
+    "rule_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "labeled_segments_v1"
+    },
+    "segment_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "vacant",
+        "vacant_changed",
+        "occupied_static",
+        "occupied_moving",
+        "entering",
+        "exiting",
+        "moving",
+        "breathing_normal",
+        "breathing_deep",
+        "breathing_hold",
+        "breathing_recovery",
+        "bad_segment",
+        "unknown"
+      ]
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "core",
+        "transition",
+        "excluded"
+      ]
+    },
+    "boundary_source": {
+      "type": "string",
+      "enum": [
+        "event_only",
+        "event+changepoint",
+        "rule_window"
+      ]
+    },
+    "start_ts_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "end_ts_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "anchor_event_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "raw_csi_refs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "start_offset",
+          "end_offset",
+          "frame_count"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "start_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "end_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "frame_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "quality": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "frame_count",
+        "max_gap_ms",
+        "mean_gap_ms",
+        "p95_gap_ms",
+        "tx_coverage",
+        "rx_coverage",
+        "active_links"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "good",
+            "sparse",
+            "gap_too_large",
+            "low_tx_coverage",
+            "low_rx_coverage",
+            "timesync_drift",
+            "bad_segment_marker",
+            "changepoint_mismatch",
+            "excluded_by_rule"
+          ]
+        },
+        "frame_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_gap_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "mean_gap_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "p95_gap_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "tx_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rx_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "active_links": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rpi_to_esp_delta_ms_p50": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rpi_to_esp_delta_ms_p95": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "timestamp_source_majority": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "rpi",
+            "esp",
+            "mixed",
+            null
+          ]
+        }
+      }
+    },
+    "exclude_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "collection_mode": {
+      "type": "string",
+      "enum": [
+        "baseline",
+        "static",
+        "dynamic",
+        "manual",
+        "unknown"
+      ]
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rule_version": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}
