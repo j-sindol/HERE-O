@@ -54,7 +54,7 @@ FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
 | `hereo/{home_id}/event/firealarm` | **화재경보기** → EC2 | 1 | 1회성 이벤트 | No | No |
 | `hereo/{home_id}/control/system` | EC2 → RPi | 1 | 모드 제어 명령 | No | No |
 | `hereo/{home_id}/control/baseline` | EC2 → RPi | 1 | Baseline 최종 값 | **Yes** | No |
-| `hereo/{home_id}/control/layout` | EC2 → RPi | 1 | 도면 + ESP 절대좌표 (분석용) | **Yes** | No |
+| `hereo/{home_id}/control/layout` | EC2 → RPi | 1 | 도면 + ESP 좌표 (Sprint 6: HOME 정규화 0~1, polygon 비어있음). 현재 RPi 미사용 — §1.7 노트 | **Yes** | No |
 | `hereo/{home_id}/control/esp/on` | EC2 → RPi | 1 | ESP 하드웨어 전원 켜기 명령 | No | No |
 | `hereo/device/{serial}/home-assignment` | EC2 → 디바이스 | 1 | 시리얼 → home_id 매핑 | **Yes** | No |
 
@@ -125,12 +125,12 @@ FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
 }
 ```
 
-- `x`, `y`: 사람의 **도면 절대 좌표**, 단위는 **미터(m)**
-- RPi는 [1.7] `control/layout` 토픽으로 받은 **ESP 절대좌표·도면 정보**를 사용해 사람 위치를 절대좌표로 산출 후 송신
+- `x`, `y`: 사람의 위치 좌표 — **Sprint 6 이전**: 도면 절대 좌표(미터). **Sprint 6 이후 (RPi/EMB 호환성 검토 후 적용)**: HOME 도면 컨테이너 기준 정규화 0~1
+- RPi는 [1.7] `control/layout` 토픽으로 받은 **ESP 좌표·도면 정보**를 사용해 사람 위치를 산출 후 송신
 
-> 💡 **방 단위 enum 변환(`zoneId`, `label`)은 서버 책임**. 서버가 도면 polygon 포함 판정으로 좌표를 어느 방인지 매핑하여 FE에 전달.
+> 💡 **방 단위 enum 변환(`zoneId`, `label`)은 서버 책임**. 서버가 도면 polygon 포함 판정으로 좌표를 어느 방인지 매핑하여 FE에 전달. Sprint 6 이후 HOME polygon 이 사라지면 본 enum 변환의 의미가 약해지므로 별도 정책 필요.
 
-### 예시
+### 예시 (Sprint 6 이후, 정규화 좌표)
 
 ```json
 {
@@ -138,8 +138,8 @@ FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
   "person_count": 2,
   "status": "STABLE",
   "location_zone": [
-    { "x": 4.6, "y": 2.3 },
-    { "x": 1.2, "y": 3.8 }
+    { "x": 0.4, "y": 0.55 },
+    { "x": 0.65, "y": 0.3 }
   ],
   "alive_node": [1, 3, 4],
   "timestamp": "2026-04-22T15:30:00.123Z"
@@ -325,7 +325,7 @@ RuView 프로젝트의 `FieldNormalMode`(`ADR-030`, `field_model.rs`) 구조를 
 
 ## 1.7 [Down] Control — Layout
 
-서버가 **도면 polygon + ESP 노드 절대좌표**를 RPi에 배포. RPi는 이 정보로 사람 위치를 도면 절대좌표로 산출하여 occupancy 발신에 사용.
+서버가 **도면 + ESP 노드 좌표**를 RPi에 배포. RPi는 이 정보로 사람 위치를 산출하여 occupancy 발신에 사용.
 
 - **Topic**: `hereo/{home_id}/control/layout`
 - **QoS**: 1
@@ -344,15 +344,24 @@ RuView 프로젝트의 `FieldNormalMode`(`ADR-030`, `field_model.rs`) 구조를 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `home_id` | string | ✔ | 세대 ID |
-| `floor_plan` | object | ✔ | 도면 polygon 정보 (HOME 카테고리 OCR 결과) |
-| `floor_plan.polygon_json` | object | ✔ | OCR 결과 polygon JSON (STR/SPA) |
+| `floor_plan` | object | ✔ | 도면 polygon 정보. **Sprint 6 이후 HOME 카테고리는 OCR 우회로 polygon 산출이 없어, 본 필드는 빈 객체(`{}`) 로 발신됨** |
+| `floor_plan.polygon_json` | object | ✔ | OCR 결과 polygon JSON (STR/SPA). Sprint 6 이후 HOME plan 에서는 빈 객체 |
 | `esp_nodes` | array\<object> | ✔ | ESP 노드 정보 배열 |
 | `esp_nodes[].esp_num` | integer | ✔ | ESP 노드 번호 (occupancy의 `alive_node`와 동일 ID 체계) |
-| `esp_nodes[].x` | number | ✔ | 도면 절대 x (미터) |
-| `esp_nodes[].y` | number | ✔ | 도면 절대 y (미터) |
+| `esp_nodes[].x` | number | ✔ | HOME 도면 컨테이너 기준 정규화 x (0~1, **Sprint 6**) |
+| `esp_nodes[].y` | number | ✔ | HOME 도면 컨테이너 기준 정규화 y (0~1, **Sprint 6**) |
 | `updated_at` | string (ISO 8601) | ✔ | 발신 시각 |
 
-### RPi 처리
+> ℹ️ **Sprint 6 호환성 노트**
+>
+> Sprint 6 이전: `polygon_json` 채워짐, ESP `x/y` 는 도면 절대 좌표(미터).
+> Sprint 6 이후: `polygon_json` 빈 객체, ESP `x/y` 는 정규화 0~1.
+>
+> 현재 RPi 펌웨어는 본 토픽의 좌표/도면 정보를 사람 위치 산출에 사용하지 않으므로 **운영 영향은 없는 것으로 확인됨** (2026-05-18, EMB 측 확인 기준). 메시지 자체는 호환성을 위해 retained 발신을 유지함.
+>
+> 향후 RPi 측에서 본 좌표를 다시 활용하게 된다면, 정규화 0~1 의미로 동작하도록 EMB 와 사전 협의 필요.
+
+### RPi 처리 (이전 동작 — Sprint 6 호환성 검토 대상)
 
 1. 토픽 구독 유지 (재연결 시 자동 재수신)
 2. 수신 즉시 로컬 저장 (파일 또는 SQLite)
@@ -367,12 +376,12 @@ RuView 프로젝트의 `FieldNormalMode`(`ADR-030`, `field_model.rs`) 구조를 
 {
   "home_id": "HOME-101-1201",
   "floor_plan": {
-    "polygon_json": { /* STR/SPA polygon JSON */ }
+    "polygon_json": {}
   },
   "esp_nodes": [
-    { "esp_num": 1, "x": 1.2, "y": 0.8 },
-    { "esp_num": 2, "x": 4.5, "y": 1.4 },
-    { "esp_num": 3, "x": 0.8, "y": 4.1 }
+    { "esp_num": 1, "x": 0.25, "y": 0.2 },
+    { "esp_num": 2, "x": 0.75, "y": 0.3 },
+    { "esp_num": 3, "x": 0.4, "y": 0.75 }
   ],
   "updated_at": "2026-04-22T11:00:00.000Z"
 }
@@ -871,9 +880,9 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 |---|---|---|
 | `floor_plan_id` | integer/UUID | DB의 도면 레코드 ID |
 | `building_id` | integer/UUID | 건물 ID |
-| `category` | string enum | 도면 종류 — `"FLOOR"` (층 도면) / `"HOME"` (집 도면) |
+| `category` | string enum | 도면 종류 — `"FLOOR"` (층 도면) / `"HOME"` (집 도면). **Sprint 6 이후 BE 는 HOME 카테고리에 대해 본 메시지를 발행하지 않음** (OCR 우회). 추후 AI 전처리 이미지 산출이 도입되면 다시 활성화 예정 — [`sprint6-home-plan-preprocessed-image-handoff.md`](./sprint6-home-plan-preprocessed-image-handoff.md) 참고 |
 | `s3_image_key` | string | S3 원본 이미지 오브젝트 키 |
-| `s3_image_url` | string | S3 pre-signed GET URL (유효 10분) — GPU 가 이 URL 로 이미지 다운로드 |
+| `s3_image_url` | string | S3 pre-signed GET URL (Sprint 6: **유효 7일**) — GPU 가 이 URL 로 이미지 다운로드 |
 | `requested_at` | string | UTC 타임스탬프 |
 
 > **GPU → S3 접근**: `s3_image_url` 은 서명된 임시 URL 이므로 GPU 서버에 AWS 자격증명이 없어도 HTTP GET 으로 이미지를 내려받을 수 있다. CORS 는 브라우저 전용 제한이라 서버-to-서버 요청에는 무관.

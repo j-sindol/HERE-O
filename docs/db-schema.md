@@ -201,8 +201,8 @@ CREATE TABLE fire_sensor (
 |---|---|---|---|
 | `home_id` | VARCHAR(50) | PK 일부, FK → `home`, NOT NULL | |
 | `esp_num` | INTEGER | PK 일부, NOT NULL | 디바이스가 MQTT로 보내는 숫자 ID. 세대 내 고유 |
-| `x` | NUMERIC(10, 4) | NOT NULL | 집 도면 로컬 x |
-| `y` | NUMERIC(10, 4) | NOT NULL | 집 도면 로컬 y |
+| `x` | NUMERIC(10, 4) | NOT NULL | HOME 도면 컨테이너 기준 정규화 x (0~1, Sprint 6) |
+| `y` | NUMERIC(10, 4) | NOT NULL | HOME 도면 컨테이너 기준 정규화 y (0~1, Sprint 6) |
 | `registered_at` | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() | |
 | `updated_at` | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() | 좌표 수정 시 갱신 |
 | `last_seen_at` | TIMESTAMPTZ | NULL | occupancy `alive_node` 최종 포함 시각 |
@@ -372,7 +372,7 @@ CREATE UNIQUE INDEX uq_incident_active_per_building
 | `snapshot_at` | TIMESTAMPTZ | NOT NULL | |
 | `person_count` | INTEGER | NOT NULL | |
 | `vital_status` | VARCHAR(20) | NOT NULL, CHECK (`STABLE`/`WEAK`/`NONE`/`UNKNOWN`) | |
-| `person_positions` | JSONB | NOT NULL | `[{zoneId, label, x, y, confidence}]` 절대좌표 |
+| `person_positions` | JSONB | NOT NULL | `[{zoneId, label, x, y, confidence}]` — `x`, `y` 는 HOME 도면 컨테이너 기준 정규화 (0~1, Sprint 6) |
 | `alive_node_esp_nums` | INTEGER[] | NOT NULL | 디바이스 원본 `alive_node` |
 
 ```sql
