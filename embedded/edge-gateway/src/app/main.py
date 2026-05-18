@@ -20,7 +20,9 @@ except Exception as _be_exc:
 
 from core.config import (
     BASELINE_MIN_ALIVE_NODES,
+    BASELINE_NODE_WAIT_POLL_S,
     BASELINE_NODE_WAIT_TIMEOUT_S,
+    BASELINE_READY_STABLE_S,
     COLLECTION_UI_ENABLED,
     FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
@@ -642,14 +644,38 @@ async def _wait_for_baseline_alive_nodes(
     deadline = loop.time() + BASELINE_NODE_WAIT_TIMEOUT_S
     next_log_at = 0.0
     last_nodes: list = []
+    stable_since: float | None = None
+    stable_macs: tuple[str, ...] = ()
 
     while True:
         nodes = _paired_alive_nodes_for_switching(registry)
         last_nodes = nodes
-        if len(nodes) >= required:
-            return nodes
-
         now = loop.time()
+        if len(nodes) >= required:
+            current_macs = tuple(sorted(node.mac for node in nodes))
+            if BASELINE_READY_STABLE_S <= 0:
+                return nodes
+            if stable_since is None or current_macs != stable_macs:
+                stable_since = now
+                stable_macs = current_macs
+                log.info(
+                    "baseline ESP readiness candidate: alive=%d/%d stable_for=0.0s required_stable=%.1fs",
+                    len(nodes),
+                    required,
+                    BASELINE_READY_STABLE_S,
+                )
+            elif now - stable_since >= BASELINE_READY_STABLE_S:
+                log.info(
+                    "baseline ESP readiness stable: alive=%d/%d stable_for=%.1fs",
+                    len(nodes),
+                    required,
+                    now - stable_since,
+                )
+                return nodes
+        else:
+            stable_since = None
+            stable_macs = ()
+
         if now >= deadline:
             return last_nodes
 
@@ -662,7 +688,7 @@ async def _wait_for_baseline_alive_nodes(
             )
             next_log_at = now + 5.0
 
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(BASELINE_NODE_WAIT_POLL_S)
 
 
 def _assign_roles(registry: NodeRegistry, role_controller: RoleController):
