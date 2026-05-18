@@ -64,6 +64,12 @@ uv run python -m ml.train.train_real_csi_baseline `
   --events C:\tmp\hereo_real_csi\20260518\events.jsonl `
   --task m1 `
   --output-dir C:\tmp\hereo_real_csi\baseline_m1
+
+uv run python -m ml.reports.real_csi_visual_report `
+  --windows-csv C:\tmp\hereo_real_csi\20260518\windows_20260518_full.csv `
+  --raw-dir C:\tmp\hereo_real_csi\20260518 `
+  --baseline-dir reports\real_csi_baseline_20260518 `
+  --output-dir reports\real_csi_baseline_20260518\visual
 ```
 
 ## Evaluation Rule

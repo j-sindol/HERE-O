@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import pickle
 from pathlib import Path
@@ -34,8 +35,9 @@ NON_FEATURE_COLUMNS = {
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train first real CSI tabular baseline")
-    parser.add_argument("--raw-dir", required=True, type=Path)
-    parser.add_argument("--events", required=True, type=Path)
+    parser.add_argument("--raw-dir", type=Path)
+    parser.add_argument("--events", type=Path)
+    parser.add_argument("--windows-csv", type=Path, help="Use precomputed window features instead of scanning raw JSONL")
     parser.add_argument("--task", choices=["m1", "m3"], default="m1")
     parser.add_argument("--output-dir", type=Path, default=Path("reports/real_csi_baseline"))
     parser.add_argument("--window-seconds", type=float, default=10.0)
@@ -44,16 +46,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-frames", type=int, default=20)
     args = parser.parse_args(argv)
 
-    result = train_baseline(
-        raw_dir=args.raw_dir,
-        events_path=args.events,
-        task=args.task,
-        output_dir=args.output_dir,
-        window_seconds=args.window_seconds,
-        stride_seconds=args.stride_seconds,
-        warmup_seconds=args.warmup_seconds,
-        min_frames=args.min_frames,
-    )
+    if args.windows_csv is not None:
+        result = train_baseline_from_rows(
+            rows=_read_window_csv(args.windows_csv),
+            task=args.task,
+            output_dir=args.output_dir,
+            metadata={
+                "windows_csv": str(args.windows_csv),
+                "window_seconds": args.window_seconds,
+                "stride_seconds": args.stride_seconds,
+                "warmup_seconds": args.warmup_seconds,
+                "min_frames": args.min_frames,
+            },
+        )
+    else:
+        if args.raw_dir is None or args.events is None:
+            parser.error("--raw-dir and --events are required unless --windows-csv is provided")
+        result = train_baseline(
+            raw_dir=args.raw_dir,
+            events_path=args.events,
+            task=args.task,
+            output_dir=args.output_dir,
+            window_seconds=args.window_seconds,
+            stride_seconds=args.stride_seconds,
+            warmup_seconds=args.warmup_seconds,
+            min_frames=args.min_frames,
+        )
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
@@ -78,22 +96,41 @@ def train_baseline(
         warmup_seconds=warmup_seconds,
         min_frames=min_frames,
     )
+    return train_baseline_from_rows(
+        rows=rows,
+        task=task,
+        output_dir=output_dir,
+        metadata={
+            "raw_dir": str(raw_dir),
+            "events": str(events_path),
+            "window_seconds": window_seconds,
+            "stride_seconds": stride_seconds,
+            "warmup_seconds": warmup_seconds,
+            "min_frames": min_frames,
+        },
+    )
+
+
+def train_baseline_from_rows(
+    *,
+    rows: list[dict[str, Any]],
+    task: str,
+    output_dir: Path,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     rows = _filter_rows_for_task(rows, task)
     X, y, groups, feature_names = _rows_to_matrix(rows, task)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     report: dict[str, Any] = {
         "task": task,
-        "raw_dir": str(raw_dir),
-        "events": str(events_path),
-        "window_seconds": window_seconds,
-        "stride_seconds": stride_seconds,
-        "warmup_seconds": warmup_seconds,
         "row_count": int(len(rows)),
         "session_count": int(len(set(groups.tolist()))) if groups.size else 0,
         "feature_count": int(len(feature_names)),
         "classes": sorted(int(v) for v in set(y.tolist())) if y.size else [],
     }
+    if metadata:
+        report.update(metadata)
 
     if _insufficient_for_train(y, groups):
         report["status"] = "insufficient_data"
@@ -144,14 +181,14 @@ def train_baseline(
 
 def _filter_rows_for_task(rows: list[dict[str, Any]], task: str) -> list[dict[str, Any]]:
     if task == "m1":
-        return [row for row in rows if row.get("occupancy_label") is not None]
+        return [row for row in rows if _optional_int_like(row.get("occupancy_label")) is not None]
     if task == "m3":
         return [
             row
             for row in rows
-            if row.get("occupancy_label") == 1
+            if _optional_int_like(row.get("occupancy_label")) == 1
             and row.get("location_schema") == "door_wall"
-            and row.get("location_label") is not None
+            and _optional_int_like(row.get("location_label")) is not None
         ]
     raise ValueError(task)
 
@@ -166,9 +203,35 @@ def _rows_to_matrix(rows: list[dict[str, Any]], task: str) -> tuple[np.ndarray, 
     )
     feature_names = sorted(set(feature_names))
     X = np.asarray([[float(row.get(name, 0.0) or 0.0) for name in feature_names] for row in rows], dtype=np.float64)
-    y = np.asarray([int(row[label_col]) for row in rows], dtype=np.int64)
+    y = np.asarray([int(_optional_int_like(row[label_col])) for row in rows], dtype=np.int64)
     groups = np.asarray([str(row["session_id"]) for row in rows], dtype=object)
     return X, y, groups, feature_names
+
+
+def _read_window_csv(path: Path) -> list[dict[str, Any]]:
+    with path.open("r", encoding="utf-8", newline="") as f:
+        return [{key: _coerce_csv_value(value) for key, value in row.items()} for row in csv.DictReader(f)]
+
+
+def _coerce_csv_value(value: str | None) -> Any:
+    if value is None or value == "":
+        return None
+    try:
+        as_int = int(value)
+    except ValueError:
+        pass
+    else:
+        return as_int
+    try:
+        return float(value)
+    except ValueError:
+        return value
+
+
+def _optional_int_like(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    return int(value)
 
 
 def _insufficient_for_train(y: np.ndarray, groups: np.ndarray) -> bool:

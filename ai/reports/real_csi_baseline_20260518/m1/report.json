@@ -1,0 +1,64 @@
+{
+  "task": "m1",
+  "row_count": 1450,
+  "session_count": 10,
+  "feature_count": 286,
+  "classes": [
+    0,
+    1
+  ],
+  "windows_csv": "C:\\tmp\\hereo_real_csi\\20260518\\windows_20260518_full.csv",
+  "window_seconds": 10.0,
+  "stride_seconds": 5.0,
+  "warmup_seconds": 5.0,
+  "min_frames": 20,
+  "status": "trained",
+  "train_rows": 1151,
+  "test_rows": 299,
+  "test_sessions": [
+    "20260517T232207Z-b323736b",
+    "20260518T025524Z-fe599eb7",
+    "20260518T034022Z-81b8f1ca"
+  ],
+  "balanced_accuracy": 0.736439393939394,
+  "f1_macro": 0.7076815642458101,
+  "dummy_balanced_accuracy": 0.5,
+  "dummy_f1_macro": 0.24874371859296482,
+  "confusion_matrix": [
+    [
+      78,
+      21
+    ],
+    [
+      63,
+      137
+    ]
+  ],
+  "classification_report": {
+    "0": {
+      "precision": 0.5531914893617021,
+      "recall": 0.7878787878787878,
+      "f1-score": 0.65,
+      "support": 99.0
+    },
+    "1": {
+      "precision": 0.8670886075949367,
+      "recall": 0.685,
+      "f1-score": 0.7653631284916201,
+      "support": 200.0
+    },
+    "accuracy": 0.7190635451505016,
+    "macro avg": {
+      "precision": 0.7101400484783194,
+      "recall": 0.736439393939394,
+      "f1-score": 0.7076815642458101,
+      "support": 299.0
+    },
+    "weighted avg": {
+      "precision": 0.763156116942461,
+      "recall": 0.7190635451505016,
+      "f1-score": 0.7271659722351975,
+      "support": 299.0
+    }
+  }
+}

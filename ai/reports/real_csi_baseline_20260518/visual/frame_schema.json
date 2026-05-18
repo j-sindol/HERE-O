@@ -1,0 +1,100 @@
+{
+  "source_file": "C:\\tmp\\hereo_real_csi\\20260518\\csi_stream_0023.jsonl",
+  "line": 1,
+  "top_level_keys": [
+    "csi",
+    "device_serial",
+    "esp_timestamp",
+    "esp_timestamp_ms",
+    "freq_mhz",
+    "fs_hz",
+    "home_id",
+    "link_id",
+    "mode",
+    "n_antennas",
+    "node_id",
+    "noise_floor",
+    "room_id",
+    "rpi_received_at",
+    "rpi_received_at_ms",
+    "rpi_to_esp_delta_ms",
+    "rssi",
+    "run_id",
+    "rx_antenna_index",
+    "rx_esp_num",
+    "rx_mac",
+    "seq",
+    "timestamp",
+    "timestamp_ms",
+    "timestamp_source",
+    "tx_esp_num",
+    "tx_mac"
+  ],
+  "sample_values": {
+    "timestamp_ms": 1779059179056,
+    "timestamp": "2026-05-17T23:06:19.056Z",
+    "timestamp_source": "esp",
+    "esp_timestamp_ms": 1779059179056,
+    "esp_timestamp": "2026-05-17T23:06:19.056Z",
+    "rpi_received_at_ms": 1779059179074,
+    "rpi_received_at": "2026-05-17T23:06:19.074Z",
+    "rpi_to_esp_delta_ms": 18,
+    "run_id": "HOME-206-0104_20260518_service_raw_01",
+    "room_id": "HOME-206-0104",
+    "node_id": "RPI-MAC-d8:3a:dd:e9:2d:84",
+    "device_serial": "RPI-MAC-d8:3a:dd:e9:2d:84",
+    "home_id": "HOME-206-0104",
+    "mode": "BASELINE_LEARNING",
+    "link_id": "tx01-rx06",
+    "tx_esp_num": 1,
+    "rx_esp_num": 6,
+    "tx_mac": "1c:db:d4:9d:9d:10",
+    "rx_mac": "1c:db:d4:9d:91:5c",
+    "fs_hz": 20.0,
+    "seq": 127,
+    "rssi": -50,
+    "noise_floor": 0,
+    "freq_mhz": 2437,
+    "rx_antenna_index": 0,
+    "n_antennas": 1
+  },
+  "csi": {
+    "format": "complex_iq",
+    "subcarrier_rows": 128,
+    "row_width": 2,
+    "first_values": [
+      [
+        0,
+        0
+      ],
+      [
+        -10,
+        0
+      ],
+      [
+        -12,
+        -1
+      ],
+      [
+        -12,
+        -1
+      ],
+      [
+        -13,
+        -1
+      ],
+      [
+        -13,
+        0
+      ],
+      [
+        -15,
+        0
+      ],
+      [
+        -16,
+        1
+      ]
+    ]
+  }
+}

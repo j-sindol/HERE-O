@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>HERE:O Real CSI Baseline Visual Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; margin: 32px; line-height: 1.45; }
+    h1, h2 { margin-top: 28px; }
+    code, pre { background: #f1f5f9; padding: 2px 4px; border-radius: 4px; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0 20px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px; vertical-align: top; }
+    th { background: #e2e8f0; text-align: left; }
+    img { max-width: 100%; border: 1px solid #cbd5e1; margin: 8px 0 24px; }
+    .meta { color: #475569; }
+  </style>
+</head>
+<body>
+  <h1>HERE:O Real CSI Baseline Visual Report</h1>
+  <p class="meta">Windows CSV: <code>C:\tmp\hereo_real_csi\20260518\windows_20260518_full.csv</code></p>
+  <p class="meta">Raw dir: <code>C:\tmp\hereo_real_csi\20260518</code></p>
+  <p class="meta">Baseline dir: <code>reports\real_csi_baseline_20260518</code></p>
+
+  <h2>1. Frame Data Format</h2>
+  <p>Raw CSI frame is a JSONL record. The CSI payload uses <code>complex_iq</code>, where each subcarrier is stored as <code>[I, Q]</code>.</p>
+  <table><thead><tr><th>field</th><th>sample</th></tr></thead><tbody><tr><td><code>source_file</code></td><td>C:\tmp\hereo_real_csi\20260518\csi_stream_0023.jsonl</td></tr>
+<tr><td><code>top_level_keys</code></td><td>csi, device_serial, esp_timestamp, esp_timestamp_ms, freq_mhz, fs_hz, home_id, link_id, mode, n_antennas, node_id, noise_floor, room_id, rpi_received_at, rpi_received_at_ms, rpi_to_esp_delta_ms, rssi, run_id, rx_antenna_index, rx_esp_num, rx_mac, seq, timestamp, timestamp_ms, timestamp_source, tx_esp_num, tx_mac</td></tr>
+<tr><td><code>csi.format</code></td><td>complex_iq</td></tr>
+<tr><td><code>csi.subcarrier_rows</code></td><td>128</td></tr>
+<tr><td><code>csi.row_width</code></td><td>2</td></tr>
+<tr><td><code>csi.first_values</code></td><td>[[0, 0], [-10, 0], [-12, -1], [-12, -1], [-13, -1], [-13, 0], [-15, 0], [-16, 1]]</td></tr></tbody></table>
+  <p>Full sample JSON summary: <a href="frame_schema.json">frame_schema.json</a></p>
+
+  <h2>2. Empty vs Occupied Data Difference</h2>
+  <p>These plots compare labelled 10s windows. They are feature-level views, not final model proof.</p>
+  <img src="figures/label_distribution.png" alt="Label distribution">
+  <img src="figures/occupancy_core_features.png" alt="Core feature boxplots">
+  <img src="figures/occupancy_top_feature_differences.png" alt="Top feature differences">
+  <h3>Top normalized differences</h3>
+  <table><thead><tr><th>feature</th><th>empty mean</th><th>occupied mean</th><th>normalized diff</th></tr></thead><tbody><tr><td><code>link_tx06-rx02_rssi_mean</code></td><td>-44.4259</td><td>-46.4529</td><td>-1.1243</td></tr>
+<tr><td><code>link_tx07-rx03_rssi_mean</code></td><td>-28.7473</td><td>-30.5106</td><td>-1.0194</td></tr>
+<tr><td><code>link_tx03-rx08_rssi_mean</code></td><td>-33.4736</td><td>-34.4569</td><td>-0.9645</td></tr>
+<tr><td><code>link_tx03-rx05_amp_mean</code></td><td>10.8928</td><td>13.1999</td><td>0.9062</td></tr>
+<tr><td><code>link_tx08-rx03_rssi_mean</code></td><td>-30.1319</td><td>-31.4992</td><td>-0.8950</td></tr>
+<tr><td><code>link_tx03-rx06_rssi_mean</code></td><td>-41.8924</td><td>-40.7490</td><td>0.8506</td></tr>
+<tr><td><code>link_tx02-rx06_rssi_mean</code></td><td>-45.4475</td><td>-46.9342</td><td>-0.8208</td></tr>
+<tr><td><code>link_tx05-rx06_rssi_mean</code></td><td>-31.6882</td><td>-32.6298</td><td>-0.7546</td></tr>
+<tr><td><code>link_tx03-rx07_rssi_mean</code></td><td>-54.4897</td><td>-56.3511</td><td>-0.7466</td></tr>
+<tr><td><code>link_tx05-rx01_rssi_mean</code></td><td>-24.1219</td><td>-25.0890</td><td>-0.7439</td></tr>
+<tr><td><code>link_tx03-rx05_frame_count</code></td><td>18.4783</td><td>38.2113</td><td>0.6971</td></tr>
+<tr><td><code>link_tx03-rx04_rssi_mean</code></td><td>-29.6646</td><td>-30.4527</td><td>-0.6815</td></tr>
+<tr><td><code>link_tx03-rx05_rssi_mean</code></td><td>-67.0412</td><td>-65.3595</td><td>0.6621</td></tr>
+<tr><td><code>link_tx01-rx07_rssi_mean</code></td><td>-56.6116</td><td>-54.6280</td><td>0.6128</td></tr>
+<tr><td><code>link_tx05-rx08_rssi_mean</code></td><td>-30.8141</td><td>-30.0432</td><td>0.5969</td></tr>
+<tr><td><code>link_tx06-rx03_rssi_mean</code></td><td>-36.1215</td><td>-34.3944</td><td>0.5951</td></tr>
+<tr><td><code>link_tx07-rx01_rssi_mean</code></td><td>-33.9193</td><td>-32.7793</td><td>0.5949</td></tr>
+<tr><td><code>link_tx03-rx05_zero_ratio_mean</code></td><td>0.1810</td><td>0.1746</td><td>-0.5835</td></tr>
+<tr><td><code>link_tx05-rx03_rssi_mean</code></td><td>-42.3838</td><td>-40.0330</td><td>0.5804</td></tr>
+<tr><td><code>link_tx07-rx02_rssi_mean</code></td><td>-43.0942</td><td>-42.2106</td><td>0.5572</td></tr></tbody></table>
+
+  <h2>3. Model Prediction Result Graphs</h2>
+  <p>Predictions use the existing session-disjoint split from the baseline trainer. Each graph is based on held-out sessions only.</p>
+  
+  <h3>M1</h3>
+  <p>Prediction CSV: <a href="m1_predictions.csv">m1_predictions.csv</a></p>
+  <img src="figures/m1_confusion_matrix.png" alt="m1 confusion matrix">
+  <img src="figures/m1_prediction_timeline.png" alt="m1 prediction timeline">
+  <img src="figures/m1_probability_histogram.png" alt="m1 probability histogram">
+
+
+  <h3>M3</h3>
+  <p>Prediction CSV: <a href="m3_predictions.csv">m3_predictions.csv</a></p>
+  <img src="figures/m3_confusion_matrix.png" alt="m3 confusion matrix">
+  <img src="figures/m3_prediction_timeline.png" alt="m3 prediction timeline">
+  <img src="figures/m3_probability_histogram.png" alt="m3 probability histogram">
+
+</body>
+</html>
