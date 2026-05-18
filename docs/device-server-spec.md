@@ -54,7 +54,7 @@ FE ↔ Server API는 별도 문서(`docs/api-spec.md`)에서 다룹니다.
 | `hereo/{home_id}/event/firealarm` | **화재경보기** → EC2 | 1 | 1회성 이벤트 | No | No |
 | `hereo/{home_id}/control/system` | EC2 → RPi | 1 | 모드 제어 명령 | No | No |
 | `hereo/{home_id}/control/baseline` | EC2 → RPi | 1 | Baseline 최종 값 | **Yes** | No |
-| `hereo/{home_id}/control/layout` | EC2 → RPi | 1 | 도면 + ESP 좌표 (Sprint 6: HOME 정규화 0~1, polygon 비어있음 — §1.7 호환성 노트 참고) | **Yes** | No |
+| `hereo/{home_id}/control/layout` | EC2 → RPi | 1 | 도면 + ESP 좌표 (Sprint 6: HOME 정규화 0~1, polygon 비어있음). 현재 RPi 미사용 — §1.7 노트 | **Yes** | No |
 | `hereo/{home_id}/control/esp/on` | EC2 → RPi | 1 | ESP 하드웨어 전원 켜기 명령 | No | No |
 | `hereo/device/{serial}/home-assignment` | EC2 → 디바이스 | 1 | 시리얼 → home_id 매핑 | **Yes** | No |
 
@@ -352,19 +352,14 @@ RuView 프로젝트의 `FieldNormalMode`(`ADR-030`, `field_model.rs`) 구조를 
 | `esp_nodes[].y` | number | ✔ | HOME 도면 컨테이너 기준 정규화 y (0~1, **Sprint 6**) |
 | `updated_at` | string (ISO 8601) | ✔ | 발신 시각 |
 
-> ⚠️ **Sprint 6 호환성 이슈 (RPi/EMB 협의 필요)**
+> ℹ️ **Sprint 6 호환성 노트**
 >
 > Sprint 6 이전: `polygon_json` 채워짐, ESP `x/y` 는 도면 절대 좌표(미터).
 > Sprint 6 이후: `polygon_json` 빈 객체, ESP `x/y` 는 정규화 0~1.
 >
-> 이미 RPi 가 이전 의미로 동작 중이라면 **occupancy 위치 산출 결과가 잘못 나올 수 있음.**
-> 다음 중 한 가지로 호환성을 맞춰야 함 (이번 sprint 범위 밖, 추후 작업):
+> 현재 RPi 펌웨어는 본 토픽의 좌표/도면 정보를 사람 위치 산출에 사용하지 않으므로 **운영 영향은 없는 것으로 확인됨** (2026-05-18, EMB 측 확인 기준). 메시지 자체는 호환성을 위해 retained 발신을 유지함.
 >
-> 1. RPi 측 코드에서 정규화 0~1 좌표로 동작 변경 (EMB 팀 작업)
-> 2. BE 가 `ControlLayoutPublisher.publish` 발신 시점에 별도의 절대 단위(예: 표준 1.0m × 1.0m 가상 도면) 기준으로 다시 환산 — HOME polygon 이 사라진 환경에서는 표준 단위를 새로 정의 필요
-> 3. `control/layout` 메시지 자체를 폐기하고 사람 위치 산출 책임을 서버로 회수
->
-> 임시 권장 (sprint 6 머지 직후): HOME 도면 이미지 기반 운영 모드에서는 RPi 의 사람 위치 산출이 의미가 약해지므로, 운영 환경에 sprint 6 변경 배포 전 EMB 팀과 위 옵션 확정 권장.
+> 향후 RPi 측에서 본 좌표를 다시 활용하게 된다면, 정규화 0~1 의미로 동작하도록 EMB 와 사전 협의 필요.
 
 ### RPi 처리 (이전 동작 — Sprint 6 호환성 검토 대상)
 
