@@ -142,8 +142,8 @@ CREATE TABLE fire_sensor (
 CREATE TABLE esp_node (
     home_id         VARCHAR(50) NOT NULL,
     esp_num         INT NOT NULL COMMENT '디바이스가 MQTT로 보내는 숫자 ID. 세대 내 고유',
-    x               DECIMAL(10, 4) NOT NULL COMMENT '집 도면 로컬 x (m)',
-    y               DECIMAL(10, 4) NOT NULL COMMENT '집 도면 로컬 y (m)',
+    x               DECIMAL(10, 4) NOT NULL COMMENT 'HOME 도면 컨테이너 기준 정규화 x (0~1, Sprint 6)',
+    y               DECIMAL(10, 4) NOT NULL COMMENT 'HOME 도면 컨테이너 기준 정규화 y (0~1, Sprint 6)',
     registered_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen_at    DATETIME NULL COMMENT 'occupancy alive_node 최종 포함',
@@ -220,7 +220,7 @@ CREATE TABLE incident_occupancy_snapshot (
     person_count            INT NOT NULL,
     vital_status            VARCHAR(20) NOT NULL
                               CHECK (vital_status IN ('STABLE', 'WEAK', 'NONE', 'UNKNOWN')),
-    person_positions        JSON NOT NULL COMMENT '[{zoneId, label, x, y, confidence}] 절대좌표',
+    person_positions        JSON NOT NULL COMMENT '[{zoneId, label, x, y, confidence}] — x, y 는 HOME 도면 정규화 (0~1, Sprint 6)',
     alive_node_esp_nums     JSON NOT NULL COMMENT '디바이스 원본 alive_node (PG INTEGER[] → JSON 배열)',
     CONSTRAINT fk_snapshot_incident
         FOREIGN KEY (incident_id) REFERENCES incident(incident_id) ON DELETE CASCADE,

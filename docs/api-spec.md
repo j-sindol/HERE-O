@@ -213,19 +213,19 @@ Response `204 No Content`
           "homePlanRef": "HP-101-A",
           "floorPlanZoneId": "zone-3",
           "rpi": { "rpiDeviceId": "RPI-MAC-AA:BB:CC:DD:EE:FF" },
-          "fireSensor": { "serialNumber": "FS-AA:BB:CC:DD:EE:FF" },
+          "fireSensor": { "serialNumber": "FS-E83D-C182-29C4" },
           "espNodes": [
-            { "espNum": 1, "x": 1.2, "y": 0.8 },
-            { "espNum": 2, "x": 4.5, "y": 1.4 }
+            { "espNum": 1, "x": 0.25, "y": 0.2 },
+            { "espNum": 2, "x": 0.75, "y": 0.3 }
           ],
           "liveState": {
             "personCount": 2,
             "status": "STABLE",
             "personPositions": [
-              { "zoneId": "living-room", "label": "거실", "x": 1.6, "y": 2.1, "confidence": 0.91 }
+              { "zoneId": "living-room", "label": "거실", "x": 0.4, "y": 0.55, "confidence": 0.91 }
             ],
             "aliveEspNodes": [
-              { "espNum": 1, "x": 1.2, "y": 0.8, "lastSeenAt": "2026-04-23T14:25:07.000Z" }
+              { "espNum": 1, "x": 0.25, "y": 0.2, "lastSeenAt": "2026-04-23T14:25:07.000Z" }
             ],
             "lastSignalAt": "2026-04-23T14:25:08.000Z"
           }
@@ -248,7 +248,9 @@ Response `204 No Content`
       "floorPlanId": 401,
       "category": "FLOOR",
       "typeCode": "B",
-      "polygonJson": { /* OCR STR/SPA 결과 */ }
+      "ocrStatus": "DONE",
+      "polygonJson": { /* OCR STR/SPA 결과 */ },
+      "s3ImageUrl": "https://s3.../floor_plans/401/plan.png?..."
     }
   },
   "homePlans": {
@@ -256,11 +258,18 @@ Response `204 No Content`
       "floorPlanId": 501,
       "category": "HOME",
       "typeCode": "A",
-      "polygonJson": { /* OCR STR/SPA 결과 */ }
+      "ocrStatus": "DONE",
+      "polygonJson": null,
+      "s3ImageUrl": "https://s3.../floor_plans/501/plan.png?..."
     }
   }
 }
 ```
+
+> **Sprint 6 변경**:
+> - `floorPlans` / `homePlans` 각 객체에 `s3ImageUrl` 필드 추가 (presigned GET URL, 7일 유효)
+> - **HOME 카테고리 plan 의 `polygonJson` 은 항상 `null`** — HOME 도면은 OCR 우회하고 업로드 이미지를 그대로 표시함
+> - **ESP / 사람 좌표 (`x`, `y`) 의미 변경**: HOME 도면 컨테이너 기준 정규화 0~1 값 (기존 polygon 절대 좌표 사용 안 함)
 
 ### 미등록 표현 규약
 
@@ -341,7 +350,7 @@ Response `204 No Content`
 }
 ```
 
-**Response `202 Accepted`**
+**Response `202 Accepted`** (FLOOR 카테고리)
 
 ```json
 {
@@ -351,7 +360,19 @@ Response `204 No Content`
 }
 ```
 
-서버 동작: RabbitMQ `hereo.ocr.request` 큐에 enqueue → GPU OCR → MongoDB에 polygon JSON 저장 → PG `floorPlan.ocrStatus = "DONE"`.
+**Response `202 Accepted`** (HOME 카테고리 — Sprint 6 변경)
+
+```json
+{
+  "floorPlanId": 501,
+  "planRef": "HP-101-A",
+  "ocrStatus": "DONE"
+}
+```
+
+서버 동작:
+- **FLOOR**: RabbitMQ `hereo.ocr.request` 큐에 enqueue → GPU OCR → MongoDB에 polygon JSON 저장 → PG `floorPlan.ocrStatus = "DONE"`.
+- **HOME (Sprint 6)**: OCR 디스패치를 우회하고 `ocrStatus` 를 즉시 `DONE` 으로 마킹. polygon 산출 없이 업로드된 이미지를 그대로 사용. 추후 AI 전처리 이미지 도입 시 OCR 흐름 복원 예정 — [`docs/sprint6-home-plan-preprocessed-image-handoff.md`](./sprint6-home-plan-preprocessed-image-handoff.md) 참고.
 
 > 💡 `imageUrl`은 **서버가 이미 presigned URL로 key를 알고 있음에도 중복 확인 용도**로 받음 (안전장치).
 
@@ -378,6 +399,7 @@ Response `204 No Content`
 
 - `ocrStatus`: `PENDING_UPLOAD` / `PROCESSING` / `DONE` / `FAILED`
 - `ocrStatus != "DONE"`이면 `polygonJson = null`
+- **Sprint 6**: HOME 카테고리는 OCR 우회로 `ocrStatus = "DONE"` + `polygonJson = null` 조합이 정상 응답. `s3ImageUrl` 로 이미지를 직접 노출
 
 ---
 
@@ -486,15 +508,15 @@ Response `204 No Content`
 |---|---|---|---|
 | `nodes` | array\<object> | ✔ | ESP 노드 정보 배열 (1개 이상) |
 | `nodes[].espNum` | integer | ✔ | 디바이스 MQTT `alive_node` / `csi_frame.esp_num` 과 동일 정수 ID. 세대 내 고유 (1, 2, 3, ...) |
-| `nodes[].x` | number | ✔ | 집 도면 로컬 x 좌표 (미터) |
-| `nodes[].y` | number | ✔ | 집 도면 로컬 y 좌표 (미터) |
+| `nodes[].x` | number | ✔ | HOME 도면 컨테이너 기준 정규화 x 좌표 (0~1, Sprint 6) |
+| `nodes[].y` | number | ✔ | HOME 도면 컨테이너 기준 정규화 y 좌표 (0~1, Sprint 6) |
 
 ```json
 {
   "nodes": [
-    { "espNum": 1, "x": 1.2, "y": 0.8 },
-    { "espNum": 2, "x": 4.5, "y": 1.4 },
-    { "espNum": 3, "x": 0.8, "y": 4.1 }
+    { "espNum": 1, "x": 0.25, "y": 0.2 },
+    { "espNum": 2, "x": 0.75, "y": 0.3 },
+    { "espNum": 3, "x": 0.4, "y": 0.75 }
   ]
 }
 ```
@@ -507,9 +529,9 @@ Response `204 No Content`
 {
   "homeId": "HOME-101-1201",
   "nodes": [
-    { "espNum": 1, "x": 1.2, "y": 0.8, "registeredAt": "2026-04-22T10:06:00.000Z" },
-    { "espNum": 2, "x": 4.5, "y": 1.4, "registeredAt": "2026-04-22T10:06:00.000Z" },
-    { "espNum": 3, "x": 0.8, "y": 4.1, "registeredAt": "2026-04-22T10:06:00.000Z" }
+    { "espNum": 1, "x": 0.25, "y": 0.2, "registeredAt": "2026-04-22T10:06:00.000Z" },
+    { "espNum": 2, "x": 0.75, "y": 0.3, "registeredAt": "2026-04-22T10:06:00.000Z" },
+    { "espNum": 3, "x": 0.4, "y": 0.75, "registeredAt": "2026-04-22T10:06:00.000Z" }
   ],
   "layoutPublished": true
 }
@@ -521,10 +543,12 @@ Response `204 No Content`
 
 ### 4.3 `PATCH /homes/{homeId}/esp-nodes/{espNum}` — ESP 좌표 수정 (단건)
 
+> **Sprint 6**: `x`, `y` 는 HOME 도면 컨테이너 기준 정규화 좌표 (0~1).
+
 **Request**
 
 ```json
-{ "x": 1.4, "y": 0.9 }
+{ "x": 0.28, "y": 0.22 }
 ```
 
 **Response `200 OK`**
@@ -533,8 +557,8 @@ Response `204 No Content`
 {
   "homeId": "HOME-101-1201",
   "espNum": 1,
-  "x": 1.4,
-  "y": 0.9,
+  "x": 0.28,
+  "y": 0.22,
   "updatedAt": "2026-04-22T11:30:00.000Z",
   "layoutPublished": true
 }
@@ -956,10 +980,10 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
           "personCount": 2,
           "status": "STABLE",
           "personPositions": [
-            { "zoneId": "living-room", "label": "거실", "x": 1.6, "y": 2.1, "confidence": 0.91 }
+            { "zoneId": "living-room", "label": "거실", "x": 0.4, "y": 0.55, "confidence": 0.91 }
           ],
           "aliveEspNodes": [
-            { "espNum": 1, "x": 1.2, "y": 0.8, "lastSeenAt": "2026-04-23T14:25:09.000Z" }
+            { "espNum": 1, "x": 0.25, "y": 0.2, "lastSeenAt": "2026-04-23T14:25:09.000Z" }
           ],
           "lastSignalAt": "2026-04-23T14:25:10.000Z"
         }
@@ -974,7 +998,7 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
           "personCount": 1,
           "status": "WEAK",
           "personPositions": [
-            { "zoneId": "bedroom-1", "label": "침실1", "x": 4.6, "y": 1.4, "confidence": 0.73 }
+            { "zoneId": "bedroom-1", "label": "침실1", "x": 0.65, "y": 0.3, "confidence": 0.73 }
           ],
           "aliveEspNodes": [],
           "lastSignalAt": "2026-04-23T14:25:09.000Z"
@@ -1004,10 +1028,10 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
           "personCount": 1,
           "status": "WEAK",
           "personPositions": [
-            { "zoneId": "bedroom-1", "label": "침실1", "x": 4.6, "y": 1.4, "confidence": 0.73 }
+            { "zoneId": "bedroom-1", "label": "침실1", "x": 0.65, "y": 0.3, "confidence": 0.73 }
           ],
           "aliveEspNodes": [
-            { "espNum": 1, "x": 1.2, "y": 0.8, "lastSeenAt": "2026-04-23T14:25:09.000Z" }
+            { "espNum": 1, "x": 0.25, "y": 0.2, "lastSeenAt": "2026-04-23T14:25:09.000Z" }
           ],
           "lastSignalAt": "2026-04-23T14:25:10.000Z"
         }
@@ -1025,8 +1049,8 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 |---|---|---|
 | `personCount` | integer | 감지된 추정 인원수 |
 | `status` | string enum | `STABLE` / `WEAK` / `NONE` / `UNKNOWN` (생존 지표) |
-| `personPositions` | array\<object\> | `{zoneId, label, x, y, confidence}` 도면 절대좌표 |
-| `aliveEspNodes` | array\<object\> | `{espNum, x, y, lastSeenAt}` 살아있는 ESP (서버 enrichment) |
+| `personPositions` | array\<object\> | `{zoneId, label, x, y, confidence}` — `x`, `y` 는 HOME 도면 컨테이너 기준 정규화 좌표 (0~1, Sprint 6) |
+| `aliveEspNodes` | array\<object\> | `{espNum, x, y, lastSeenAt}` 살아있는 ESP (서버 enrichment) — `x`, `y` 정규화 0~1 |
 | `lastSignalAt` | string | 마지막 occupancy 수신 UTC |
 
 ---
@@ -1081,6 +1105,7 @@ RESCUE 종료도 `6.4 POST /incidents/{id}/close` 사용.
 | WS | SUB | `/topic/fire-buildings` | 활성 이벤트 리스트 (주기 스냅샷) |
 | WS | SUB | `/topic/buildings/{id}/live` | 건물 세대 live 상태 배열 (주기 스냅샷) |
 | WS | SUB | `/topic/buildings/{id}/floor-plans` | OCR 결과 실시간 알림 (단발 이벤트) |
+| Admin | POST | `/admin/migrations/esp-coords-normalize?dryRun={true\|false}` | **Sprint 6 일회성**: ESP 좌표 0~1 정규화 마이그레이션. `local`/`dev` 프로파일 한정 노출. 운영 가이드: [`sprint6-esp-coords-migration-guide.md`](./sprint6-esp-coords-migration-guide.md) |
 
 ---
 

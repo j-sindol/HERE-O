@@ -135,7 +135,7 @@
               "name": "ESP 일괄 등록",
               "request": {
                 "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }],
-                "body": { "mode": "raw", "raw": "{\n  \"nodes\": [\n    { \"espNum\": 1, \"x\": 1.5, \"y\": 2.3 },\n    { \"espNum\": 2, \"x\": 3.0, \"y\": 4.1 },\n    { \"espNum\": 3, \"x\": 0.8, \"y\": 0.5 }\n  ]\n}", "options": { "raw": { "language": "json" } } },
+                "body": { "mode": "raw", "raw": "{\n  \"nodes\": [\n    { \"espNum\": 1, \"x\": 0.25, \"y\": 0.2 },\n    { \"espNum\": 2, \"x\": 0.75, \"y\": 0.3 },\n    { \"espNum\": 3, \"x\": 0.4, \"y\": 0.75 }\n  ]\n}", "options": { "raw": { "language": "json" } } },
                 "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/esp-nodes", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "esp-nodes"] }
               }
             },
@@ -143,7 +143,7 @@
               "name": "ESP 좌표 수정",
               "request": {
                 "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }],
-                "body": { "mode": "raw", "raw": "{ \"x\": 2.0, \"y\": 3.0 }", "options": { "raw": { "language": "json" } } },
+                "body": { "mode": "raw", "raw": "{ \"x\": 0.28, \"y\": 0.22 }", "options": { "raw": { "language": "json" } } },
                 "url": { "raw": "{{baseUrl}}/homes/{{homeId}}/esp-nodes/1", "host": ["{{baseUrl}}"], "path": ["homes", "{{homeId}}", "esp-nodes", "1"] }
               }
             },
@@ -742,6 +742,54 @@
           "request": {
             "method": "GET", "header": [],
             "url": { "raw": "{{baseUrl}}/incidents/{{incidentId}}", "host": ["{{baseUrl}}"], "path": ["incidents", "{{incidentId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "[8] Admin Migrations (local/dev only)",
+      "description": "Sprint 6 일회성 운영 엔드포인트. `local`/`dev` 프로파일에서만 빈 등록. 자세한 절차: docs/sprint6-esp-coords-migration-guide.md",
+      "item": [
+        {
+          "name": "1. ESP 좌표 정규화 — Dry-run",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"dryRun=true\", () => pm.expect(json.dryRun).to.equal(true));",
+              "console.log(`dry-run report: totalNodes=${json.totalNodes}, updated=${json.updated}, alreadyNormalized=${json.alreadyNormalized}, skippedNoHomePlan=${json.skippedNoHomePlan}, skippedNoPolygon=${json.skippedNoPolygon}`);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/migrations/esp-coords-normalize?dryRun=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "migrations", "esp-coords-normalize"],
+              "query": [{ "key": "dryRun", "value": "true" }]
+            }
+          }
+        },
+        {
+          "name": "2. ESP 좌표 정규화 — 실제 적용 (⚠️ DB 변경)",
+          "event": [{
+            "listen": "test",
+            "script": { "exec": [
+              "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+              "const json = pm.response.json();",
+              "pm.test(\"dryRun=false\", () => pm.expect(json.dryRun).to.equal(false));",
+              "console.log(`migration report: totalNodes=${json.totalNodes}, updated=${json.updated}`);"
+            ], "type": "text/javascript" }
+          }],
+          "request": {
+            "method": "POST", "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/migrations/esp-coords-normalize?dryRun=false",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "migrations", "esp-coords-normalize"],
+              "query": [{ "key": "dryRun", "value": "false" }]
+            }
           }
         }
       ]
