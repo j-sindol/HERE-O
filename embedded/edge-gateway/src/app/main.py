@@ -267,7 +267,7 @@ async def main():
                 )
             )
         elif new_mode in (Mode.FIRE, Mode.RESCUE):
-            role_controller.set_scan_active(state.collects_csi)
+            role_controller.set_scan_active(state.is_scanning)
             if not pairing.has_initial_tx:
                 log.warning("%s start ignored: initial TX not selected yet", new_mode)
                 _reset_frame_rotation()
