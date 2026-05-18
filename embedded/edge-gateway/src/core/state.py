@@ -51,14 +51,6 @@ class State:
         return self.mode in (Mode.FIRE, Mode.RESCUE, Mode.BASELINE_LEARNING)
 
     @property
-    def collects_csi(self) -> bool:
-        return self.is_scanning
-
-    @property
-    def publishes_live_state(self) -> bool:
-        return self.is_scanning
-
-    @property
     def rotates_tx(self) -> bool:
         return self.mode in (Mode.FIRE, Mode.RESCUE, Mode.BASELINE_LEARNING)
 

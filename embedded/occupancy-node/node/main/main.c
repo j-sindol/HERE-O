@@ -1,5 +1,3 @@
-#include <stdio.h>
-
 #include "role_manager.h"
 #include "role_control.h"
 #include "signal_transmitter.h"
@@ -25,18 +23,6 @@ static esp_err_t log_runtime_error(const char *context, esp_err_t err)
         ESP_LOGE(TAG, "%s failed: %s", context, esp_err_to_name(err));
     }
     return err;
-}
-
-static const char *current_esp_num_label(void)
-{
-    static char buf[16];
-    uint32_t esp_num = 0;
-    if (role_control_get_esp_num(&esp_num)) {
-        snprintf(buf, sizeof(buf), "%lu", (unsigned long)esp_num);
-        return buf;
-    }
-
-    return "N/A";
 }
 
 static void log_network_config(node_role_t role)
@@ -76,6 +62,7 @@ static void handle_csi_summary(const csi_measurement_summary_t *summary)
 
 static esp_err_t start_rx_runtime(bool onboarded)
 {
+    signal_transmitter_clear_status_led();
     s_runtime_rx_onboarded_mode = onboarded;
     if (onboarded) {
         wifi_frame_sync_reset();
@@ -131,23 +118,6 @@ static esp_err_t stop_rx_runtime(bool onboarded)
     return err;
 }
 
-static esp_err_t stop_current_runtime(void)
-{
-    if (!s_runtime_active) {
-        return ESP_OK;
-    }
-
-    if (s_runtime_role == NODE_ROLE_TX) {
-        esp_err_t err = signal_transmitter_stop();
-        if (err == ESP_OK) {
-            s_runtime_active = false;
-        }
-        return err;
-    }
-
-    return stop_rx_runtime(role_control_is_onboarded());
-}
-
 static esp_err_t apply_runtime_role(node_role_t new_role)
 {
     bool onboarded = role_control_is_onboarded();
@@ -185,9 +155,7 @@ static esp_err_t apply_runtime_role(node_role_t new_role)
     }
 
     s_runtime_role = new_role;
-    ESP_LOGI(TAG, "runtime role switched to %s esp_num=%s",
-             role_manager_role_name(new_role),
-             current_esp_num_label());
+    ESP_LOGI(TAG, "runtime role switched to %s", role_manager_role_name(new_role));
     return ESP_OK;
 }
 
@@ -204,6 +172,7 @@ static void initialize_nvs(void)
 void app_main(void)
 {
     initialize_nvs();
+    signal_transmitter_clear_status_led();
     ESP_ERROR_CHECK(esp_netif_init());
 
     esp_err_t loop_err = esp_event_loop_create_default();
@@ -215,41 +184,33 @@ void app_main(void)
     node_role_t boot_override_role = NODE_ROLE_RX;
     if (role_control_consume_boot_role_override(&boot_override_role)) {
         role = boot_override_role;
-        ESP_LOGI(TAG, "boot role override applied: %s esp_num=%s",
-                 role_manager_role_name(role),
-                 current_esp_num_label());
+        ESP_LOGI(TAG, "boot role override applied: %s", role_manager_role_name(role));
     }
 
     bool onboarded = role_control_is_onboarded();
-    ESP_LOGI(TAG, "booting as %s esp_num=%s",
-             role_manager_role_name(role),
-             current_esp_num_label());
+    ESP_LOGI(TAG, "booting as %s", role_manager_role_name(role));
     ESP_LOGI(TAG, "onboarded=%s", onboarded ? "true" : "false");
     log_network_config(role);
 
     s_runtime_role = role;
     if (role == NODE_ROLE_TX) {
         esp_err_t err = signal_transmitter_start();
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "boot TX runtime start failed: %s", esp_err_to_name(err));
+        if (err == ESP_OK) {
+            s_runtime_active = true;
+        } else {
+            log_runtime_error("boot TX runtime start", err);
             s_runtime_role = NODE_ROLE_RX;
             err = start_rx_runtime(onboarded);
             if (err != ESP_OK) {
-                ESP_LOGE(TAG, "boot RX fallback start failed: %s", esp_err_to_name(err));
+                ESP_ERROR_CHECK(err);
             }
-        } else {
-            s_runtime_active = true;
         }
     } else {
-        esp_err_t err = start_rx_runtime(onboarded);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "boot RX runtime start failed: %s", esp_err_to_name(err));
-        }
+        ESP_ERROR_CHECK(start_rx_runtime(onboarded));
     }
 
     role_control_set_role_change_callback(apply_runtime_role);
-    role_control_set_stop_callback(stop_current_runtime);
-    role_control_set_scan_active_callback(signal_transmitter_set_scan_active);
+    role_control_set_csi_ready_provider(csi_measurement_is_ready);
     role_control_start(role);
     role_control_resume_pending_state();
 }

@@ -2,7 +2,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#if __has_include("esp_wifi_types_generic.h")
 #include "esp_wifi_types_generic.h"
+#else
+#include "esp_wifi_types.h"
+#endif
 
 #define OCCUPANCY_WIFI_SSID_MAX_LEN     32
 #define OCCUPANCY_WIFI_PASSWORD_MAX_LEN 64
