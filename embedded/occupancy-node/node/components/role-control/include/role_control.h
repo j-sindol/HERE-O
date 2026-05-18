@@ -7,8 +7,7 @@
 #include "role_manager.h"
 
 typedef esp_err_t (*role_control_role_change_callback_t)(node_role_t new_role);
-typedef esp_err_t (*role_control_stop_callback_t)(void);
-typedef void (*role_control_scan_active_callback_t)(bool active);
+typedef bool (*role_control_csi_ready_provider_t)(void);
 
 // Starts the SWITCH_ROLE command listener (port 5002) and periodic HELLO broadcaster (port 9000).
 void role_control_start(node_role_t current_role);
@@ -25,16 +24,18 @@ esp_err_t role_control_stop_discovery_network(void);
 
 // Copies the stored owning gateway serial into out_serial. Returns false if onboarding is incomplete.
 bool role_control_get_device_serial(char *out_serial, size_t out_len);
-bool role_control_get_esp_num(uint32_t *out_esp_num);
 bool role_control_get_onboarding_wifi(char *out_ssid, size_t ssid_len,
                                       char *out_password, size_t password_len,
                                       char *out_bssid, size_t bssid_len);
 
 // Registers the application callback that applies TX/RX runtime changes without reboot.
 void role_control_set_role_change_callback(role_control_role_change_callback_t callback);
-void role_control_set_stop_callback(role_control_stop_callback_t callback);
-void role_control_set_scan_active_callback(role_control_scan_active_callback_t callback);
-void role_control_send_ready_for_tx(void);
+
+// Registers a callback that reports whether the RX CSI path is fully enabled.
+void role_control_set_csi_ready_provider(role_control_csi_ready_provider_t provider);
+
+// Sends a READY_FOR_TX message staged by PREPARE_SWITCH after CSI becomes ready.
+void role_control_send_pending_ready_for_tx(void);
 
 // Applies any persisted TX burst that was staged before an intentional role-switch reboot.
 void role_control_resume_pending_state(void);
@@ -50,7 +51,3 @@ bool role_control_has_sync(void);
 // Returns a Unix-ms timestamp corrected by the server_time_ms from the last SWITCH_ROLE.
 // Falls back to uptime-ms if no SWITCH_ROLE has been received yet.
 int64_t role_control_get_unix_ms(void);
-
-// Returns the CSI burst sampling rate derived from the most recent SWITCH_ROLE interval_ms.
-// Returns 0.0f if no valid interval has been synchronized yet.
-float role_control_get_sampling_rate_hz(void);

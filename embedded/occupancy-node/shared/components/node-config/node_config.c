@@ -43,7 +43,7 @@ static const occupancy_radio_config_t RADIO_CONFIG = {
 };
 
 static const occupancy_csi_debug_config_t CSI_DEBUG_CONFIG = {
-    .mode = OCCUPANCY_CSI_DEBUG_SAMPLE,
+    .mode = OCCUPANCY_CSI_DEBUG_DISABLED,
     .sample_pairs = 16,
 };
 

@@ -1,7 +1,6 @@
 import json
 import logging
 import socket
-import time
 
 from core.config import AP_BSSID, AP_PASSWORD, AP_SSID, DEVICE_SERIAL, DISCOVERY_PORT
 from core.store import load_initial_tx, load_pairing, save_initial_tx, save_pairing
@@ -9,11 +8,15 @@ from nodes.node_registry import NodeRegistry, NodeRole
 from nodes.role_controller import RoleController
 
 log = logging.getLogger(__name__)
-BUTTON_EVENT_TTL_SECS = 5.0
 
 
 class PairingManager:
-    def __init__(self, registry: NodeRegistry, role_controller: RoleController, on_initial_tx_selected=None) -> None:
+    def __init__(
+        self,
+        registry: NodeRegistry,
+        role_controller: RoleController,
+        on_initial_tx_selected=None,
+    ) -> None:
         self._registry = registry
         self._role_controller = role_controller
         self._on_initial_tx_selected = on_initial_tx_selected
@@ -22,16 +25,16 @@ class PairingManager:
         self._active = False
         self._eligible_initial_tx: set[str] = set()
         self._eligible_initial_tx_on_disconnect: set[str] = set()
-        self._pending_button_macs: dict[str, float] = {}
+        self._pending_button_macs: set[str] = set()
         self._selected_initial_tx_mac: str | None = None
 
     @property
-    def initial_tx_mac(self) -> str | None:
-        return self._selected_initial_tx_mac
+    def has_initial_tx(self) -> bool:
+        return bool(self._selected_initial_tx_mac)
 
     @property
-    def has_initial_tx(self) -> bool:
-        return self._selected_initial_tx_mac is not None
+    def selected_initial_tx_mac(self) -> str | None:
+        return self._selected_initial_tx_mac
 
     def configure(self, home_id: str | None, layout: dict | None) -> None:
         if home_id:
@@ -55,13 +58,12 @@ class PairingManager:
             )
             if self._selected_initial_tx_mac:
                 self._registry.set_role(self._selected_initial_tx_mac, NodeRole.TX)
-                if self._on_initial_tx_selected:
-                    self._on_initial_tx_selected(self._selected_initial_tx_mac)
                 log.info(
                     "initial TX restored (%s -> %s)",
                     self._home_id,
                     self._selected_initial_tx_mac,
                 )
+                self._notify_initial_tx_selected(self._selected_initial_tx_mac)
             return
 
         if self._active or self._assigned:
@@ -74,23 +76,6 @@ class PairingManager:
         self._pending_button_macs.clear()
         self._selected_initial_tx_mac = None
 
-    def _prune_pending_button_macs(self) -> None:
-        now = time.monotonic()
-        stale = [
-            mac for mac, ts in self._pending_button_macs.items()
-            if now - ts > BUTTON_EVENT_TTL_SECS
-        ]
-        for mac in stale:
-            self._pending_button_macs.pop(mac, None)
-
-    def _mark_button_event(self, mac: str) -> None:
-        self._prune_pending_button_macs()
-        self._pending_button_macs[mac] = time.monotonic()
-
-    def _has_recent_button_event(self, mac: str) -> bool:
-        self._prune_pending_button_macs()
-        return mac in self._pending_button_macs
-
     def handle_signal(self, mac: str) -> None:
         if not self._home_id:
             return
@@ -99,7 +84,7 @@ class PairingManager:
         if not mac:
             return
 
-        self._mark_button_event(mac)
+        self._pending_button_macs.add(mac)
         if self._active and mac in self._assigned.values() and mac not in self._eligible_initial_tx:
             log.info(
                 "button event received from already paired mac=%s - waiting for RX restore before TX selection",
@@ -138,16 +123,15 @@ class PairingManager:
                 mac in self._eligible_initial_tx
                 or mac in self._eligible_initial_tx_on_disconnect
             )
-            and self._has_recent_button_event(mac)
+            and mac in self._pending_button_macs
         ):
             self._selected_initial_tx_mac = mac
             self._pending_button_macs.clear()
             self._eligible_initial_tx_on_disconnect.discard(mac)
             save_initial_tx(self._home_id, mac)
             self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
-            if self._on_initial_tx_selected:
-                self._on_initial_tx_selected(mac)
             log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
+            self._notify_initial_tx_selected(mac)
             return
 
         # While pairing is active, a paired board that is still advertising as TX
@@ -165,9 +149,9 @@ class PairingManager:
             return
 
         if self._active and mac not in self._assigned.values():
-            self._mark_button_event(mac)
+            self._pending_button_macs.add(mac)
 
-        if not self._has_recent_button_event(mac):
+        if mac not in self._pending_button_macs:
             return
 
         if self._active:
@@ -178,9 +162,8 @@ class PairingManager:
                 self._eligible_initial_tx_on_disconnect.discard(mac)
                 save_initial_tx(self._home_id, mac)
                 self._role_controller.set_role(mac, NodeRole.TX, persistent=True)
-                if self._on_initial_tx_selected:
-                    self._on_initial_tx_selected(mac)
                 log.info("initial TX selected: esp_num=%d mac=%s", self._find_esp_num(mac), mac)
+                self._notify_initial_tx_selected(mac)
                 return
 
             if mac in self._assigned.values():
@@ -196,7 +179,7 @@ class PairingManager:
         esp_num = len(self._assigned) + 1
         self._assigned[esp_num] = mac
         self._registry.assign_esp_num(mac, esp_num)
-        self._pending_button_macs.pop(mac, None)
+        self._pending_button_macs.discard(mac)
         log.info("paired esp_num=%d -> mac=%s", esp_num, mac)
         self._role_controller.set_role(mac, NodeRole.RX, persistent=True)
         save_pairing(self._home_id, self._assigned)
@@ -257,3 +240,7 @@ class PairingManager:
             if saved_mac == mac:
                 return esp_num
         return -1
+
+    def _notify_initial_tx_selected(self, mac: str) -> None:
+        if self._on_initial_tx_selected:
+            self._on_initial_tx_selected(mac)
