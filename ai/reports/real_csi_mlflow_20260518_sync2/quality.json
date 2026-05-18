@@ -1,0 +1,1257 @@
+{
+  "raw_dir": "..\\tmp\\hereo_real_csi_20260518_sync",
+  "events": "reports\\real_csi_mlflow_20260518_sync2\\events_completed.jsonl",
+  "session_count": 31,
+  "label_distribution": {
+    "occupancy_label": {
+      "0": 12,
+      "1": 19
+    },
+    "location_label": {
+      "0": 9,
+      "1": 10,
+      "None": 12
+    },
+    "breathing_label": {
+      "None": 12,
+      "normal": 19
+    },
+    "scenario_id": {
+      "m1_vacant": 1,
+      "quick_empty_none_unknown": 11,
+      "quick_occupied_door_side_breathing_normal": 9,
+      "quick_occupied_wall_side_breathing_normal": 10
+    }
+  },
+  "sessions": [
+    {
+      "session_id": "20260517T221046Z-950938dc",
+      "scenario_id": "m1_vacant",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 1.868,
+      "frame_count": 0,
+      "link_count": 0,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {},
+      "tx_seen": {},
+      "rx_seen": {},
+      "mean_rssi": null,
+      "mean_zero_ratio": null,
+      "amp_mean": null,
+      "amp_std": null
+    },
+    {
+      "session_id": "20260517T230619Z-9d3ef9a2",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.417,
+      "frame_count": 42444,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6847,
+        "128": 35597
+      },
+      "tx_seen": {
+        "1": 5305,
+        "2": 5306,
+        "3": 5856,
+        "4": 6181,
+        "5": 6091,
+        "6": 4868,
+        "7": 4984,
+        "8": 3853
+      },
+      "rx_seen": {
+        "1": 5256,
+        "2": 5428,
+        "3": 5093,
+        "4": 5331,
+        "5": 4748,
+        "6": 5816,
+        "7": 5129,
+        "8": 5643
+      },
+      "mean_rssi": -40.19199415700688,
+      "mean_zero_ratio": 0.1614193113278673,
+      "amp_mean": 18.861516670517677,
+      "amp_std": 16.48942043918304
+    },
+    {
+      "session_id": "20260517T232207Z-b323736b",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.225,
+      "frame_count": 43661,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 8193,
+        "128": 35468
+      },
+      "tx_seen": {
+        "1": 5906,
+        "2": 6870,
+        "3": 6107,
+        "4": 5844,
+        "5": 2796,
+        "6": 5362,
+        "7": 5395,
+        "8": 5381
+      },
+      "rx_seen": {
+        "1": 5251,
+        "2": 5359,
+        "3": 5308,
+        "4": 5730,
+        "5": 5482,
+        "6": 5686,
+        "7": 5720,
+        "8": 5125
+      },
+      "mean_rssi": -40.966331508669064,
+      "mean_zero_ratio": 0.16228656581388423,
+      "amp_mean": 19.062840858460838,
+      "amp_std": 16.613709427228642
+    },
+    {
+      "session_id": "20260517T233325Z-2844a431",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.139,
+      "frame_count": 41353,
+      "link_count": 54,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9642857142857143,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5982,
+        "128": 35371
+      },
+      "tx_seen": {
+        "1": 5036,
+        "2": 5683,
+        "3": 4873,
+        "4": 5804,
+        "5": 4249,
+        "6": 5381,
+        "7": 5178,
+        "8": 5149
+      },
+      "rx_seen": {
+        "1": 4881,
+        "2": 5358,
+        "3": 4915,
+        "4": 5286,
+        "5": 4721,
+        "6": 5418,
+        "7": 5539,
+        "8": 5235
+      },
+      "mean_rssi": -40.6074529054724,
+      "mean_zero_ratio": 0.1609707880927623,
+      "amp_mean": 19.215806335582485,
+      "amp_std": 16.66912243536877
+    },
+    {
+      "session_id": "20260517T234411Z-0aab7974",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.055,
+      "frame_count": 33600,
+      "link_count": 55,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9821428571428571,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5849,
+        "128": 27751
+      },
+      "tx_seen": {
+        "1": 4512,
+        "2": 5369,
+        "3": 4138,
+        "4": 6389,
+        "5": 1322,
+        "6": 3752,
+        "7": 4125,
+        "8": 3993
+      },
+      "rx_seen": {
+        "1": 3663,
+        "2": 4114,
+        "3": 4288,
+        "4": 4368,
+        "5": 4427,
+        "6": 3934,
+        "7": 4597,
+        "8": 4209
+      },
+      "mean_rssi": -40.772619047619045,
+      "mean_zero_ratio": 0.16199986049107143,
+      "amp_mean": 19.693371669067684,
+      "amp_std": 17.215579001718993
+    },
+    {
+      "session_id": "20260517T235725Z-948a5133",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 3600.399,
+      "frame_count": 238100,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 40469,
+        "128": 197631
+      },
+      "tx_seen": {
+        "1": 34259,
+        "2": 31766,
+        "3": 31881,
+        "4": 33523,
+        "5": 10476,
+        "6": 32901,
+        "7": 31295,
+        "8": 31999
+      },
+      "rx_seen": {
+        "1": 25327,
+        "2": 29611,
+        "3": 28871,
+        "4": 34657,
+        "5": 29057,
+        "6": 31028,
+        "7": 29065,
+        "8": 30484
+      },
+      "mean_rssi": -40.3037505249895,
+      "mean_zero_ratio": 0.16193937683746326,
+      "amp_mean": 19.520053570899563,
+      "amp_std": 17.060173763848113
+    },
+    {
+      "session_id": "20260518T025524Z-fe599eb7",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.289,
+      "frame_count": 42350,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6964,
+        "128": 35386
+      },
+      "tx_seen": {
+        "1": 5914,
+        "2": 5221,
+        "3": 5736,
+        "4": 6079,
+        "5": 2528,
+        "6": 5424,
+        "7": 5735,
+        "8": 5713
+      },
+      "rx_seen": {
+        "1": 4562,
+        "2": 4798,
+        "3": 5287,
+        "4": 5154,
+        "5": 5745,
+        "6": 5631,
+        "7": 5932,
+        "8": 5241
+      },
+      "mean_rssi": -40.72118063754427,
+      "mean_zero_ratio": 0.1615720926800472,
+      "amp_mean": 19.5112479226957,
+      "amp_std": 16.987802610045126
+    },
+    {
+      "session_id": "20260518T031044Z-16e1e2b8",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.361,
+      "frame_count": 37649,
+      "link_count": 54,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9642857142857143,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6432,
+        "128": 31217
+      },
+      "tx_seen": {
+        "1": 5773,
+        "2": 5781,
+        "3": 4900,
+        "4": 5464,
+        "5": 2425,
+        "6": 3297,
+        "7": 4865,
+        "8": 5144
+      },
+      "rx_seen": {
+        "1": 3931,
+        "2": 4267,
+        "3": 4880,
+        "4": 4949,
+        "5": 5260,
+        "6": 4922,
+        "7": 4945,
+        "8": 4495
+      },
+      "mean_rssi": -40.547079603707935,
+      "mean_zero_ratio": 0.16167531840155117,
+      "amp_mean": 19.58919401041175,
+      "amp_std": 16.9963313380883
+    },
+    {
+      "session_id": "20260518T032500Z-fcbf6fad",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.036,
+      "frame_count": 36692,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5556,
+        "128": 31136
+      },
+      "tx_seen": {
+        "1": 4853,
+        "2": 5266,
+        "3": 5142,
+        "4": 5296,
+        "5": 1880,
+        "6": 4997,
+        "7": 5544,
+        "8": 3714
+      },
+      "rx_seen": {
+        "1": 3578,
+        "2": 4523,
+        "3": 4552,
+        "4": 4438,
+        "5": 4680,
+        "6": 4834,
+        "7": 5052,
+        "8": 5035
+      },
+      "mean_rssi": -40.17641447727025,
+      "mean_zero_ratio": 0.16130985637196119,
+      "amp_mean": 19.33120047156421,
+      "amp_std": 16.831973782192147
+    },
+    {
+      "session_id": "20260518T034022Z-81b8f1ca",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.403,
+      "frame_count": 41477,
+      "link_count": 53,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9464285714285714,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6853,
+        "128": 34624
+      },
+      "tx_seen": {
+        "1": 6874,
+        "2": 5540,
+        "3": 5051,
+        "4": 5990,
+        "5": 3422,
+        "6": 4340,
+        "7": 4928,
+        "8": 5332
+      },
+      "rx_seen": {
+        "1": 4061,
+        "2": 5514,
+        "3": 5412,
+        "4": 4690,
+        "5": 5247,
+        "6": 5855,
+        "7": 5545,
+        "8": 5153
+      },
+      "mean_rssi": -40.254598934349154,
+      "mean_zero_ratio": 0.16206949031993634,
+      "amp_mean": 19.337639229924616,
+      "amp_std": 16.918198021081622
+    },
+    {
+      "session_id": "20260518T035746Z-a3bc4eb4",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.476,
+      "frame_count": 35339,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6251,
+        "128": 29088
+      },
+      "tx_seen": {
+        "1": 6852,
+        "2": 6440,
+        "3": 4418,
+        "4": 4434,
+        "5": 780,
+        "6": 3649,
+        "7": 4221,
+        "8": 4545
+      },
+      "rx_seen": {
+        "1": 3408,
+        "2": 4054,
+        "3": 4400,
+        "4": 4396,
+        "5": 4640,
+        "6": 4702,
+        "7": 4912,
+        "8": 4827
+      },
+      "mean_rssi": -40.420498599281245,
+      "mean_zero_ratio": 0.1622189719573276,
+      "amp_mean": 19.263084061528833,
+      "amp_std": 16.88090131915166
+    },
+    {
+      "session_id": "20260518T042223Z-a0ae0d5a",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.384,
+      "frame_count": 40437,
+      "link_count": 55,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9821428571428571,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6908,
+        "128": 33529
+      },
+      "tx_seen": {
+        "1": 6516,
+        "2": 5509,
+        "3": 4871,
+        "4": 4488,
+        "5": 5364,
+        "6": 4948,
+        "7": 3979,
+        "8": 4762
+      },
+      "rx_seen": {
+        "1": 4176,
+        "2": 5146,
+        "3": 5105,
+        "4": 4855,
+        "5": 4869,
+        "6": 5269,
+        "7": 5520,
+        "8": 5497
+      },
+      "mean_rssi": -40.580829438385635,
+      "mean_zero_ratio": 0.16175702327076688,
+      "amp_mean": 19.04018211857491,
+      "amp_std": 16.437732595048637
+    },
+    {
+      "session_id": "20260518T043416Z-e6a7776c",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 1.92,
+      "frame_count": 0,
+      "link_count": 0,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {},
+      "tx_seen": {},
+      "rx_seen": {},
+      "mean_rssi": null,
+      "mean_zero_ratio": null,
+      "amp_mean": null,
+      "amp_std": null
+    },
+    {
+      "session_id": "20260518T043526Z-aebe9c5e",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.246,
+      "frame_count": 41285,
+      "link_count": 55,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9821428571428571,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6442,
+        "128": 34843
+      },
+      "tx_seen": {
+        "1": 6040,
+        "2": 6565,
+        "3": 5876,
+        "4": 4993,
+        "5": 2568,
+        "6": 4585,
+        "7": 5046,
+        "8": 5612
+      },
+      "rx_seen": {
+        "1": 4376,
+        "2": 4784,
+        "3": 5094,
+        "4": 5676,
+        "5": 5111,
+        "6": 5211,
+        "7": 5947,
+        "8": 5086
+      },
+      "mean_rssi": -40.053748334746274,
+      "mean_zero_ratio": 0.16135400266440597,
+      "amp_mean": 18.9097205303083,
+      "amp_std": 16.396519221373246
+    },
+    {
+      "session_id": "20260518T044806Z-d52ed564",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.479,
+      "frame_count": 46664,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 7394,
+        "128": 39270
+      },
+      "tx_seen": {
+        "1": 6684,
+        "2": 6337,
+        "3": 6447,
+        "4": 6472,
+        "5": 4624,
+        "6": 5894,
+        "7": 5451,
+        "8": 4755
+      },
+      "rx_seen": {
+        "1": 4758,
+        "2": 5829,
+        "3": 5635,
+        "4": 5789,
+        "5": 6043,
+        "6": 6069,
+        "7": 6365,
+        "8": 6176
+      },
+      "mean_rssi": -40.94010372021258,
+      "mean_zero_ratio": 0.1613717212412138,
+      "amp_mean": 19.797238582997235,
+      "amp_std": 17.04232320128566
+    },
+    {
+      "session_id": "20260518T050126Z-b44fd988",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.471,
+      "frame_count": 40779,
+      "link_count": 52,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9285714285714286,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6277,
+        "128": 34502
+      },
+      "tx_seen": {
+        "1": 4997,
+        "2": 4714,
+        "3": 5942,
+        "4": 5864,
+        "5": 5798,
+        "6": 5059,
+        "7": 2567,
+        "8": 5838
+      },
+      "rx_seen": {
+        "1": 4373,
+        "2": 5140,
+        "3": 4672,
+        "4": 4865,
+        "5": 5085,
+        "6": 5842,
+        "7": 5809,
+        "8": 4993
+      },
+      "mean_rssi": -40.98732190588293,
+      "mean_zero_ratio": 0.161277097280463,
+      "amp_mean": 19.44017294083992,
+      "amp_std": 16.70604024688684
+    },
+    {
+      "session_id": "20260518T052716Z-67050f41",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 912.176,
+      "frame_count": 29877,
+      "link_count": 52,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9285714285714286,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 4264,
+        "128": 25613
+      },
+      "tx_seen": {
+        "1": 4034,
+        "2": 4881,
+        "3": 3777,
+        "4": 4004,
+        "5": 2748,
+        "6": 3564,
+        "7": 3383,
+        "8": 3486
+      },
+      "rx_seen": {
+        "1": 3122,
+        "2": 3570,
+        "3": 3534,
+        "4": 4023,
+        "5": 3576,
+        "6": 3727,
+        "7": 4333,
+        "8": 3992
+      },
+      "mean_rssi": -40.88268567794625,
+      "mean_zero_ratio": 0.16095601340496032,
+      "amp_mean": 19.17671376139249,
+      "amp_std": 16.726599155368483
+    },
+    {
+      "session_id": "20260518T054419Z-6a9f17f7",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 601.899,
+      "frame_count": 39411,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6569,
+        "128": 32842
+      },
+      "tx_seen": {
+        "1": 4903,
+        "2": 5630,
+        "3": 4959,
+        "4": 5546,
+        "5": 5583,
+        "6": 4335,
+        "7": 4745,
+        "8": 3710
+      },
+      "rx_seen": {
+        "1": 3921,
+        "2": 4883,
+        "3": 4827,
+        "4": 4737,
+        "5": 4542,
+        "6": 5442,
+        "7": 5769,
+        "8": 5290
+      },
+      "mean_rssi": -40.827433965136635,
+      "mean_zero_ratio": 0.16174438132754815,
+      "amp_mean": 18.84608879158477,
+      "amp_std": 16.41332756226852
+    },
+    {
+      "session_id": "20260518T055825Z-2c5601d7",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.922,
+      "frame_count": 32503,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5590,
+        "128": 26913
+      },
+      "tx_seen": {
+        "1": 4458,
+        "2": 3127,
+        "3": 4833,
+        "4": 4695,
+        "5": 4417,
+        "6": 3918,
+        "7": 2614,
+        "8": 4441
+      },
+      "rx_seen": {
+        "1": 3599,
+        "2": 4091,
+        "3": 3990,
+        "4": 3758,
+        "5": 4090,
+        "6": 4568,
+        "7": 4359,
+        "8": 4048
+      },
+      "mean_rssi": -40.22321016521552,
+      "mean_zero_ratio": 0.16186847175645325,
+      "amp_mean": 19.312926855969533,
+      "amp_std": 16.709798400713392
+    },
+    {
+      "session_id": "20260518T060938Z-9435aa9e",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.507,
+      "frame_count": 32125,
+      "link_count": 55,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9821428571428571,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6268,
+        "128": 25857
+      },
+      "tx_seen": {
+        "1": 4349,
+        "2": 4088,
+        "3": 2838,
+        "4": 4327,
+        "5": 4832,
+        "6": 3769,
+        "7": 2821,
+        "8": 5101
+      },
+      "rx_seen": {
+        "1": 3655,
+        "2": 4105,
+        "3": 4128,
+        "4": 3603,
+        "5": 3961,
+        "6": 4884,
+        "7": 4133,
+        "8": 3656
+      },
+      "mean_rssi": -39.92426459143969,
+      "mean_zero_ratio": 0.16249829766536966,
+      "amp_mean": 18.865972550192307,
+      "amp_std": 16.33300709607825
+    },
+    {
+      "session_id": "20260518T062055Z-47fa1bee",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.418,
+      "frame_count": 34379,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6013,
+        "128": 28366
+      },
+      "tx_seen": {
+        "1": 5303,
+        "2": 5322,
+        "3": 4493,
+        "4": 5056,
+        "5": 4427,
+        "6": 2987,
+        "7": 2434,
+        "8": 4357
+      },
+      "rx_seen": {
+        "1": 3694,
+        "2": 3883,
+        "3": 4129,
+        "4": 4069,
+        "5": 3655,
+        "6": 5274,
+        "7": 5055,
+        "8": 4620
+      },
+      "mean_rssi": -39.31184734867215,
+      "mean_zero_ratio": 0.16196865273859043,
+      "amp_mean": 18.747243096582345,
+      "amp_std": 16.31963433131178
+    },
+    {
+      "session_id": "20260518T063626Z-06740f7a",
+      "scenario_id": "quick_occupied_wall_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 1,
+      "breathing_label": "normal",
+      "duration_seconds": 600.44,
+      "frame_count": 39380,
+      "link_count": 51,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9107142857142857,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5945,
+        "128": 33435
+      },
+      "tx_seen": {
+        "1": 4863,
+        "2": 5292,
+        "3": 5043,
+        "4": 5608,
+        "5": 4010,
+        "6": 5274,
+        "7": 4709,
+        "8": 4581
+      },
+      "rx_seen": {
+        "1": 4534,
+        "2": 4603,
+        "3": 4787,
+        "4": 4996,
+        "5": 4747,
+        "6": 4924,
+        "7": 5388,
+        "8": 5401
+      },
+      "mean_rssi": -40.010817673946164,
+      "mean_zero_ratio": 0.16115413915693244,
+      "amp_mean": 19.19897091107583,
+      "amp_std": 16.639856747072272
+    },
+    {
+      "session_id": "20260518T064643Z-4bafc34c",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.117,
+      "frame_count": 41110,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6679,
+        "128": 34431
+      },
+      "tx_seen": {
+        "1": 5891,
+        "2": 4872,
+        "3": 4901,
+        "4": 6178,
+        "5": 5837,
+        "6": 4704,
+        "7": 3552,
+        "8": 5175
+      },
+      "rx_seen": {
+        "1": 4709,
+        "2": 5001,
+        "3": 5053,
+        "4": 5365,
+        "5": 4623,
+        "6": 5554,
+        "7": 5607,
+        "8": 5198
+      },
+      "mean_rssi": -39.86582340063245,
+      "mean_zero_ratio": 0.16163285240817318,
+      "amp_mean": 18.28263983116721,
+      "amp_std": 15.671705502561496
+    },
+    {
+      "session_id": "20260518T065735Z-873ea39f",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.231,
+      "frame_count": 36062,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6339,
+        "128": 29723
+      },
+      "tx_seen": {
+        "1": 4085,
+        "2": 4037,
+        "3": 4451,
+        "4": 5772,
+        "5": 3372,
+        "6": 5389,
+        "7": 5027,
+        "8": 3929
+      },
+      "rx_seen": {
+        "1": 3614,
+        "2": 4605,
+        "3": 4665,
+        "4": 4655,
+        "5": 4516,
+        "6": 4503,
+        "7": 4508,
+        "8": 4996
+      },
+      "mean_rssi": -40.15409572403084,
+      "mean_zero_ratio": 0.1619574014891021,
+      "amp_mean": 18.27204034212435,
+      "amp_std": 15.877599408531687
+    },
+    {
+      "session_id": "20260518T070746Z-c85a639f",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.128,
+      "frame_count": 49530,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 7693,
+        "128": 41837
+      },
+      "tx_seen": {
+        "1": 6991,
+        "2": 6611,
+        "3": 5654,
+        "4": 6522,
+        "5": 6512,
+        "6": 5637,
+        "7": 5292,
+        "8": 6311
+      },
+      "rx_seen": {
+        "1": 5086,
+        "2": 6053,
+        "3": 6196,
+        "4": 6721,
+        "5": 6211,
+        "6": 6467,
+        "7": 6488,
+        "8": 6308
+      },
+      "mean_rssi": -40.232687260246315,
+      "mean_zero_ratio": 0.1613236296184131,
+      "amp_mean": 18.681894748399213,
+      "amp_std": 16.25688128985631
+    },
+    {
+      "session_id": "20260518T071912Z-d888c62a",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.082,
+      "frame_count": 45208,
+      "link_count": 55,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9821428571428571,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 7468,
+        "128": 37740
+      },
+      "tx_seen": {
+        "1": 5028,
+        "2": 5456,
+        "3": 5186,
+        "4": 6677,
+        "5": 6202,
+        "6": 5563,
+        "7": 6082,
+        "8": 5014
+      },
+      "rx_seen": {
+        "1": 5227,
+        "2": 5739,
+        "3": 5813,
+        "4": 5215,
+        "5": 5280,
+        "6": 6095,
+        "7": 6055,
+        "8": 5784
+      },
+      "mean_rssi": -40.16269244381525,
+      "mean_zero_ratio": 0.16169514383516193,
+      "amp_mean": 18.248104781597856,
+      "amp_std": 15.828972023502567
+    },
+    {
+      "session_id": "20260518T073201Z-66ba1f80",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.038,
+      "frame_count": 45929,
+      "link_count": 55,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9821428571428571,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 7274,
+        "128": 38655
+      },
+      "tx_seen": {
+        "1": 5597,
+        "2": 6027,
+        "3": 5391,
+        "4": 6098,
+        "5": 5575,
+        "6": 5696,
+        "7": 5789,
+        "8": 5756
+      },
+      "rx_seen": {
+        "1": 4612,
+        "2": 5824,
+        "3": 5783,
+        "4": 5964,
+        "5": 5662,
+        "6": 5785,
+        "7": 6230,
+        "8": 6069
+      },
+      "mean_rssi": -40.27255111149818,
+      "mean_zero_ratio": 0.1613864946439069,
+      "amp_mean": 18.761943300386637,
+      "amp_std": 16.280217115986886
+    },
+    {
+      "session_id": "20260518T074319Z-90765276",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.514,
+      "frame_count": 43676,
+      "link_count": 53,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9464285714285714,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6720,
+        "128": 36956
+      },
+      "tx_seen": {
+        "1": 5509,
+        "2": 5344,
+        "3": 5542,
+        "4": 6397,
+        "5": 5827,
+        "6": 5334,
+        "7": 4860,
+        "8": 4863
+      },
+      "rx_seen": {
+        "1": 4586,
+        "2": 5261,
+        "3": 5374,
+        "4": 5599,
+        "5": 5081,
+        "6": 5713,
+        "7": 6170,
+        "8": 5892
+      },
+      "mean_rssi": -40.14261837164575,
+      "mean_zero_ratio": 0.1613638282466343,
+      "amp_mean": 18.722985718396377,
+      "amp_std": 16.235963407260606
+    },
+    {
+      "session_id": "20260518T075658Z-477b8fdd",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.146,
+      "frame_count": 43447,
+      "link_count": 54,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9642857142857143,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5697,
+        "128": 37750
+      },
+      "tx_seen": {
+        "1": 6126,
+        "2": 5607,
+        "3": 5131,
+        "4": 5007,
+        "5": 5590,
+        "6": 4592,
+        "7": 5663,
+        "8": 5731
+      },
+      "rx_seen": {
+        "1": 4445,
+        "2": 5285,
+        "3": 5683,
+        "4": 6149,
+        "5": 4987,
+        "6": 5397,
+        "7": 6067,
+        "8": 5434
+      },
+      "mean_rssi": -39.770916288811655,
+      "mean_zero_ratio": 0.16059850939075196,
+      "amp_mean": 18.95532199076325,
+      "amp_std": 16.46677783478312
+    },
+    {
+      "session_id": "20260518T080817Z-a2200684",
+      "scenario_id": "quick_occupied_door_side_breathing_normal",
+      "occupancy_label": 1,
+      "location_label": 0,
+      "breathing_label": "normal",
+      "duration_seconds": 600.181,
+      "frame_count": 42549,
+      "link_count": 54,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 0.9642857142857143,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 5898,
+        "128": 36651
+      },
+      "tx_seen": {
+        "1": 5308,
+        "2": 5872,
+        "3": 4679,
+        "4": 5477,
+        "5": 4927,
+        "6": 5151,
+        "7": 5402,
+        "8": 5733
+      },
+      "rx_seen": {
+        "1": 4692,
+        "2": 5115,
+        "3": 5429,
+        "4": 5760,
+        "5": 5235,
+        "6": 5476,
+        "7": 5533,
+        "8": 5309
+      },
+      "mean_rssi": -40.1178641096148,
+      "mean_zero_ratio": 0.16080155379679897,
+      "amp_mean": 18.729236346526974,
+      "amp_std": 16.2176171038608
+    },
+    {
+      "session_id": "20260518T082025Z-5db07bc5",
+      "scenario_id": "quick_empty_none_unknown",
+      "occupancy_label": 0,
+      "location_label": null,
+      "breathing_label": null,
+      "duration_seconds": 600.78,
+      "frame_count": 34357,
+      "link_count": 56,
+      "expected_link_count": 56,
+      "link_coverage_ratio": 1.0,
+      "bad_json_count": 0,
+      "csi_length_counts": {
+        "64": 6429,
+        "128": 27928
+      },
+      "tx_seen": {
+        "1": 4194,
+        "2": 4792,
+        "3": 3334,
+        "4": 5077,
+        "5": 4899,
+        "6": 3903,
+        "7": 4647,
+        "8": 3511
+      },
+      "rx_seen": {
+        "1": 3846,
+        "2": 3955,
+        "3": 4489,
+        "4": 4107,
+        "5": 4375,
+        "6": 4562,
+        "7": 4253,
+        "8": 4770
+      },
+      "mean_rssi": -39.64851413103589,
+      "mean_zero_ratio": 0.1624734861163664,
+      "amp_mean": 18.292205970278932,
+      "amp_std": 16.084020517973805
+    }
+  ]
+}
