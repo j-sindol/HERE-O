@@ -350,6 +350,7 @@ scripts/*
 !scripts/mlflow_cleanup.py
 !scripts/README.md
 ai/mlflow_data/
+ai/reports/**/mlruns/
 ai/data/external/
 ai/data/processed/
 reports/realism/

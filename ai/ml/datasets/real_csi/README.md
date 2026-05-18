@@ -70,6 +70,12 @@ uv run python -m ml.reports.real_csi_visual_report `
   --raw-dir C:\tmp\hereo_real_csi\20260518 `
   --baseline-dir reports\real_csi_baseline_20260518 `
   --output-dir reports\real_csi_baseline_20260518\visual
+
+uv run python -m ml.train.train_real_csi_mlflow_compare `
+  --windows-csv C:\tmp\hereo_real_csi\20260518\windows_20260518_full.csv `
+  --output-dir reports\real_csi_mlflow_20260518 `
+  --experiment-name hereo-real-csi-baseline `
+  --jira-key S14P31A206-580
 ```
 
 ## Evaluation Rule

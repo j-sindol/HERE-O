@@ -1,0 +1,61 @@
+{
+  "task": "m1",
+  "model_name": "lightgbm_balanced",
+  "status": "trained",
+  "row_count": 1450,
+  "train_rows": 1151,
+  "test_rows": 299,
+  "session_count": 10,
+  "test_sessions": [
+    "20260517T232207Z-b323736b",
+    "20260518T025524Z-fe599eb7",
+    "20260518T034022Z-81b8f1ca"
+  ],
+  "feature_count": 286,
+  "classes": [
+    0,
+    1
+  ],
+  "confusion_matrix": [
+    [
+      95,
+      4
+    ],
+    [
+      41,
+      159
+    ]
+  ],
+  "classification_report": {
+    "0": {
+      "precision": 0.6985294117647058,
+      "recall": 0.9595959595959596,
+      "f1-score": 0.8085106382978723,
+      "support": 99.0
+    },
+    "1": {
+      "precision": 0.9754601226993865,
+      "recall": 0.795,
+      "f1-score": 0.8760330578512396,
+      "support": 200.0
+    },
+    "accuracy": 0.8494983277591973,
+    "macro avg": {
+      "precision": 0.8369947672320461,
+      "recall": 0.8772979797979799,
+      "f1-score": 0.8422718480745559,
+      "support": 299.0
+    },
+    "weighted avg": {
+      "precision": 0.8837673455002782,
+      "recall": 0.8494983277591973,
+      "f1-score": 0.8536761363268806,
+      "support": 299.0
+    }
+  },
+  "balanced_accuracy": 0.8772979797979799,
+  "f1_macro": 0.8422718480745559,
+  "false_vacant_rate": 0.205,
+  "false_occupied_rate": 0.04040404040404041,
+  "mlflow_run_id": "e4e5c79c8f424e34aff74e9c3cc81312"
+}

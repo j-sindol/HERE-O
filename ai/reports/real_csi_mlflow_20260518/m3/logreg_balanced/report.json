@@ -1,0 +1,58 @@
+{
+  "task": "m3",
+  "model_name": "logreg_balanced",
+  "status": "trained",
+  "row_count": 484,
+  "train_rows": 286,
+  "test_rows": 198,
+  "session_count": 5,
+  "test_sessions": [
+    "20260517T233325Z-2844a431",
+    "20260518T031044Z-16e1e2b8"
+  ],
+  "feature_count": 286,
+  "classes": [
+    0,
+    1
+  ],
+  "confusion_matrix": [
+    [
+      56,
+      44
+    ],
+    [
+      17,
+      81
+    ]
+  ],
+  "classification_report": {
+    "0": {
+      "precision": 0.7671232876712328,
+      "recall": 0.56,
+      "f1-score": 0.6473988439306358,
+      "support": 100.0
+    },
+    "1": {
+      "precision": 0.648,
+      "recall": 0.826530612244898,
+      "f1-score": 0.726457399103139,
+      "support": 98.0
+    },
+    "accuracy": 0.6919191919191919,
+    "macro avg": {
+      "precision": 0.7075616438356165,
+      "recall": 0.693265306122449,
+      "f1-score": 0.6869281215168874,
+      "support": 198.0
+    },
+    "weighted avg": {
+      "precision": 0.7081632766016328,
+      "recall": 0.6919191919191919,
+      "f1-score": 0.686528835884703,
+      "support": 198.0
+    }
+  },
+  "balanced_accuracy": 0.693265306122449,
+  "f1_macro": 0.6869281215168874,
+  "mlflow_run_id": "3a7dcb046cc6452282fc122addb55014"
+}
