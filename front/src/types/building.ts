@@ -31,6 +31,8 @@ export type FloorPlanRefMapEntry = {
   typeCode: string
   ocrStatus: OcrStatus
   polygonJson: FloorPlanPolygonJson
+  /** 도면 이미지 presigned GET URL. HOME 카테고리는 이 URL을 직접 렌더한다. */
+  s3ImageUrl: string | null
 }
 
 export type FloorPlanRefMap = Record<FloorPlanRef, FloorPlanRefMapEntry>

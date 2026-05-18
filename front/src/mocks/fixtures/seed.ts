@@ -50,10 +50,10 @@ export function loadSeed(): void {
   home1201.rpiDeviceId = 'RPI-MAC-AA:BB:CC:DD:EE:FF'
   home1201.fireSensorSerial = 'FS-7F12-9933'
 
-  // espNodes key: `${homeId}:${espNum}`
-  db.espNodes.set(`${TARGET_HOME}:1`, { espNum: 1, x: 1.2, y: 0.8, homeId: TARGET_HOME })
-  db.espNodes.set(`${TARGET_HOME}:2`, { espNum: 2, x: 4.5, y: 1.4, homeId: TARGET_HOME })
-  db.espNodes.set(`${TARGET_HOME}:3`, { espNum: 3, x: 0.8, y: 4.1, homeId: TARGET_HOME })
+  // espNodes key: `${homeId}:${espNum}` — Sprint 6: 좌표는 HOME 도면 컨테이너 기준 0~1 정규화
+  db.espNodes.set(`${TARGET_HOME}:1`, { espNum: 1, x: 0.25, y: 0.2, homeId: TARGET_HOME })
+  db.espNodes.set(`${TARGET_HOME}:2`, { espNum: 2, x: 0.75, y: 0.3, homeId: TARGET_HOME })
+  db.espNodes.set(`${TARGET_HOME}:3`, { espNum: 3, x: 0.4, y: 0.75, homeId: TARGET_HOME })
 
   // ── Floor plans ───────────────────────────────────────────────────────────
   db.floorPlans.set(FLOOR_PLAN_ID, {

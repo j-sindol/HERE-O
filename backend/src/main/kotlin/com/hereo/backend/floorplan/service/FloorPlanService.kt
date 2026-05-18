@@ -111,6 +111,18 @@ class FloorPlanService(
                 "imageUrl이 발급된 s3 key와 일치하지 않습니다.",
             )
         }
+
+        // Sprint 6: HOME 카테고리는 OCR 우회. 업로드된 이미지를 그대로 노출하므로 polygon 산출 불필요.
+        // (추후 AI 전처리 이미지 도입 시 OCR 흐름 복원 — docs/sprint6-home-plan-preprocessed-image-handoff.md 참고)
+        if (plan.category == FloorPlan.Category.HOME) {
+            plan.ocrStatus = FloorPlan.OcrStatus.DONE
+            return CommitFloorPlanResponse(
+                floorPlanId = plan.floorPlanId!!,
+                planRef = planRefOf(plan),
+                ocrStatus = plan.ocrStatus.name,
+            )
+        }
+
         plan.ocrStatus = FloorPlan.OcrStatus.PROCESSING
 
         val s3ImageUrl = s3Presigner.presignGetObject { presign ->
@@ -155,7 +167,12 @@ class FloorPlanService(
                 }
         }.url().toString()
 
-        val polygonJson = if (plan.ocrStatus == FloorPlan.OcrStatus.DONE && plan.mongoDocId != null) {
+        // Sprint 6: HOME 카테고리는 polygon 없이 이미지만 사용 (OCR 우회).
+        val polygonJson = if (
+            plan.category != FloorPlan.Category.HOME &&
+            plan.ocrStatus == FloorPlan.OcrStatus.DONE &&
+            plan.mongoDocId != null
+        ) {
             floorPlanMongoRepository.findPolygonByDocId(plan.mongoDocId!!)
         } else null
 

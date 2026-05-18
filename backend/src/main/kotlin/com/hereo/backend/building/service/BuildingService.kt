@@ -8,6 +8,7 @@ import com.hereo.backend.building.exception.BuildingErrorCode
 import com.hereo.backend.common.dto.PageResponse
 import com.hereo.backend.common.exception.BusinessException
 import com.hereo.backend.common.exception.CommonErrorCode
+import com.hereo.backend.config.AwsS3Properties
 import com.hereo.backend.entity.Building
 import com.hereo.backend.entity.Floor
 import com.hereo.backend.entity.FloorPlan
@@ -25,6 +26,8 @@ import com.hereo.backend.repository.RpiDeviceRepository
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import software.amazon.awssdk.services.s3.presigner.S3Presigner
+import java.time.Duration
 import java.time.OffsetDateTime
 
 @Service
@@ -38,6 +41,8 @@ class BuildingService(
     private val fireSensorRepository: FireSensorRepository,
     private val floorPlanRepository: FloorPlanRepository,
     private val floorPlanMongoRepository: FloorPlanMongoRepository,
+    private val s3Presigner: S3Presigner,
+    private val awsS3Properties: AwsS3Properties,
 ) {
 
     @Transactional
@@ -220,14 +225,28 @@ class BuildingService(
     private fun planInfoOf(
         plan: FloorPlan,
         polygonByDocId: Map<String, Any?>,
-    ): BuildingDetailResponse.FloorPlanInfo =
-        BuildingDetailResponse.FloorPlanInfo(
+    ): BuildingDetailResponse.FloorPlanInfo {
+        // Sprint 6: HOME 카테고리는 polygon 없이 이미지만 사용. FLOOR는 기존 polygon 노출.
+        val isHome = plan.category == FloorPlan.Category.HOME
+        val polygonJson = if (isHome) null else plan.mongoDocId?.let { polygonByDocId[it] }
+        val s3ImageUrl = if (plan.s3ImageKey == "pending") null else {
+            s3Presigner.presignGetObject { presign ->
+                presign.signatureDuration(
+                    Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds),
+                ).getObjectRequest { get ->
+                    get.bucket(awsS3Properties.s3.bucket).key(plan.s3ImageKey)
+                }
+            }.url().toString()
+        }
+        return BuildingDetailResponse.FloorPlanInfo(
             floorPlanId = plan.floorPlanId!!,
             category = plan.category.name,
             typeCode = plan.typeCode,
             ocrStatus = plan.ocrStatus.name,
-            polygonJson = plan.mongoDocId?.let { polygonByDocId[it] },
+            polygonJson = polygonJson,
+            s3ImageUrl = s3ImageUrl,
         )
+    }
 
     companion object {
         private const val MAX_PAGE_SIZE = 100
