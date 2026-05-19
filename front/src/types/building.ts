@@ -33,6 +33,12 @@ export type FloorPlanRefMapEntry = {
   polygonJson: FloorPlanPolygonJson
   /** 도면 이미지 presigned GET URL. HOME 카테고리는 이 URL을 직접 렌더한다. */
   s3ImageUrl: string | null
+  /** Sprint 7: FLOOR display_overlay PNG presigned URL (반투명 zone 시각화) */
+  displayOverlayUrl: string | null
+  /** Sprint 7: FLOOR zone_index PNG presigned URL (hover/click 판정 mask) */
+  zoneIndexUrl: string | null
+  /** Sprint 7: RGB/정수 ID → zoneId 매핑 */
+  zoneIndexMap: Record<string, string> | null
 }
 
 export type FloorPlanRefMap = Record<FloorPlanRef, FloorPlanRefMapEntry>
