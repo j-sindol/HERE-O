@@ -11,6 +11,10 @@ data class FloorPlanResponse(
     val ocrStatus: String,
     val s3ImageUrl: String,
     val polygonJson: Any?,
+    // Sprint 7: FLOOR pixel overlay. AI 산출 전까지 null.
+    val displayOverlayUrl: String?,
+    val zoneIndexUrl: String?,
+    val zoneIndexMap: Map<String, String>?,
     val createdAt: OffsetDateTime,
     val updatedAt: OffsetDateTime,
 )
