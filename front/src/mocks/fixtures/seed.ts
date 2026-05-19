@@ -56,6 +56,8 @@ export function loadSeed(): void {
   db.espNodes.set(`${TARGET_HOME}:3`, { espNum: 3, x: 0.4, y: 0.75, homeId: TARGET_HOME })
 
   // ── Floor plans ───────────────────────────────────────────────────────────
+  // Sprint 7: FLOOR plan에 displayOverlayUrl / zoneIndexUrl / zoneIndexMap 는 기본 null (polygon fallback 검증용).
+  // 이미지 모드 확인이 필요하면 아래 값들을 실제 이미지 URL로 채워서 시드.
   db.floorPlans.set(FLOOR_PLAN_ID, {
     floorPlanId: FLOOR_PLAN_ID,
     buildingId,
@@ -65,6 +67,9 @@ export function loadSeed(): void {
     ocrStatus: 'DONE',
     s3ImageUrl: 'https://mock-s3.example.com/floor_plans/4001/plan.png',
     polygonJson: DUMMY_POLYGON_FLOOR,
+    displayOverlayUrl: null,
+    zoneIndexUrl: null,
+    zoneIndexMap: null,
     createdAt: ts,
     updatedAt: ts,
   })
@@ -78,6 +83,9 @@ export function loadSeed(): void {
     ocrStatus: 'DONE',
     s3ImageUrl: 'https://mock-s3.example.com/floor_plans/4002/plan.png',
     polygonJson: DUMMY_POLYGON_HOME,
+    displayOverlayUrl: null,
+    zoneIndexUrl: null,
+    zoneIndexMap: null,
     createdAt: ts,
     updatedAt: ts,
   })
