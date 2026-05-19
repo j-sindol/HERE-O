@@ -54,6 +54,19 @@
   /* ── Typography ── */
   --font-sans: 'Pretendard Variable', Pretendard, system-ui, sans-serif;
   --font-mono: 'Pretendard Variable', Pretendard, monospace;
+
+  /* font-size 토큰 — DESIGN.md §2.3 (모두 기존 대비 25% 확대) */
+  --text-xs: 0.78125rem; /* 12.5px @ 16px root  (10 → 12.5) */
+  --text-sm: 0.859375rem; /* 13.75px              (11 → 13.75) */
+  --text-base: 0.9375rem; /* 15px                  (12 → 15) */
+  --text-md: 1.015625rem; /* 16.25px              (13 → 16.25) */
+  --text-lg: 1.09375rem; /* 17.5px                (14 → 17.5) */
+  --text-xl: 1.40625rem; /* 22.5px                (18 → 22.5) */
+  --text-2xl: 1.71875rem; /* 27.5px              (22 → 27.5) */
+  --text-3xl: 2.5rem; /* 40px                      (32 → 40) */
+
+  /* ── Spacing (4px base → 5px base, 25% 확대) ── */
+  --spacing: 0.3125rem; /* p-1=5, p-2=10, p-4=20 ... */
 }
 
 html,
