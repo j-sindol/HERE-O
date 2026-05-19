@@ -26,7 +26,7 @@ export function BuildingCrossSection() {
             <button
               key={floor.id}
               onClick={() => selectFloor(floor.id)}
-              className={`flex h-[95px] w-8 items-center justify-center text-[12px] font-bold tabular-nums transition hover:opacity-70 ${LABEL_COLOR[floor.status]}`}
+              className={`flex h-[95px] w-8 items-center justify-center text-base font-bold tabular-nums transition hover:opacity-70 ${LABEL_COLOR[floor.status]}`}
             >
               {floor.label}
             </button>

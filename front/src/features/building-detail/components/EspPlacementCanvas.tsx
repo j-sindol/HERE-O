@@ -56,7 +56,7 @@ export function EspPlacementCanvas({
   if (!imageUrl) {
     return (
       <div
-        className={`flex items-center justify-center rounded bg-surface-panel text-[12px] text-text-muted ${className}`}
+        className={`flex items-center justify-center rounded bg-surface-panel text-base text-text-muted ${className}`}
       >
         도면 이미지가 없습니다
       </div>
@@ -158,7 +158,7 @@ export function EspPlacementCanvas({
           >
             <span className="block h-3 w-3 rounded-full bg-[#F6AD55] ring-2 ring-black/40" />
             <span
-              className="absolute left-1/2 -top-4 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-1 text-[10px] font-semibold text-[#F6AD55]"
+              className="absolute left-1/2 -top-4 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-1 text-xs font-semibold text-[#F6AD55]"
               style={{ pointerEvents: 'none' }}
             >
               {idx + 1}
@@ -198,7 +198,7 @@ export function EspPlacementCanvas({
               style={{ backgroundColor: selected ? '#63B3ED' : '#4E88F6' }}
             />
             <span
-              className="absolute left-1/2 -top-4 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-1 text-[10px] font-semibold"
+              className="absolute left-1/2 -top-4 -translate-x-1/2 whitespace-nowrap rounded bg-black/60 px-1 text-xs font-semibold"
               style={{ color: selected ? '#63B3ED' : '#4E88F6', pointerEvents: 'none' }}
             >
               {safeNodes.length + idx + 1}

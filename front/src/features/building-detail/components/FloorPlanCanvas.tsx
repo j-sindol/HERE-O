@@ -102,7 +102,7 @@ export function FloorPlanCanvas({
   if (!isFloorPlanPolygon(polygonJson)) {
     return (
       <div
-        className={`flex items-center justify-center rounded bg-surface-panel text-[12px] text-text-muted ${className}`}
+        className={`flex items-center justify-center rounded bg-surface-panel text-base text-text-muted ${className}`}
       >
         도면 데이터 미지원
       </div>

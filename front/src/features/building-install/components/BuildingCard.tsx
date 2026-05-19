@@ -20,17 +20,17 @@ export function BuildingCard({ building }: Props) {
           className="flex min-w-0 flex-1 flex-col gap-1 text-left"
         >
           <div className="flex items-center gap-2">
-            <span className="truncate text-[14px] font-semibold text-text-primary">
+            <span className="truncate text-lg font-semibold text-text-primary">
               {building.name}
             </span>
             {building.hasActiveIncident && (
-              <span className="flex-shrink-0 rounded bg-status-fire px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="flex-shrink-0 rounded bg-status-fire px-1.5 py-0.5 text-xs font-bold text-white">
                 화재
               </span>
             )}
           </div>
-          <span className="truncate text-[12px] text-text-secondary">{building.address}</span>
-          <div className="flex gap-3 text-[11px] text-text-muted">
+          <span className="truncate text-base text-text-secondary">{building.address}</span>
+          <div className="flex gap-3 text-sm text-text-muted">
             <span>{building.floorCount}층</span>
           </div>
         </button>
@@ -38,7 +38,7 @@ export function BuildingCard({ building }: Props) {
         <button
           type="button"
           onClick={() => setShowDelete(true)}
-          className="flex-shrink-0 rounded border border-border-default bg-surface-base px-2.5 py-1 text-[12px] text-text-secondary transition hover:border-status-fire hover:text-status-fire"
+          className="flex-shrink-0 rounded border border-border-default bg-surface-base px-2.5 py-1 text-base text-text-secondary transition hover:border-status-fire hover:text-status-fire"
         >
           삭제
         </button>

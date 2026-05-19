@@ -112,7 +112,7 @@ export function FloorPlanImageView({
           style={{ mixBlendMode: 'normal' }}
         >
           <span
-            className="rounded bg-black/60 px-2 py-0.5 text-[12px] font-semibold text-white"
+            className="rounded bg-black/60 px-2 py-0.5 text-base font-semibold text-white"
             style={{ backgroundColor: highlightColor }}
           >
             {activeHighlightId}

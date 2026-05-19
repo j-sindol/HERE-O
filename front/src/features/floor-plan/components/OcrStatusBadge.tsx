@@ -28,7 +28,7 @@ export function OcrStatusBadge({ status, isPolling, timedOut }: Props) {
       {isPolling && (
         <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-action-secondary" />
       )}
-      <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${CLASS[status]}`}>
+      <span className={`rounded px-1.5 py-0.5 text-sm font-medium ${CLASS[status]}`}>
         {timedOut ? 'OCR 시간 초과' : LABEL[status]}
       </span>
     </div>

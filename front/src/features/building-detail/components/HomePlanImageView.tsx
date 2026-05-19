@@ -22,7 +22,7 @@ export function HomePlanImageView({ imageUrl, liveState, className = '' }: Props
   if (!imageUrl) {
     return (
       <div
-        className={`flex items-center justify-center rounded bg-surface-panel text-[12px] text-text-muted ${className}`}
+        className={`flex items-center justify-center rounded bg-surface-panel text-base text-text-muted ${className}`}
       >
         도면 이미지가 없습니다
       </div>

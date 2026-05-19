@@ -67,54 +67,52 @@ export function BuildingCreateForm() {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
       <section className="flex flex-col gap-4">
-        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
-          기본 정보
-        </h2>
+        <h2 className="text-md font-semibold uppercase tracking-wide text-text-muted">기본 정보</h2>
 
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold text-text-secondary">건물명 *</span>
+          <span className="text-base font-semibold text-text-secondary">건물명 *</span>
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="예: 한빛아파트 101동"
-            className="rounded border border-border-default bg-surface-raised px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
+            className="rounded border border-border-default bg-surface-raised px-3 py-2 text-md text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
           />
         </label>
 
         <label className="flex flex-col gap-1">
-          <span className="text-[12px] font-semibold text-text-secondary">주소 *</span>
+          <span className="text-base font-semibold text-text-secondary">주소 *</span>
           <input
             type="text"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             placeholder="예: 서울특별시 강남구 ..."
-            className="rounded border border-border-default bg-surface-raised px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
+            className="rounded border border-border-default bg-surface-raised px-3 py-2 text-md text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
           />
         </label>
       </section>
 
       <section className="flex flex-col gap-4">
         <div className="flex items-center gap-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          <h2 className="text-md font-semibold uppercase tracking-wide text-text-muted">
             층별 호실 수
           </h2>
           <div className="flex items-center gap-1.5">
-            <span className="text-[12px] text-text-secondary">총</span>
+            <span className="text-base text-text-secondary">총</span>
             <input
               type="number"
               min={1}
               max={50}
               value={floorCount}
               onChange={(e) => handleFloorCountChange(Number(e.target.value))}
-              className="w-14 rounded border border-border-default bg-surface-raised px-2 py-1 text-center text-[13px] text-text-primary focus:border-action-primary focus:outline-none"
+              className="w-14 rounded border border-border-default bg-surface-raised px-2 py-1 text-center text-md text-text-primary focus:border-action-primary focus:outline-none"
             />
-            <span className="text-[12px] text-text-secondary">층</span>
+            <span className="text-base text-text-secondary">층</span>
           </div>
         </div>
 
         <div className="max-h-72 overflow-y-auto rounded border border-border-subtle bg-surface-base">
-          <table className="w-full text-[12px]">
+          <table className="w-full text-base">
             <thead className="sticky top-0 bg-surface-panel">
               <tr className="border-b border-border-subtle">
                 <th className="px-3 py-2 text-left font-semibold text-text-secondary">층</th>
@@ -132,7 +130,7 @@ export function BuildingCreateForm() {
                       max={30}
                       value={f.homeCount}
                       onChange={(e) => updateFloor(i, 'homeCount', Number(e.target.value))}
-                      className="w-16 rounded border border-border-default bg-surface-raised px-2 py-0.5 text-center text-[12px] text-text-primary focus:border-action-primary focus:outline-none"
+                      className="w-16 rounded border border-border-default bg-surface-raised px-2 py-0.5 text-center text-base text-text-primary focus:border-action-primary focus:outline-none"
                     />
                   </td>
                 </tr>
@@ -141,7 +139,7 @@ export function BuildingCreateForm() {
           </table>
         </div>
 
-        <p className="text-[12px] text-text-muted">
+        <p className="text-base text-text-muted">
           총 세대 수:{' '}
           <strong className="text-text-primary">
             {floors.reduce((acc, f) => acc + f.homeCount, 0)}
@@ -155,14 +153,14 @@ export function BuildingCreateForm() {
           type="button"
           onClick={() => navigate('/buildings')}
           disabled={loading}
-          className="rounded border border-border-default bg-surface-base px-4 py-2 text-[13px] text-text-secondary transition hover:bg-surface-raised disabled:opacity-50"
+          className="rounded border border-border-default bg-surface-base px-4 py-2 text-md text-text-secondary transition hover:bg-surface-raised disabled:opacity-50"
         >
           취소
         </button>
         <button
           type="submit"
           disabled={loading}
-          className="rounded bg-action-primary px-5 py-2 text-[13px] font-semibold text-white transition hover:opacity-80 disabled:opacity-50"
+          className="rounded bg-action-primary px-5 py-2 text-md font-semibold text-white transition hover:opacity-80 disabled:opacity-50"
         >
           {loading ? '등록 중…' : '건물 등록'}
         </button>

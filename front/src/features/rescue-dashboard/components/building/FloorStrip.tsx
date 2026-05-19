@@ -78,12 +78,12 @@ export function FloorStrip({ floor, onSelect, onRoomSelect }: Props) {
         >
           <div className="flex flex-col items-center gap-[1px]">
             <span
-              className={`text-[9px] ${room.isStair ? 'font-semibold' : room.subLabel ? 'font-semibold' : 'font-normal'} ${roomLabelClass(room, floor.status)}`}
+              className={`text-xs ${room.isStair ? 'font-semibold' : room.subLabel ? 'font-semibold' : 'font-normal'} ${roomLabelClass(room, floor.status)}`}
             >
               {room.label}
             </span>
             {room.subLabel && (
-              <span className={`text-[8px] font-semibold ${roomLabelClass(room, floor.status)}`}>
+              <span className={`text-xs font-semibold ${roomLabelClass(room, floor.status)}`}>
                 {room.subLabel}
               </span>
             )}

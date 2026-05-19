@@ -79,13 +79,13 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4">
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold text-text-primary">{label}</span>
+        <span className="text-md font-semibold text-text-primary">{label}</span>
         <OcrStatusBadge status={ocrStatus} isPolling={isWaiting} timedOut={timedOut} />
       </div>
 
       {/* TypeCode input */}
       <label className="flex items-center gap-3">
-        <span className="w-16 flex-shrink-0 text-[12px] text-text-secondary">타입 코드</span>
+        <span className="w-16 flex-shrink-0 text-base text-text-secondary">타입 코드</span>
         <input
           type="text"
           value={typeCode}
@@ -93,9 +93,9 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
           placeholder="예: A"
           maxLength={10}
           disabled={busy}
-          className="w-24 rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
+          className="w-24 rounded border border-border-default bg-surface-base px-2 py-1 text-base font-mono text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none disabled:opacity-50"
         />
-        <span className="text-[11px] text-text-muted">같은 타입은 여러 층/집에서 공유 가능</span>
+        <span className="text-sm text-text-muted">같은 타입은 여러 층/집에서 공유 가능</span>
       </label>
 
       {/* Progress bar */}
@@ -107,7 +107,7 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
               style={{ width: `${progress}%` }}
             />
           </div>
-          <span className="flex-shrink-0 text-[11px] text-text-muted">{STEP_TEXT[step]}</span>
+          <span className="flex-shrink-0 text-sm text-text-muted">{STEP_TEXT[step]}</span>
         </div>
       )}
 
@@ -130,7 +130,7 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
             fileInputRef.current?.click()
           }}
           disabled={busy || !typeCode.trim()}
-          className="rounded border border-border-default bg-surface-base px-3 py-1.5 text-[12px] text-text-secondary transition hover:border-action-primary hover:text-action-primary disabled:opacity-50"
+          className="rounded border border-border-default bg-surface-base px-3 py-1.5 text-base text-text-secondary transition hover:border-action-primary hover:text-action-primary disabled:opacity-50"
         >
           도면 업로드
         </button>
@@ -143,7 +143,7 @@ export function FloorPlanUploadCard({ buildingId, category, label, onUploaded }:
               setOcrStatus(null)
               setTimedOut(false)
             }}
-            className="text-[11px] text-status-fire hover:underline"
+            className="text-sm text-status-fire hover:underline"
           >
             초기화
           </button>
