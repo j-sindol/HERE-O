@@ -67,8 +67,8 @@ def bandpass_filter(
         (n_frames, n_subcarriers)
     """
     nyq = fs / 2.0
-    b, a = signal.butter(order, [low / nyq, high / nyq], btype="band")
-    return signal.filtfilt(b, a, x, axis=0)
+    sos = signal.butter(order, [low / nyq, high / nyq], btype="band", output="sos")
+    return signal.sosfiltfilt(sos, x, axis=0)
 
 
 def select_sensitive_subcarriers(

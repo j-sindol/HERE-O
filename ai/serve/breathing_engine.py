@@ -39,7 +39,8 @@ logger = logging.getLogger(__name__)
 
 BUFFER_SIZE = 300
 _FFT_FALLBACK_THRESHOLD = 3.5
-_ARTIFACT_PATH = Path(__file__).parent.parent / "ml/models/m2_breathing/artifacts/lstm_final.pkl"
+_DEFAULT_ARTIFACT = Path(__file__).parent.parent / "ml/models/m2_breathing/artifacts/lstm_final.pkl"
+_ARTIFACT_PATH = Path(os.getenv("M2_MODEL_PATH", str(_DEFAULT_ARTIFACT)))
 
 # §0.2: device_serial 비교는 대소문자 구분 없음
 DEVICE_SERIAL = os.getenv("DEVICE_SERIAL", "").strip().lower()
@@ -68,10 +69,14 @@ def _load_model() -> tuple:
 
 # ---------- 헬퍼 ----------
 
+_TARGET_SC = 64
+
+
 def _parse_raw_csi(raw_csi: list) -> tuple[list[float], list[float]]:
-    """[I, Q, I, Q, ...] → (amplitude[N], phase[N]).
+    """[I, Q, I, Q, ...] → (amplitude[64], phase[64]).
 
     null 서브캐리어(I=0 AND Q=0): amplitude=0.0, phase=0.0 보존.
+    서브캐리어 수가 64 초과인 경우 등간격 인덱스로 64개로 다운샘플.
     """
     n = len(raw_csi) // 2
     amplitude: list[float] = []
@@ -81,6 +86,13 @@ def _parse_raw_csi(raw_csi: list) -> tuple[list[float], list[float]]:
         q_val = float(raw_csi[2 * k + 1])
         amplitude.append(math.sqrt(i_val ** 2 + q_val ** 2))
         phase.append(math.atan2(q_val, i_val) if (i_val != 0.0 or q_val != 0.0) else 0.0)
+
+    if n > _TARGET_SC:
+        import numpy as _np
+        idx = _np.linspace(0, n - 1, _TARGET_SC, dtype=int).tolist()
+        amplitude = [amplitude[i] for i in idx]
+        phase = [phase[i] for i in idx]
+
     return amplitude, phase
 
 

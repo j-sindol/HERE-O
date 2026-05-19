@@ -26,7 +26,7 @@ from ...features.breathing import (
 )
 from ...datasets.schema_output import BreathingResult
 
-MODEL_VERSION = "fft_rule_v1.0.0"
+MODEL_VERSION = "fft_rule_v1.1.0"
 
 
 class FFTRuleDetector:
@@ -40,11 +40,35 @@ class FFTRuleDetector:
         self.fs = fs
         self.top_k = top_k
         self.threshold_: float | None = None
+        self.sensitive_scs_: list[int] | None = None
 
     # ---------- 학습 ----------
 
     def fit(self, sessions: list, labels: list[int]) -> "FFTRuleDetector":
-        """데이터 기반 threshold 결정."""
+        """판별 서브캐리어 학습 후 threshold 결정."""
+        # 1단계: 서브캐리어별 L0/L1 평균 peak ratio 계산 → 판별력 순위
+        n_sc = 64
+        sc_ratios: dict[int, dict[int, list[float]]] = {
+            0: {sc: [] for sc in range(n_sc)},
+            1: {sc: [] for sc in range(n_sc)},
+        }
+        for frames, label in zip(sessions, labels):
+            phase = self._get_phase(frames)
+            for sc in range(phase.shape[1]):
+                ratio = self._subcarrier_peak_ratio(phase[:, sc])
+                sc_ratios[label][sc].append(ratio)
+
+        discrimination = []
+        for sc in range(n_sc):
+            r0 = float(np.mean(sc_ratios[0][sc])) if sc_ratios[0][sc] else 0.0
+            r1 = float(np.mean(sc_ratios[1][sc])) if sc_ratios[1][sc] else 0.0
+            discrimination.append((sc, r1 - r0))
+
+        self.sensitive_scs_ = [
+            sc for sc, _ in sorted(discrimination, key=lambda x: x[1], reverse=True)[:self.top_k]
+        ]
+
+        # 2단계: 판별 서브캐리어 기반 threshold 결정
         scores_0, scores_1 = [], []
         for frames, label in zip(sessions, labels):
             s = self._score(frames)
@@ -54,6 +78,7 @@ class FFTRuleDetector:
         min_1 = float(np.percentile(scores_1, 5))
         self.threshold_ = (max_0 + min_1) / 2.0
 
+        print(f"[FFTRule] sensitive_scs={self.sensitive_scs_}")
         print(f"[FFTRule] threshold={self.threshold_:.3f} "
               f"(label=0 p95={max_0:.3f}, label=1 p5={min_1:.3f})")
         return self
@@ -146,7 +171,7 @@ class FFTRuleDetector:
         phase = np.array([f.phase for f in frames])
         phase = remove_dc(phase)
         phase = unwrap_phase(phase)
-        return bandpass_filter(phase)
+        return bandpass_filter(phase, fs=self.fs)
 
     def _subcarrier_peak_ratio(self, signal_1d: np.ndarray) -> float:
         """단일 서브캐리어 첨두율 (peak / mean in breath band)."""
@@ -163,8 +188,11 @@ class FFTRuleDetector:
         return float(breath.max() / mean)
 
     def _score(self, frames: list) -> float:
-        """전체 서브캐리어 중 top_k 첨두율의 최대값."""
+        """판별 서브캐리어 mean peak ratio (fit 전: 전체 top_k max)."""
         phase = self._get_phase(frames)
+        if self.sensitive_scs_ is not None:
+            ratios = [self._subcarrier_peak_ratio(phase[:, sc]) for sc in self.sensitive_scs_]
+            return float(np.mean(ratios))
         ratios = [
             self._subcarrier_peak_ratio(phase[:, sc])
             for sc in range(phase.shape[1])
