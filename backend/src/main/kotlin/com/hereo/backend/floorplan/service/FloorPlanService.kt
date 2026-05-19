@@ -160,20 +160,17 @@ class FloorPlanService(
         val plan = floorPlanRepository.findById(floorPlanId).orElseThrow {
             BusinessException(FloorPlanErrorCode.FLOOR_PLAN_NOT_FOUND)
         }
-        val s3GetUrl = s3Presigner.presignGetObject { presign ->
-            presign.signatureDuration(Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds))
-                .getObjectRequest { get ->
-                    get.bucket(awsS3Properties.s3.bucket).key(plan.s3ImageKey)
-                }
-        }.url().toString()
+        val s3GetUrl = presignedGet(plan.s3ImageKey)
 
         // Sprint 6: HOME 카테고리는 polygon 없이 이미지만 사용 (OCR 우회).
-        val polygonJson = if (
-            plan.category != FloorPlan.Category.HOME &&
+        // Sprint 7: FLOOR 카테고리는 polygon + pixel overlay 자산(presigned URL + zone_index_map) 동반 노출.
+        val isHome = plan.category == FloorPlan.Category.HOME
+        val assets = if (
+            !isHome &&
             plan.ocrStatus == FloorPlan.OcrStatus.DONE &&
             plan.mongoDocId != null
         ) {
-            floorPlanMongoRepository.findPolygonByDocId(plan.mongoDocId!!)
+            floorPlanMongoRepository.findAssetsByDocId(plan.mongoDocId!!)
         } else null
 
         return FloorPlanResponse(
@@ -184,14 +181,26 @@ class FloorPlanService(
             planRef = planRefOf(plan),
             ocrStatus = plan.ocrStatus.name,
             s3ImageUrl = s3GetUrl,
-            polygonJson = polygonJson,
-            // Sprint 7: AI 산출 도입 전이므로 null. 다음 sprint 에서 wiring.
-            displayOverlayUrl = null,
-            zoneIndexUrl = null,
-            zoneIndexMap = null,
+            polygonJson = assets?.polygonJson,
+            displayOverlayUrl = presignedGetOrNull(assets?.displayOverlayKey),
+            zoneIndexUrl = presignedGetOrNull(assets?.zoneIndexKey),
+            zoneIndexMap = assets?.zoneIndexMap,
             createdAt = plan.createdAt!!,
             updatedAt = plan.updatedAt!!,
         )
+    }
+
+    private fun presignedGet(s3Key: String): String =
+        s3Presigner.presignGetObject { presign ->
+            presign.signatureDuration(Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds))
+                .getObjectRequest { get ->
+                    get.bucket(awsS3Properties.s3.bucket).key(s3Key)
+                }
+        }.url().toString()
+
+    private fun presignedGetOrNull(s3Key: String?): String? {
+        if (s3Key.isNullOrBlank() || s3Key == "pending") return null
+        return presignedGet(s3Key)
     }
 
     @Transactional
