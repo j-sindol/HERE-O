@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-EDGE_DIR="${EDGE_DIR:-$HOME/SSAFY_FINAL/junyeong/S14P31A206_datacollect_csi/embedded/edge-gateway}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+EDGE_DIR="${EDGE_DIR:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 cd "$EDGE_DIR"
 
 if [[ "$(id -u)" == "0" ]]; then

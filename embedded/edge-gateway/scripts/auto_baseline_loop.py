@@ -72,6 +72,13 @@ def int_env(values: dict[str, str], key: str, default: int) -> int:
         return default
 
 
+def bool_env(values: dict[str, str], key: str, default: bool = False) -> bool:
+    raw = values.get(key)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
 def normalize_mac(mac: str) -> str:
     return mac.strip().upper()
 
@@ -153,7 +160,14 @@ def get_status(status_url: str) -> dict[str, object] | None:
 
 def publish_baseline(home_id: str) -> bool:
     topic = f"hereo/{home_id}/control/system"
-    payload = json.dumps({"command": "START_SCAN", "mode": "BASELINE_LEARNING"})
+    payload = json.dumps(
+        {
+            "command": "START_SCAN",
+            "mode": "BASELINE_LEARNING",
+            "trigger": "AUTO_BASELINE_LOOP",
+            "source": "edge_auto_baseline_loop",
+        }
+    )
     published = False
 
     def on_connect(client: mqtt.Client, userdata: object, flags: object, reason_code: object, properties: object) -> None:
@@ -342,6 +356,7 @@ def main(argv: Iterable[str]) -> int:
     env = load_env(Path(".env"))
     duration_s = int_env(env, "BASELINE_DURATION_S", 600)
     min_stations = int_env(env, "BASELINE_MIN_ALIVE_NODES", 7)
+    relay_controlled_default = bool_env(env, "BASELINE_RELAY_CONTROLLED", False)
     default_poll_s = 30
 
     parser = argparse.ArgumentParser()
@@ -357,6 +372,19 @@ def main(argv: Iterable[str]) -> int:
     parser.add_argument("--stale-station-polls", type=int, default=2)
     parser.add_argument("--stale-raw-polls", type=int, default=6)
     parser.add_argument("--ap-restart-cooldown-s", type=int, default=180)
+    parser.add_argument(
+        "--relay-controlled",
+        dest="relay_controlled",
+        action="store_true",
+        default=relay_controlled_default,
+        help="skip pre-publish station gate because relay is OFF while IDLE; gateway will power ESPs and wait for HELLO",
+    )
+    parser.add_argument(
+        "--no-relay-controlled",
+        dest="relay_controlled",
+        action="store_false",
+        help="require station gate before MQTT publish",
+    )
     parser.add_argument("--no-ap-restart", action="store_true", help="do not restart AP automatically")
     parser.add_argument("--dry-run", action="store_true", help="check gates without publishing MQTT")
     parser.add_argument("--watch-only", action="store_true", help="monitor station/AP state without publishing MQTT")
@@ -372,7 +400,8 @@ def main(argv: Iterable[str]) -> int:
     log(
         "auto baseline loop started: "
         f"home_id={args.home_id} min_stations={args.min_stations} "
-        f"duration_s={args.duration_s} registered_count={len(registered) or 'all'}"
+        f"duration_s={args.duration_s} relay_controlled={args.relay_controlled} "
+        f"registered_count={len(registered) or 'all'}"
     )
 
     if args.watch_only:
@@ -401,41 +430,48 @@ def main(argv: Iterable[str]) -> int:
             time.sleep(args.poll_s)
             continue
 
-        stations = run_station_dump()
-        if stations is None:
-            if args.once:
-                return 2
-            time.sleep(args.poll_s)
-            continue
-        count, matched, missing = summarize_stations(stations, registered)
-        if count < args.min_stations:
+        if args.relay_controlled:
+            low_station_polls = 0
             log(
-                f"skip request: stations {count}/{args.min_stations}; "
-                f"matched={matched}; missing={missing}"
+                "relay-controlled gate: skipping pre-publish station check; "
+                "gateway BASELINE_LEARNING will turn relay ON and wait for ESP HELLO"
             )
-            low_station_polls += 1
-            if (
-                not args.no_ap_restart
-                and not args.dry_run
-                and count == 0
-                and low_station_polls >= args.stale_station_polls
-            ):
-                restart_ap(
-                    args.start_ap_script,
-                    args.ap_settle_s,
-                    reason=f"idle_zero_station_{low_station_polls}_polls",
+        else:
+            stations = run_station_dump()
+            if stations is None:
+                if args.once:
+                    return 2
+                time.sleep(args.poll_s)
+                continue
+            count, matched, missing = summarize_stations(stations, registered)
+            if count < args.min_stations:
+                log(
+                    f"skip request: stations {count}/{args.min_stations}; "
+                    f"matched={matched}; missing={missing}"
                 )
-                low_station_polls = 0
-            if args.once:
-                return 2
-            time.sleep(args.poll_s)
-            continue
+                low_station_polls += 1
+                if (
+                    not args.no_ap_restart
+                    and not args.dry_run
+                    and count == 0
+                    and low_station_polls >= args.stale_station_polls
+                ):
+                    restart_ap(
+                        args.start_ap_script,
+                        args.ap_settle_s,
+                        reason=f"idle_zero_station_{low_station_polls}_polls",
+                    )
+                    low_station_polls = 0
+                if args.once:
+                    return 2
+                time.sleep(args.poll_s)
+                continue
 
-        low_station_polls = 0
-        log(
-            f"station gate passed: {count}/{args.min_stations}; "
-            f"matched={matched}; missing_registered={missing}"
-        )
+            low_station_polls = 0
+            log(
+                f"station gate passed: {count}/{args.min_stations}; "
+                f"matched={matched}; missing_registered={missing}"
+            )
         if args.dry_run:
             log("dry-run: MQTT publish skipped")
             return 0
