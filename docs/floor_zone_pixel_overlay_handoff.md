@@ -100,8 +100,8 @@ AI 가 산출물을 만들고 `hereo.ocr.result` 메시지에 다음 필드를 �
   "floorPlanId": 33,
   "status": "SUCCESS",
   "polygonJson": { /* schema v2: width, height, zones, floorplanDrawing... */ },
-  "displayOverlayKey": "floor_plans/33/display_overlay.png",
-  "zoneIndexKey": "floor_plans/33/zone_index.png",
+  "display_overlay_s3_key": "floor_plans/33/display_overlay.png",
+  "zone_index_s3_key": "floor_plans/33/zone_index.png",
   "zoneIndexMap": {
     "1": "zone_00",
     "2": "zone_01",

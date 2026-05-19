@@ -913,14 +913,14 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
 | `floor_plan_id` | integer | 도면 ID |
 | `status` | string enum | `"SUCCESS"`, `"FAILED"` |
 | `polygon_json` | object (success 시) | OCR 추출 polygon JSON 전체 (BE 가 MongoDB 저장) |
-| `display_overlay_key` | string? (Sprint 7) | FLOOR pixel overlay 산출 S3 키 (반투명 zone overlay PNG). 미산출 시 null |
-| `zone_index_key` | string? (Sprint 7) | FLOOR hover/click 판정 mask PNG S3 키. 미산출 시 null |
+| `display_overlay_s3_key` | string? (Sprint 7) | FLOOR pixel overlay 산출 S3 키 (반투명 zone overlay PNG). 미산출 시 null |
+| `zone_index_s3_key` | string? (Sprint 7) | FLOOR hover/click 판정 mask PNG S3 키. 미산출 시 null |
 | `zone_index_map` | object? (Sprint 7) | RGB/정수 ID → zoneId 매핑. 미산출 시 null |
 | `error_code` | string (failed 시) | 실패 코드 |
 | `error_message` | string (failed 시) | 실패 메시지 |
 | `computed_at` | string | UTC 타임스탬프 |
 
-> Jackson camelCase 변환 호환을 위해 BE 는 `displayOverlayKey` / `zoneIndexKey` / `zoneIndexMap` 형식도 받음. 셋 다 채워야 FE 가 image hover/click 모드로 전환됨. 자세한 wiring 명세: [`floor_zone_pixel_overlay_handoff.md`](./floor_zone_pixel_overlay_handoff.md) §"BE 수신 메시지 스키마".
+> BE 는 RabbitMq ObjectMapper 의 `PropertyNamingStrategies.SNAKE_CASE` 설정으로 snake_case → camelCase 자동 변환 (`displayOverlayS3Key` / `zoneIndexS3Key` / `zoneIndexMap`). 셋 다 채워야 FE 가 image hover/click 모드로 전환됨. 자세한 wiring 명세: [`floor_zone_pixel_overlay_handoff.md`](./floor_zone_pixel_overlay_handoff.md) §"BE 수신 메시지 스키마".
 
 #### 예시 (성공, Sprint 7 pixel overlay 포함)
 
@@ -929,9 +929,9 @@ FE가 도면 이미지를 S3에 업로드(presigned URL) → EC2가 메타 저�
   "floor_plan_id": 142,
   "status": "SUCCESS",
   "polygon_json": { "schemaVersion": "floorplan_polygon_v2", "width": 2868, "height": 1584, "zones": [...] },
-  "display_overlay_key": "floor_plans/142/display_overlay.png",
-  "zone_index_key": "floor_plans/142/zone_index.png",
-  "zone_index_map": { "1": "zone_00", "2": "zone_01" },
+  "display_overlay_s3_key": "floor_plans/142/display_overlay.png",
+  "zone_index_s3_key": "floor_plans/142/zone_index.png",
+  "zone_index_map": { "0,0,1": "zone_00", "0,0,2": "zone_01" },
   "computed_at": "2026-04-22T11:01:23.000Z"
 }
 ```
