@@ -181,6 +181,7 @@ def make_success_result(
     polygon_json: dict | None = None,
     display_overlay_s3_key: str | None = None,
     zone_index_s3_key: str | None = None,
+    zone_index_map_s3_key: str | None = None,
     zone_index_map: dict[str, str] | None = None,
     mongo_doc_id: str | None = None,
 ) -> OcrResultMessage:
@@ -200,6 +201,7 @@ def make_success_result(
         polygon_json=polygon_json,
         display_overlay_s3_key=display_overlay_s3_key,
         zone_index_s3_key=zone_index_s3_key,
+        zone_index_map_s3_key=zone_index_map_s3_key,
         zone_index_map=zone_index_map,
         mongo_doc_id=mongo_doc_id,
         computed_at=datetime.now(timezone.utc),

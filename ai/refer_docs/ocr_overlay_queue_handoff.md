@@ -23,6 +23,7 @@ These fields needed to be added to the AI-side OCR result payload:
 
 - `display_overlay_s3_key`
 - `zone_index_s3_key`
+- `zone_index_map_s3_key`
 - `zone_index_map`
 
 ## Expected Runtime Flow
@@ -37,6 +38,7 @@ These fields needed to be added to the AI-side OCR result payload:
    - `polygon_json`
    - `display_overlay_s3_key`
    - `zone_index_s3_key`
+   - `zone_index_map_s3_key`
    - `zone_index_map`
 
 `HOME` category is not part of this overlay/image-mode flow.
@@ -45,8 +47,7 @@ These fields needed to be added to the AI-side OCR result payload:
 
 - `floor_plans/{floor_plan_id}/display_overlay.png`
 - `floor_plans/{floor_plan_id}/zone_index.png`
-
-`zone_index_map.json` does not need a separate S3 object if it is embedded directly in the queue payload.
+- `floor_plans/{floor_plan_id}/zone_index_map.json`
 
 ## Example Payload
 
@@ -62,6 +63,7 @@ These fields needed to be added to the AI-side OCR result payload:
   },
   "display_overlay_s3_key": "floor_plans/4001/display_overlay.png",
   "zone_index_s3_key": "floor_plans/4001/zone_index.png",
+  "zone_index_map_s3_key": "floor_plans/4001/zone_index_map.json",
   "zone_index_map": {
     "0,0,1": "zone_00",
     "0,0,2": "zone_01"

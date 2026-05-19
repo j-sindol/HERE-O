@@ -141,10 +141,12 @@ def test_floor_category_uses_floor_pipeline(config: WorkerConfig, work_tmp_path:
     assert producer.messages[0].polygon_json["pipelineCategory"] == "FLOOR"
     assert producer.messages[0].display_overlay_s3_key == "floor_plans/42/display_overlay.png"
     assert producer.messages[0].zone_index_s3_key == "floor_plans/42/zone_index.png"
+    assert producer.messages[0].zone_index_map_s3_key == "floor_plans/42/zone_index_map.json"
     assert producer.messages[0].zone_index_map == {"0,0,1": "zone_00"}
     assert s3.uploads == [
         ("floor_plans/42/display_overlay.png", "image/png"),
         ("floor_plans/42/zone_index.png", "image/png"),
+        ("floor_plans/42/zone_index_map.json", "application/json"),
     ]
 
 
@@ -169,6 +171,7 @@ def test_home_category_uses_home_pipeline(config: WorkerConfig, work_tmp_path: P
     assert producer.messages[0].polygon_json["pipelineCategory"] == "HOME"
     assert producer.messages[0].display_overlay_s3_key is None
     assert producer.messages[0].zone_index_s3_key is None
+    assert producer.messages[0].zone_index_map_s3_key is None
     assert producer.messages[0].zone_index_map is None
     assert s3.uploads == []
 
