@@ -51,6 +51,10 @@ data class BuildingDetailResponse(
         val ocrStatus: String,
         val polygonJson: Any?,
         val s3ImageUrl: String?,
+        // Sprint 7: FLOOR pixel overlay. FE 가 둘 다 채워졌으면 이미지 모드, 아니면 polygon fallback.
+        val displayOverlayUrl: String?,
+        val zoneIndexUrl: String?,
+        val zoneIndexMap: Map<String, String>?,
     )
 
     data class ActiveIncidentInfo(

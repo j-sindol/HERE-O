@@ -1,12 +1,16 @@
-# Sprint 6 — ESP 좌표 0~1 정규화 마이그레이션 가이드
+# Sprint 6 — ESP 좌표 0~1 정규화 마이그레이션 가이드 (이력 보존)
 
+> ✅ **2026-05-18 dev 운영 환경 마이그레이션 완료**. 본 문서는 이력 보존 목적으로 유지.
+> 운영 환경에서 추가 적용이 필요할 경우 ‟SQL 직접 적용 절차" (§9) 참고. 마이그레이션 코드 (`EspCoordsNormalize*`) 자체는 [S14P31A206-600](https://ssafy.atlassian.net/browse/S14P31A206-600) 에서 제거됨.
+>
 > Sprint 6 MR-4 ([S14P31A206-592](https://ssafy.atlassian.net/browse/S14P31A206-592)) 후속.
 > 운영 DB 의 ESP 노드 좌표가 polygon 절대 좌표(예: x=4.5, y=1.4)로 저장된 경우,
 > 새 정규화 좌표(0~1) 체계로 변환하기 위한 일회성 마이그레이션.
 >
 > - 작성일: 2026-05-18
-> - 관련 티켓: [S14P31A206-596](https://ssafy.atlassian.net/browse/S14P31A206-596)
-> - 코드 위치: `backend/src/main/kotlin/com/hereo/backend/migration/`
+> - 적용 완료: 2026-05-18 (dev, 18행 UPDATE)
+> - 관련 티켓: [S14P31A206-596](https://ssafy.atlassian.net/browse/S14P31A206-596) (도입) / [S14P31A206-600](https://ssafy.atlassian.net/browse/S14P31A206-600) (코드 제거)
+> - 코드 위치: ~~`backend/src/main/kotlin/com/hereo/backend/migration/`~~ (제거됨, 본 문서의 SQL 절차로 대체)
 
 ---
 
@@ -164,6 +168,85 @@ FROM esp_node;
 
 ## 8. 참고
 
-- 관련 BE 코드: [backend/src/main/kotlin/com/hereo/backend/migration/](../backend/src/main/kotlin/com/hereo/backend/migration/)
+- 관련 BE 코드: ~~`backend/src/main/kotlin/com/hereo/backend/migration/`~~ (S14P31A206-600 에서 제거됨)
 - Sprint 6 계획서: [front/sprint6-plan.md](../front/sprint6-plan.md) (gitignored, 로컬용)
 - Sprint 6 실행 계획: [front/sprint6-impl-plan.md](../front/sprint6-impl-plan.md) §8 미정/협의 사항
+
+---
+
+## 9. SQL 직접 적용 절차 (코드 제거 후 운영 재적용용)
+
+마이그레이션 코드는 일회성 사용 후 제거되었지만, 향후 새 환경(staging / 새 prod)에서 동일 정규화가 필요하면 아래 SQL 절차로 대체 가능. 본 절차로 2026-05-18 dev 환경 18행 적용 완료.
+
+### 9.1 MongoDB → polygon dimensions 추출
+
+```bash
+docker exec mongo mongosh --quiet -u <user> -p <pw> --authenticationDatabase admin hereo --eval '
+db.floor_plans.find({}, {polygonJson:1}).forEach(d => {
+  let pj = d.polygonJson || {};
+  let w = pj.width, h = pj.height;
+  if ((w === undefined || h === undefined) && Array.isArray(pj.original_shape) && pj.original_shape.length >= 2) {
+    h = pj.original_shape[0]; w = pj.original_shape[1];
+  }
+  if (w && h) print(d._id.toString() + "|" + w + "|" + h);
+});
+'
+```
+
+출력 예: `69fda4284073cdfb8c7d2356|1289|709` (mongo_doc_id | width | height)
+
+### 9.2 PostgreSQL 트랜잭션 적용
+
+위 출력을 `INSERT INTO polygon_dims VALUES (...)` 형식으로 변환하여 다음 트랜잭션 실행:
+
+```sql
+BEGIN;
+CREATE TEMP TABLE polygon_dims (mongo_doc_id text PRIMARY KEY, width numeric, height numeric);
+
+-- 9.1 출력으로 채움
+INSERT INTO polygon_dims (mongo_doc_id, width, height) VALUES
+  ('69fda4...', 1289, 709),
+  -- ...
+  ;
+
+-- 사전 dry-run: 변환될 노드 수 확인
+SELECT COUNT(*) AS will_update FROM esp_node e
+JOIN home h ON h.home_id = e.home_id
+JOIN floor_plan fp ON fp.floor_plan_id = h.home_plan_id AND fp.category = 'HOME'
+JOIN polygon_dims pd ON pd.mongo_doc_id = fp.mongo_doc_id
+WHERE NOT (e.x BETWEEN 0 AND 1 AND e.y BETWEEN 0 AND 1)
+  AND pd.width > 0 AND pd.height > 0;
+
+-- 실제 UPDATE (변환 후 좌표 자동 RETURNING)
+WITH src AS (
+  SELECT e.home_id, e.esp_num,
+         LEAST(1, GREATEST(0, e.x / pd.width)) AS new_x,
+         LEAST(1, GREATEST(0, e.y / pd.height)) AS new_y
+  FROM esp_node e
+  JOIN home h ON h.home_id = e.home_id
+  JOIN floor_plan fp ON fp.floor_plan_id = h.home_plan_id AND fp.category = 'HOME'
+  JOIN polygon_dims pd ON pd.mongo_doc_id = fp.mongo_doc_id
+  WHERE NOT (e.x BETWEEN 0 AND 1 AND e.y BETWEEN 0 AND 1)
+    AND pd.width > 0 AND pd.height > 0
+)
+UPDATE esp_node e
+SET x = ROUND(src.new_x::numeric, 4),
+    y = ROUND(src.new_y::numeric, 4),
+    updated_at = NOW()
+FROM src
+WHERE e.home_id = src.home_id AND e.esp_num = src.esp_num
+RETURNING e.home_id, e.esp_num, e.x, e.y;
+
+-- 사후 검증 (0 이어야 정상)
+SELECT COUNT(*) FROM esp_node e
+JOIN home h ON h.home_id = e.home_id
+WHERE h.home_plan_id IS NOT NULL AND (e.x > 1 OR e.y > 1);
+
+COMMIT;
+```
+
+`WHERE NOT (x BETWEEN 0 AND 1 AND y BETWEEN 0 AND 1)` 조건으로 **idempotent** — 같은 SQL 여러 번 실행해도 안전 (이미 정규화된 행은 자동 스킵).
+
+### 9.3 home_plan_id 없는 ESP
+
+home 에 `home_plan_id` 가 NULL 인 ESP 는 본 SQL 의 JOIN 에서 자동 제외됨. 보통 시드/부하 테스트 데이터. 운영 표시에 사용되지 않으므로 그대로 둠.

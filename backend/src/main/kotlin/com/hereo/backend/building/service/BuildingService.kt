@@ -245,6 +245,11 @@ class BuildingService(
             ocrStatus = plan.ocrStatus.name,
             polygonJson = polygonJson,
             s3ImageUrl = s3ImageUrl,
+            // Sprint 7: AI 산출 (display_overlay.png / zone_index.png / zone_index_map.json) 도입 전이므로 null.
+            // AI 산출 흐름 wiring 은 다음 sprint. 그 전까지 FE 는 polygon fallback.
+            displayOverlayUrl = null,
+            zoneIndexUrl = null,
+            zoneIndexMap = null,
         )
     }
 

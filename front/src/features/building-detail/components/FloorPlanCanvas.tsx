@@ -3,6 +3,8 @@ import type { LiveState, LiveStatus } from '@/types/incident'
 import { PersonMarker } from './PersonMarker'
 import { EspNodeDot } from './EspNodeDot'
 import { isFloorPlanPolygon, type FloorPlanPolygonJson } from '@/types/floorPlan'
+import { FloorPlanImageView } from './FloorPlanImageView'
+import type { ZoneIndexMap } from '../utils/zoneIndexLookup'
 
 function pointsAttr(points: [number, number][]): string {
   return points.map(([x, y]) => `${x},${y}`).join(' ')
@@ -57,6 +59,11 @@ type Props = {
   className?: string
   /** Extra SVG content rendered on top */
   children?: ReactNode
+  /** Sprint 7 — FLOOR pixel overlay 모드. imageUrl + displayOverlayUrl + zoneIndexUrl + map 모두 있으면 이미지 모드, 아니면 polygon fallback. */
+  imageUrl?: string | null
+  displayOverlayUrl?: string | null
+  zoneIndexUrl?: string | null
+  zoneIndexMap?: ZoneIndexMap | null
 }
 
 export function FloorPlanCanvas({
@@ -69,7 +76,29 @@ export function FloorPlanCanvas({
   liveState,
   className = '',
   children,
+  imageUrl,
+  displayOverlayUrl,
+  zoneIndexUrl,
+  zoneIndexMap,
 }: Props) {
+  // Sprint 7: FLOOR pixel overlay 모드 우선. AI 산출 4-셋 모두 갖춰지면 이미지 view, 아니면 polygon fallback.
+  if (imageUrl && displayOverlayUrl && zoneIndexUrl && zoneIndexMap) {
+    return (
+      <FloorPlanImageView
+        imageUrl={imageUrl}
+        displayOverlayUrl={displayOverlayUrl}
+        zoneIndexUrl={zoneIndexUrl}
+        zoneIndexMap={zoneIndexMap}
+        zoneStatuses={zoneStatuses}
+        dimmedZoneIds={dimmedZoneIds}
+        selectedZoneId={selectedZoneId}
+        onZoneClick={onZoneClick}
+        liveState={liveState}
+        className={className}
+      />
+    )
+  }
+
   if (!isFloorPlanPolygon(polygonJson)) {
     return (
       <div

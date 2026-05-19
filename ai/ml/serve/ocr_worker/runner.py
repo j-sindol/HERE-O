@@ -31,6 +31,7 @@ from .consumer import OcrRequestConsumer
 from .pipeline import (
     M4Pipeline,
     M5FloorPipeline,
+    M5FusionFloorPipeline,
     PipelineInitError,
     PipelineProcessError,
 )
@@ -74,7 +75,7 @@ class OcrWorker:
         if pipeline is not None and home_pipeline is not None:
             raise ValueError("Use either pipeline or home_pipeline, not both")
         self.home_pipeline = home_pipeline or pipeline or M4Pipeline()
-        self.floor_pipeline = floor_pipeline or M5FloorPipeline()
+        self.floor_pipeline = floor_pipeline or M5FusionFloorPipeline()
         self.pipeline = self.home_pipeline  # backward-compatible alias
         self.producer = producer or OcrResultProducer(
             config.wss,

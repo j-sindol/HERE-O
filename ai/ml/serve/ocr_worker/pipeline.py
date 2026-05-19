@@ -408,3 +408,122 @@ def _attach_floorplan_drawing(polygon_json: dict) -> None:
         polygon_json.get("width"),
         polygon_json.get("height"),
     )
+
+
+class M5FusionFloorPipeline:
+    """CPU-only floor plan pipeline using stage1c geometry + OpenCV zone fusion.
+
+    Replaces run_m5_pipeline for FLOOR category. No GPU required.
+    HOME category still uses M4Pipeline.
+
+    v5 fixes applied in fuse_zones.py:
+      - gap corridor protection (small supplements won't fill inter-zone corridors)
+      - elevator residual fallback (large polygon residuals recover more area)
+    """
+
+    def process(self, image_path) -> dict:
+        """Run fusion pipeline and return polygon_json envelope."""
+        from pathlib import Path as _Path
+        image_path = _Path(image_path)
+
+        try:
+            from ml.serve.m5.fuse_zones import FusedZone, fuse_zones, _to_rule_zone
+            from ml.serve.m5.opencv_zone_extractor import ZoneCandidate, process_image
+            from ml.serve.m5.stage1c_space_candidates import extract_space_candidates
+        except ImportError as exc:
+            raise PipelineInitError(
+                f"M5FusionFloorPipeline import fail: {exc}"
+            ) from exc
+
+        # 1. stage1c rule-based zones
+        try:
+            rule_result = extract_space_candidates(image_path)
+        except Exception as exc:  # noqa: BLE001
+            raise PipelineProcessError(
+                f"extract_space_candidates fail: image={image_path} "
+                f"cause={type(exc).__name__}: {exc}"
+            ) from exc
+
+        image_size_wh = rule_result.get("image_size") or [None, None]
+        w = image_size_wh[0] if len(image_size_wh) >= 1 else None
+        h = image_size_wh[1] if len(image_size_wh) >= 2 else None
+        if w is None or h is None:
+            raise PipelineProcessError(
+                f"extract_space_candidates returned no image_size: {image_path}"
+            )
+
+        rule_zones = [_to_rule_zone(z) for z in rule_result.get("zones", [])]
+
+        # 2. OpenCV CV zones (debug PNGs written to tempdir, cleaned up automatically)
+        with tempfile.TemporaryDirectory(
+            prefix="hereo-m5-fusion-", ignore_cleanup_errors=True
+        ) as tmp:
+            try:
+                exp_result = process_image(image_path, _Path(tmp))
+            except Exception as exc:  # noqa: BLE001
+                raise PipelineProcessError(
+                    f"opencv process_image fail: image={image_path} "
+                    f"cause={type(exc).__name__}: {exc}"
+                ) from exc
+
+        exp_zones: list[ZoneCandidate] = [
+            ZoneCandidate(
+                zone_id=str(item["zone_id"]),
+                area=int(item["area"]),
+                bbox=[int(v) for v in item["bbox"]],
+                centroid=[float(item["centroid"][0]), float(item["centroid"][1])],
+                polygon=[[int(p[0]), int(p[1])] for p in item["polygon"]],
+                label=str(item.get("label") or "room_candidate"),
+            )
+            for item in exp_result.get("zones", [])
+        ]
+
+        # 3. Fuse
+        try:
+            fused_zones: list[FusedZone] = fuse_zones(rule_zones, exp_zones, (h, w))
+        except Exception as exc:  # noqa: BLE001
+            raise PipelineProcessError(
+                f"fuse_zones fail: image={image_path} "
+                f"cause={type(exc).__name__}: {exc}"
+            ) from exc
+
+        return self._to_polygon_json(fused_zones, w, h, rule_result, len(exp_zones))
+
+    @staticmethod
+    def _fused_zone_to_dict(zone) -> dict:
+        return {
+            "id": zone.zone_id,
+            "label": zone.label,
+            "points": zone.polygon,
+            "source": zone.source,
+            "confidence": 0.72,
+            "rawClassName": zone.label,
+            "rawClassId": None,
+            "regionId": zone.zone_id,
+            "matchedText": None,
+            "matchedAlias": None,
+        }
+
+    def _to_polygon_json(
+        self,
+        fused_zones: list,
+        width: int,
+        height: int,
+        rule_result: dict,
+        exp_zone_count: int,
+    ) -> dict:
+        zones = [self._fused_zone_to_dict(z) for z in fused_zones]
+        out: dict = {
+            "schemaVersion": "floorplan_polygon_v2",
+            "pipelineCategory": "FLOOR",
+            "width": width,
+            "height": height,
+            "zones": zones,
+            "rawFusionMeta": {
+                "rule_zone_count": len(rule_result.get("zones", [])),
+                "exp_zone_count": exp_zone_count,
+                "fused_zone_count": len(fused_zones),
+            },
+        }
+        _attach_floorplan_drawing(out)
+        return out

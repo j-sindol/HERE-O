@@ -32,6 +32,9 @@ export const floorPlanHandlers = [
       ocrStatus: 'PENDING_UPLOAD',
       s3ImageUrl,
       polygonJson: null,
+      displayOverlayUrl: null,
+      zoneIndexUrl: null,
+      zoneIndexMap: null,
       createdAt,
       updatedAt: createdAt,
     })
@@ -114,6 +117,10 @@ export const floorPlanHandlers = [
       ocrStatus: plan.ocrStatus,
       s3ImageUrl: plan.s3ImageUrl,
       polygonJson: plan.ocrStatus === 'DONE' ? plan.polygonJson : null,
+      // Sprint 7: FLOOR pixel overlay
+      displayOverlayUrl: plan.displayOverlayUrl,
+      zoneIndexUrl: plan.zoneIndexUrl,
+      zoneIndexMap: plan.zoneIndexMap,
       createdAt: plan.createdAt,
       updatedAt: plan.updatedAt,
     })

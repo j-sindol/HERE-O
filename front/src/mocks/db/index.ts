@@ -143,6 +143,10 @@ export type DbFloorPlan = {
   ocrStatus: OcrStatus
   s3ImageUrl: string | null
   polygonJson: unknown
+  /** Sprint 7: FLOOR pixel overlay 산출물. AI 미산출 단계에서는 null. */
+  displayOverlayUrl: string | null
+  zoneIndexUrl: string | null
+  zoneIndexMap: Record<string, string> | null
   createdAt: string
   updatedAt: string
 }
@@ -241,33 +245,22 @@ export function buildBuildingDetailResponse(buildingId: number) {
   const allBuildingPlans = Array.from(db.floorPlans.values()).filter(
     (p) => p.buildingId === buildingId,
   )
+  const planMapEntry = (p: DbFloorPlan) => ({
+    floorPlanId: p.floorPlanId,
+    category: p.category,
+    typeCode: p.typeCode,
+    ocrStatus: p.ocrStatus,
+    polygonJson: p.polygonJson,
+    s3ImageUrl: p.s3ImageUrl,
+    displayOverlayUrl: p.displayOverlayUrl,
+    zoneIndexUrl: p.zoneIndexUrl,
+    zoneIndexMap: p.zoneIndexMap,
+  })
   const floorPlansMap: Record<string, object> = Object.fromEntries(
-    allBuildingPlans
-      .filter((p) => p.category === 'FLOOR')
-      .map((p) => [
-        p.planRef,
-        {
-          floorPlanId: p.floorPlanId,
-          category: p.category,
-          typeCode: p.typeCode,
-          ocrStatus: p.ocrStatus,
-          polygonJson: p.polygonJson,
-        },
-      ]),
+    allBuildingPlans.filter((p) => p.category === 'FLOOR').map((p) => [p.planRef, planMapEntry(p)]),
   )
   const homePlansMap: Record<string, object> = Object.fromEntries(
-    allBuildingPlans
-      .filter((p) => p.category === 'HOME')
-      .map((p) => [
-        p.planRef,
-        {
-          floorPlanId: p.floorPlanId,
-          category: p.category,
-          typeCode: p.typeCode,
-          ocrStatus: p.ocrStatus,
-          polygonJson: p.polygonJson,
-        },
-      ]),
+    allBuildingPlans.filter((p) => p.category === 'HOME').map((p) => [p.planRef, planMapEntry(p)]),
   )
 
   const floors = building.floors.map((f) => {
