@@ -185,6 +185,10 @@ class FloorPlanService(
             ocrStatus = plan.ocrStatus.name,
             s3ImageUrl = s3GetUrl,
             polygonJson = polygonJson,
+            // Sprint 7: AI 산출 도입 전이므로 null. 다음 sprint 에서 wiring.
+            displayOverlayUrl = null,
+            zoneIndexUrl = null,
+            zoneIndexMap = null,
             createdAt = plan.createdAt!!,
             updatedAt = plan.updatedAt!!,
         )
