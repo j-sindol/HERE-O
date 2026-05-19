@@ -35,6 +35,10 @@ class S3DownloadError(Exception):
     """S3 GET 실패 — 5-10 worker 가 catch 후 OcrResultMessage(FAILED) publish."""
 
 
+class S3UploadError(Exception):
+    """S3 PUT 실패."""
+
+
 class S3Client:
     """S3 GetObject wrapper. boto3 client 캐시."""
 
@@ -81,3 +85,21 @@ class S3Client:
             ext = s3_key.rsplit(".", 1)[-1].lower() if "." in s3_key else "bin"
             local = Path(tmpdir) / f"floorplan.{ext}"
             yield self.download(s3_key, local)
+
+    def upload_file(self, local_path: Path, s3_key: str, *, content_type: str | None = None) -> str:
+        local_path = Path(local_path)
+        extra_args = {"ContentType": content_type} if content_type else None
+        try:
+            self._client_lazy().upload_file(
+                Filename=str(local_path),
+                Bucket=self.settings.bucket,
+                Key=s3_key,
+                ExtraArgs=extra_args or {},
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise S3UploadError(
+                f"S3 upload fail: bucket={self.settings.bucket!r} key={s3_key!r} "
+                f"local={local_path} cause={type(exc).__name__}: {exc}"
+            ) from exc
+        log.info("s3 upload ok: bucket=%s key=%s size=%d", self.settings.bucket, s3_key, local_path.stat().st_size)
+        return s3_key

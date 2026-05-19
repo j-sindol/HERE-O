@@ -232,8 +232,8 @@ class BuildingService(
         val polygonJson = if (isHome) null else assets?.polygonJson
         val s3ImageUrl = presignedGetOrNull(plan.s3ImageKey)
         // Sprint 7: FLOOR pixel overlay. AI 가 산출한 키가 MongoDB 에 있으면 presigned URL 로 노출.
-        val displayOverlayUrl = presignedGetOrNull(assets?.displayOverlayKey)
-        val zoneIndexUrl = presignedGetOrNull(assets?.zoneIndexKey)
+        val displayOverlayUrl = presignedGetOrNull(assets?.displayOverlayS3Key)
+        val zoneIndexUrl = presignedGetOrNull(assets?.zoneIndexS3Key)
         return BuildingDetailResponse.FloorPlanInfo(
             floorPlanId = plan.floorPlanId!!,
             category = plan.category.name,

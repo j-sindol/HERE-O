@@ -421,6 +421,9 @@ class OcrResultMessage(_DTOBase):
     # 5-12 합의: polygon JSON 을 RMQ 메시지에 직접 담아 BE 가 자체 저장 (Mongo INSERT 우회).
     # 향후 BE polygon 저장 API (HTTPS POST) 결정 시 mongo_doc_id 로 전환 검토.
     polygon_json: dict | None = None
+    display_overlay_s3_key: str | None = None
+    zone_index_s3_key: str | None = None
+    zone_index_map: dict[str, str] | None = None
     mongo_doc_id: str | None = None  # 5-10 호환 유지, 5-12 부터 unused
     error_code: str | None = None
     error_message: str | None = None

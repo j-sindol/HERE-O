@@ -28,6 +28,7 @@ from ml.datasets import (
 
 from .config import WorkerConfig, load_config
 from .consumer import OcrRequestConsumer
+from .overlay_assets import build_overlay_assets
 from .pipeline import (
     M4Pipeline,
     M5FloorPipeline,
@@ -41,7 +42,7 @@ from .producer import (
     make_failed_result,
     make_success_result,
 )
-from .s3_client import S3Client, S3DownloadError
+from .s3_client import S3Client, S3DownloadError, S3UploadError
 
 log = logging.getLogger(__name__)
 
@@ -121,10 +122,22 @@ class OcrWorker:
                 )
                 selected_pipeline = self._select_pipeline(msg.category)
                 polygon_doc = selected_pipeline.process(local_path)
+                overlay_meta = self._build_overlay_assets(
+                    floor_plan_id=floor_plan_id,
+                    category=msg.category,
+                    local_path=local_path,
+                    polygon_doc=polygon_doc,
+                )
 
             # 5-12: polygon JSON 직접 publish (Mongo INSERT 없음)
             self.producer.publish(
-                make_success_result(floor_plan_id, polygon_json=polygon_doc)
+                make_success_result(
+                    floor_plan_id,
+                    polygon_json=polygon_doc,
+                    display_overlay_s3_key=overlay_meta["display_overlay_s3_key"],
+                    zone_index_s3_key=overlay_meta["zone_index_s3_key"],
+                    zone_index_map=overlay_meta["zone_index_map"],
+                )
             )
             log.info(
                 "ocr handle SUCCESS: floor_plan_id=%d (polygon_json embedded)",
@@ -184,6 +197,64 @@ class OcrWorker:
             log.exception(
                 "FAILED publish 자체 실패: floor_plan_id=%d", floor_plan_id
             )
+
+    def _build_overlay_assets(
+        self,
+        *,
+        floor_plan_id: int,
+        category: str,
+        local_path,
+        polygon_doc: dict,
+    ) -> dict[str, object | None]:
+        empty = {
+            "display_overlay_s3_key": None,
+            "zone_index_s3_key": None,
+            "zone_index_map": None,
+        }
+        if category != "FLOOR":
+            return empty
+
+        width = int(polygon_doc.get("width") or 0)
+        height = int(polygon_doc.get("height") or 0)
+        zones = polygon_doc.get("zones") or []
+        if width <= 0 or height <= 0 or not isinstance(zones, list):
+            return empty
+
+        try:
+            bundle = build_overlay_assets(
+                width=width,
+                height=height,
+                zones=zones,
+                out_dir=local_path.parent / "overlay_assets",
+            )
+            if bundle is None:
+                return empty
+
+            display_overlay_s3_key = f"floor_plans/{floor_plan_id}/display_overlay.png"
+            zone_index_s3_key = f"floor_plans/{floor_plan_id}/zone_index.png"
+            self.s3.upload_file(
+                bundle.display_overlay_path,
+                display_overlay_s3_key,
+                content_type="image/png",
+            )
+            self.s3.upload_file(
+                bundle.zone_index_path,
+                zone_index_s3_key,
+                content_type="image/png",
+            )
+            return {
+                "display_overlay_s3_key": display_overlay_s3_key,
+                "zone_index_s3_key": zone_index_s3_key,
+                "zone_index_map": bundle.zone_index_map,
+            }
+        except (S3UploadError, RuntimeError, ValueError) as exc:
+            log.warning(
+                "overlay asset generation/upload skipped: floor_plan_id=%d cause=%s: %s",
+                floor_plan_id,
+                type(exc).__name__,
+                exc,
+            )
+            return empty
 
     def start(self) -> None:
         """Blocking start. SIGTERM/SIGINT 시 graceful shutdown."""

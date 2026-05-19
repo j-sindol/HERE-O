@@ -15,16 +15,16 @@ class FloorPlanMongoRepository(private val mongoTemplate: MongoTemplate) {
      * Sprint 7: ocr.result SUCCESS 한 도면의 polygon + pixel overlay 자산을 한 문서로 upsert.
      * 재업로드(re-OCR) 시 동일 floorPlanId 문서를 덮어씀.
      *
-     * @param displayOverlayKey AI 가 산출 안 했으면 null
-     * @param zoneIndexKey 동일
+     * @param displayOverlayS3Key AI 가 산출 안 했으면 null
+     * @param zoneIndexS3Key 동일
      * @param zoneIndexMap 동일
      */
     fun insertOcrResult(
         floorPlanId: Long,
         buildingId: Long,
         polygonJson: Any,
-        displayOverlayKey: String?,
-        zoneIndexKey: String?,
+        displayOverlayS3Key: String?,
+        zoneIndexS3Key: String?,
         zoneIndexMap: Map<String, String>?,
     ): String {
         val query = Query(Criteria.where("floorPlanId").`is`(floorPlanId))
@@ -32,8 +32,8 @@ class FloorPlanMongoRepository(private val mongoTemplate: MongoTemplate) {
             .set("floorPlanId", floorPlanId)
             .set("buildingId", buildingId)
             .set("polygonJson", polygonJson)
-            .set("displayOverlayKey", displayOverlayKey)
-            .set("zoneIndexKey", zoneIndexKey)
+            .set("displayOverlayS3Key", displayOverlayS3Key)
+            .set("zoneIndexS3Key", zoneIndexS3Key)
             .set("zoneIndexMap", zoneIndexMap)
         val result = mongoTemplate.upsert(query, update, Document::class.java, COLLECTION)
 
@@ -76,8 +76,8 @@ class FloorPlanMongoRepository(private val mongoTemplate: MongoTemplate) {
      */
     data class OcrAssets(
         val polygonJson: Any?,
-        val displayOverlayKey: String?,
-        val zoneIndexKey: String?,
+        val displayOverlayS3Key: String?,
+        val zoneIndexS3Key: String?,
         val zoneIndexMap: Map<String, String>?,
     )
 
@@ -94,8 +94,8 @@ class FloorPlanMongoRepository(private val mongoTemplate: MongoTemplate) {
             val map = doc["zoneIndexMap"] as? Map<String, String>
             id to OcrAssets(
                 polygonJson = doc["polygonJson"],
-                displayOverlayKey = doc["displayOverlayKey"] as? String,
-                zoneIndexKey = doc["zoneIndexKey"] as? String,
+                displayOverlayS3Key = doc["displayOverlayS3Key"] as? String,
+                zoneIndexS3Key = doc["zoneIndexS3Key"] as? String,
                 zoneIndexMap = map,
             )
         }.toMap()

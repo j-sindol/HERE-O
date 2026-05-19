@@ -181,6 +181,27 @@ def test_producer_publishes_success_with_polygon(wss_settings: WssSettings) -> N
     assert "schema_version" not in payload
 
 
+def test_producer_publishes_success_with_overlay_metadata(wss_settings: WssSettings) -> None:
+    conn = FakeConnection()
+    conn._connected = True
+    producer = OcrResultProducer(wss_settings, _connection=conn)
+
+    producer.publish(
+        make_success_result(
+            42,
+            polygon_json={"zones": []},
+            display_overlay_s3_key="floor_plans/42/display_overlay.png",
+            zone_index_s3_key="floor_plans/42/zone_index.png",
+            zone_index_map={"0,0,1": "zone_00"},
+        )
+    )
+
+    payload = json.loads(conn.sent[0]["body"])
+    assert payload["display_overlay_s3_key"] == "floor_plans/42/display_overlay.png"
+    assert payload["zone_index_s3_key"] == "floor_plans/42/zone_index.png"
+    assert payload["zone_index_map"] == {"0,0,1": "zone_00"}
+
+
 def test_producer_publishes_failed(wss_settings: WssSettings) -> None:
     conn = FakeConnection()
     conn._connected = True
