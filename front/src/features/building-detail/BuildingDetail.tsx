@@ -365,6 +365,10 @@ function FloorMappingPanel({
             <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
               <FloorPlanCanvas
                 polygonJson={floorPlanEntry?.polygonJson ?? null}
+                imageUrl={floorPlanEntry?.s3ImageUrl ?? null}
+                displayOverlayUrl={floorPlanEntry?.displayOverlayUrl ?? null}
+                zoneIndexUrl={floorPlanEntry?.zoneIndexUrl ?? null}
+                zoneIndexMap={floorPlanEntry?.zoneIndexMap ?? null}
                 zoneStatuses={zoneStatuses}
                 selectedZoneId={selectedZoneId}
                 onZoneClick={(id) => onSelectZone(id === selectedZoneId ? null : id)}
@@ -1680,6 +1684,10 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
           <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
             <FloorPlanCanvas
               polygonJson={floorPlan.polygonJson}
+              imageUrl={floorPlan.s3ImageUrl}
+              displayOverlayUrl={floorPlan.displayOverlayUrl}
+              zoneIndexUrl={floorPlan.zoneIndexUrl}
+              zoneIndexMap={floorPlan.zoneIndexMap}
               zoneStatuses={zoneStatuses}
               dimmedZoneIds={dimmedZoneIds}
               selectedZoneId={selectedHome?.floorPlanZoneId ?? null}

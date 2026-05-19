@@ -98,6 +98,12 @@ export type FloorPlan = {
   ocrStatus: OcrStatus
   s3ImageUrl: string | null
   polygonJson: FloorPlanPolygonJson
+  /** Sprint 7: FLOOR pixel overlay 원본 PNG presigned URL + display overlay 합성 표시용 */
+  displayOverlayUrl: string | null
+  /** Sprint 7: hover/click 판정용 zone index PNG presigned URL (anti-aliasing 없음) */
+  zoneIndexUrl: string | null
+  /** Sprint 7: RGB(또는 정수 ID) → zoneId 매핑. JSON 키는 'r,g,b' 또는 정수 문자열 */
+  zoneIndexMap: Record<string, string> | null
   createdAt: IsoDateTime
   updatedAt: IsoDateTime
 }
