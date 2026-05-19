@@ -2,51 +2,51 @@
 @import 'tailwindcss';
 
 @theme {
-  /* ── Primitives ── */
-  --color-neutral-1000: #090d18;
-  --color-neutral-950: #0c1220;
-  --color-neutral-900: #111827;
-  --color-neutral-850: #141e30;
-  --color-neutral-800: #1a2438;
-  --color-neutral-750: #1e2d42;
-  --color-neutral-700: #2a3f5a;
-  --color-neutral-600: #3a4558;
-  --color-neutral-500: #4a5568;
-  --color-neutral-400: #5a6478;
-  --color-neutral-300: #8a9ab8;
-  --color-neutral-200: #dde3ef;
-  --color-neutral-100: #e8edf5;
+  /* ── Primitives — Light theme ramp (1000 = darkest, 0 = lightest) ── */
+  --color-neutral-1000: #0a0f1c;
+  --color-neutral-950: #0f172a;
+  --color-neutral-900: #1e293b;
+  --color-neutral-850: #334155;
+  --color-neutral-800: #475569;
+  --color-neutral-750: #64748b;
+  --color-neutral-700: #94a3b8;
+  --color-neutral-600: #b8c0cc;
+  --color-neutral-500: #cbd2dc;
+  --color-neutral-400: #d6dce5;
+  --color-neutral-300: #e2e8f0;
+  --color-neutral-200: #eef1f6;
+  --color-neutral-100: #f5f7fa;
   --color-neutral-0: #ffffff;
 
-  --color-blue-500: #4e88f6;
+  --color-blue-500: #2563eb;
   --color-orange-500: #ff6b00;
-  --color-yellow-500: #f6c90e;
-  --color-red-500: #ff4444;
-  --color-green-500: #4dd0a0;
-  --color-map-canvas: #0a0f1c;
+  --color-yellow-500: #b58900;
+  --color-red-500: #dc2626;
+  --color-green-500: #10b981;
+  --color-map-canvas: #f8fafc;
 
   /* ── Semantic ── */
-  --color-surface-base: var(--color-neutral-1000);
-  --color-surface-panel: var(--color-neutral-950);
-  --color-surface-raised: var(--color-neutral-900);
-  --color-surface-raised-hover: var(--color-neutral-850);
+  --color-surface-base: var(--color-neutral-100);
+  --color-surface-panel: var(--color-neutral-0);
+  --color-surface-raised: var(--color-neutral-0);
+  --color-surface-raised-hover: var(--color-neutral-200);
   --color-surface-map: var(--color-map-canvas);
 
-  --color-border-subtle: var(--color-neutral-800);
-  --color-border-default: var(--color-neutral-750);
-  --color-border-strong: var(--color-neutral-700);
+  --color-border-subtle: var(--color-neutral-300);
+  --color-border-default: var(--color-neutral-400);
+  --color-border-strong: var(--color-neutral-500);
 
-  --color-text-primary: var(--color-neutral-100);
-  --color-text-secondary: var(--color-neutral-300);
-  --color-text-muted: var(--color-neutral-400);
-  --color-text-disabled: var(--color-neutral-500);
+  --color-text-primary: var(--color-neutral-950);
+  --color-text-secondary: var(--color-neutral-800);
+  --color-text-muted: var(--color-neutral-750);
+  --color-text-disabled: var(--color-neutral-700);
   --color-text-faint: var(--color-neutral-600);
 
   --color-status-critical: var(--color-orange-500);
   --color-status-person: var(--color-yellow-500);
   --color-status-fire: var(--color-red-500);
   --color-status-clear: var(--color-green-500);
-  --color-status-unknown: var(--color-neutral-500);
+  --color-status-unknown: var(--color-neutral-700);
 
   --color-action-primary: var(--color-orange-500);
   --color-action-secondary: var(--color-blue-500);
@@ -75,11 +75,11 @@ body {
   0%,
   100% {
     opacity: 1;
-    filter: drop-shadow(0 0 6px rgba(246, 201, 14, 0.7));
+    filter: drop-shadow(0 0 6px rgba(181, 137, 0, 0.7));
   }
   50% {
     opacity: 0.75;
-    filter: drop-shadow(0 0 14px rgba(246, 201, 14, 0.9));
+    filter: drop-shadow(0 0 14px rgba(181, 137, 0, 0.9));
   }
 }
 @keyframes pulseOrange {
