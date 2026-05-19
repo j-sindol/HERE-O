@@ -78,10 +78,10 @@ export function FloorRightPanel({ floor }: Props) {
     <div className="flex w-[300px] flex-shrink-0 flex-col border-l border-border-subtle bg-surface-panel">
       {/* Header */}
       <div className="flex flex-col justify-center border-b border-border-subtle px-4 py-3">
-        <h2 className="text-[10px] font-bold uppercase tracking-widest text-text-muted">
+        <h2 className="text-xs font-bold uppercase tracking-widest text-text-muted">
           구조 우선순위
         </h2>
-        <p className="mt-0.5 text-[11px] font-semibold text-status-critical">
+        <p className="mt-0.5 text-sm font-semibold text-status-critical">
           위험 {dangerCount}건 · 요구조자 {totalOccupants}명
         </p>
       </div>
@@ -103,7 +103,7 @@ export function FloorRightPanel({ floor }: Props) {
         {/* Signal-lost summary */}
         {signalLostRooms.length > 0 && (
           <div className="border-t border-border-subtle pt-3">
-            <p className="mb-2 text-[10px] font-bold text-text-muted">
+            <p className="mb-2 text-xs font-bold text-text-muted">
               ⚠ 신호 끊김 ({signalLostRooms.length})
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -111,7 +111,7 @@ export function FloorRightPanel({ floor }: Props) {
                 <button
                   key={r.id}
                   onClick={() => selectRoom(r.id)}
-                  className="rounded border border-border-strong bg-surface-raised px-3 py-1 text-[11px] font-semibold text-text-secondary transition hover:brightness-125"
+                  className="rounded border border-border-strong bg-surface-raised px-3 py-1 text-sm font-semibold text-text-secondary transition hover:brightness-125"
                 >
                   {r.name}
                 </button>
@@ -149,19 +149,19 @@ function PriorityRoomCard({
       <div className="flex flex-col gap-1.5 px-3 py-3 pl-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold" style={{ color: accent }}>
+            <span className="text-xs font-bold" style={{ color: accent }}>
               #{rank}
             </span>
-            <span className="text-[14px] font-semibold text-text-primary">{room.name}</span>
+            <span className="text-lg font-semibold text-text-primary">{room.name}</span>
           </div>
-          <span className="text-[10px] font-bold tracking-wide" style={{ color: accent }}>
+          <span className="text-xs font-bold tracking-wide" style={{ color: accent }}>
             ● {STATUS_LABEL[room.status]}
           </span>
         </div>
-        {room.note && <p className="text-[11px] text-text-secondary">{room.note}</p>}
+        {room.note && <p className="text-sm text-text-secondary">{room.note}</p>}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <span className="text-[10px] text-text-muted">신호</span>
+            <span className="text-xs text-text-muted">신호</span>
             <SignalBars signal={room.signal} accent={accent} />
           </div>
           <div className="flex gap-1.5">
@@ -170,7 +170,7 @@ function PriorityRoomCard({
                 e.stopPropagation()
                 onDetail()
               }}
-              className="rounded px-2 py-1 text-[10px] font-semibold text-action-secondary"
+              className="rounded px-2 py-1 text-xs font-semibold text-action-secondary"
               style={{
                 background: '#1a2d4a',
                 border: '1px solid rgba(78,136,246,0.4)',
@@ -184,7 +184,7 @@ function PriorityRoomCard({
                 if (!isDispatched) onDispatch()
               }}
               disabled={isDispatched}
-              className="rounded bg-action-primary px-3 py-1 text-[11px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+              className="rounded bg-action-primary px-3 py-1 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
             >
               {isDispatched ? '✓ 출동됨' : '출동 지시'}
             </button>

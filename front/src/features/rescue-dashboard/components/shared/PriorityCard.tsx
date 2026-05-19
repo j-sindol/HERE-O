@@ -20,7 +20,7 @@ export function PriorityCard({ rank, room, floorLabel, onClick }: Props) {
     >
       <div className="flex items-start gap-3">
         <div
-          className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-[11px] font-bold text-surface-base"
+          className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-sm font-bold text-surface-base"
           style={{ background: RANK_BG[Math.min(rank - 1, 4)] }}
         >
           {rank}
@@ -29,14 +29,14 @@ export function PriorityCard({ rank, room, floorLabel, onClick }: Props) {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <StatusDot status={room.status} />
-              <span className="truncate text-[13px] font-bold text-text-primary">
+              <span className="truncate text-md font-bold text-text-primary">
                 {floorLabel} · {room.name}
               </span>
             </div>
             <StatusBadge status={room.status} />
           </div>
-          {room.note && <p className="text-[11px] text-text-secondary">{room.note}</p>}
-          <div className="flex items-center gap-3 text-[10px] text-text-muted">
+          {room.note && <p className="text-sm text-text-secondary">{room.note}</p>}
+          <div className="flex items-center gap-3 text-xs text-text-muted">
             {room.occupants > 0 && (
               <span className="font-semibold text-status-person">{room.occupants}명 감지</span>
             )}

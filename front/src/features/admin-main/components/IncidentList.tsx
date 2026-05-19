@@ -16,8 +16,8 @@ export function IncidentList() {
   if (items.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 py-20">
-        <span className="text-[32px]">✓</span>
-        <span className="text-[15px] font-semibold text-text-primary">진행 중인 이벤트 없음</span>
+        <span className="text-3xl">✓</span>
+        <span className="text-lg font-semibold text-text-primary">진행 중인 이벤트 없음</span>
         <span className="text-sm text-text-secondary">현재 화재·구조 이벤트가 없습니다.</span>
       </div>
     )
