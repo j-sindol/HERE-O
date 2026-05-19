@@ -21,50 +21,18 @@ static void release(void)
 
 static ds18b20_err_t onewire_reset(void)
 {
-    int idle = gpio_get_level(s_pin);
-    if (!idle) {
+    if (!gpio_get_level(s_pin)) {
         ESP_LOGW(TAG, "bus stuck LOW before reset");
     }
-
-    /* Long power-on style hold: 1ms LOW to fully reset the slave, then check presence */
-    int lo200, lo400, lo600, lo800;
-    int s30, s60, s100, s150, s200, s300, s500;
-
     portDISABLE_INTERRUPTS();
     pull_low();
-    esp_rom_delay_us(200);
-    lo200 = gpio_get_level(s_pin);
-    esp_rom_delay_us(200);
-    lo400 = gpio_get_level(s_pin);
-    esp_rom_delay_us(200);
-    lo600 = gpio_get_level(s_pin);
-    esp_rom_delay_us(200);
-    lo800 = gpio_get_level(s_pin);   /* total 800us LOW so far */
+    esp_rom_delay_us(480);
     release();
-    esp_rom_delay_us(30);
-    s30  = gpio_get_level(s_pin);
-    esp_rom_delay_us(30);
-    s60  = gpio_get_level(s_pin);
-    esp_rom_delay_us(40);
-    s100 = gpio_get_level(s_pin);
-    esp_rom_delay_us(50);
-    s150 = gpio_get_level(s_pin);
-    esp_rom_delay_us(50);
-    s200 = gpio_get_level(s_pin);
-    esp_rom_delay_us(100);
-    s300 = gpio_get_level(s_pin);
-    esp_rom_delay_us(200);
-    s500 = gpio_get_level(s_pin);
+    esp_rom_delay_us(70);
+    int presence = gpio_get_level(s_pin);
     portENABLE_INTERRUPTS();
-
-    ESP_LOGI(TAG,
-             "rst LOW{200=%d 400=%d 600=%d 800=%d} HI{30=%d 60=%d 100=%d 150=%d 200=%d 300=%d 500=%d}",
-             lo200, lo400, lo600, lo800,
-             s30, s60, s100, s150, s200, s300, s500);
-
-    int presence_any = (s30 == 0) || (s60 == 0) || (s100 == 0) ||
-                       (s150 == 0) || (s200 == 0) || (s300 == 0);
-    return presence_any ? DS18B20_OK : DS18B20_ERR_NO_DEVICE;
+    esp_rom_delay_us(410);
+    return (presence == 0) ? DS18B20_OK : DS18B20_ERR_NO_DEVICE;
 }
 
 static void onewire_write_bit(int bit)
@@ -137,39 +105,13 @@ ds18b20_err_t ds18b20_init(gpio_num_t pin)
     gpio_config_t cfg = {
         .pin_bit_mask   = (1ULL << pin),
         .mode           = GPIO_MODE_INPUT_OUTPUT_OD,
-        .pull_up_en     = GPIO_PULLUP_ENABLE,
+        .pull_up_en     = GPIO_PULLUP_DISABLE,
         .pull_down_en   = GPIO_PULLDOWN_DISABLE,
         .intr_type      = GPIO_INTR_DISABLE,
     };
     gpio_config(&cfg);
     release();
-    vTaskDelay(pdMS_TO_TICKS(10));
-    int idle = gpio_get_level(pin);
-
-    /* drive test: pull low and check, release and check */
-    portDISABLE_INTERRUPTS();
-    pull_low();
-    esp_rom_delay_us(50);
-    int low_drv = gpio_get_level(pin);
-    release();
-    esp_rom_delay_us(50);
-    int rel = gpio_get_level(pin);
-    portENABLE_INTERRUPTS();
-
-    ESP_LOGI(TAG, "init pin=%d idle=%d after_pull_low=%d (expect 0) after_release=%d (expect 1)",
-             pin, idle, low_drv, rel);
     return DS18B20_OK;
-}
-
-void ds18b20_diag_long_pulse(int ms_low, int ms_high)
-{
-    ESP_LOGW(TAG, "DIAG: holding LOW for %dms (probe sensor DQ pin now)", ms_low);
-    pull_low();
-    vTaskDelay(pdMS_TO_TICKS(ms_low));
-    ESP_LOGW(TAG, "DIAG: releasing HIGH for %dms (probe sensor DQ pin now)", ms_high);
-    release();
-    vTaskDelay(pdMS_TO_TICKS(ms_high));
-    ESP_LOGI(TAG, "DIAG: end, idle level=%d", gpio_get_level(s_pin));
 }
 
 ds18b20_err_t ds18b20_read_temp(float *out_celsius)

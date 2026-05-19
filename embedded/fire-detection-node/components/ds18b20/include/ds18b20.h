@@ -13,4 +13,3 @@ typedef enum {
 
 ds18b20_err_t ds18b20_init(gpio_num_t pin);
 ds18b20_err_t ds18b20_read_temp(float *out_celsius);
-void ds18b20_diag_long_pulse(int ms_low, int ms_high);
