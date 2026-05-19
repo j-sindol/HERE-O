@@ -38,12 +38,16 @@ class OcrResultService(
                     )
                     return
                 }
-                // AI 5-12 합의: GPU 가 polygon JSON 을 메시지에 담아 전달 → BE 가 MongoDB 저장
+                // AI 5-12 합의: GPU 가 polygon JSON 을 메시지에 담아 전달 → BE 가 MongoDB 저장.
+                // Sprint 7: AI 가 pixel overlay 산출하면 displayOverlayKey / zoneIndexKey / zoneIndexMap 도 동시 저장.
                 val mongoDocId = runCatching {
-                    floorPlanMongoRepository.insertPolygon(
+                    floorPlanMongoRepository.insertOcrResult(
                         floorPlanId = floorPlan.floorPlanId!!,
                         buildingId = floorPlan.buildingId,
                         polygonJson = polygonJson,
+                        displayOverlayKey = message.displayOverlayKey,
+                        zoneIndexKey = message.zoneIndexKey,
+                        zoneIndexMap = message.zoneIndexMap,
                     )
                 }.getOrElse {
                     log.error(
@@ -55,8 +59,11 @@ class OcrResultService(
                 floorPlan.ocrStatus = FloorPlan.OcrStatus.DONE
                 floorPlan.mongoDocId = mongoDocId
                 log.info(
-                    "ocr.result SUCCESS applied: floorPlanId={}, mongoDocId={}",
-                    message.floorPlanId, mongoDocId,
+                    "ocr.result SUCCESS applied: floorPlanId={}, mongoDocId={}, overlay={}, zoneIndex={}",
+                    message.floorPlanId,
+                    mongoDocId,
+                    message.displayOverlayKey != null,
+                    message.zoneIndexKey != null,
                 )
             }
             OcrResultMessage.Status.FAILED -> {
