@@ -304,6 +304,173 @@ def _mask_overlap_ratio(mask_a: np.ndarray, mask_b: np.ndarray) -> float:
     return inter / smaller
 
 
+def _mask_touch(mask_a: np.ndarray, mask_b: np.ndarray, *, gap_px: int) -> int:
+    if gap_px <= 0:
+        return int(np.logical_and(mask_a > 0, mask_b > 0).sum())
+    kernel = cv2.getStructuringElement(
+        cv2.MORPH_RECT,
+        (gap_px * 2 + 1, gap_px * 2 + 1),
+    )
+    expanded = cv2.dilate(mask_a.astype(np.uint8), kernel, iterations=1)
+    return int(np.logical_and(expanded > 0, mask_b > 0).sum())
+
+
+def _is_original_space_member(member: str) -> bool:
+    return member.startswith("space_")
+
+
+def _is_composite_opencv_residual(entry: dict) -> bool:
+    if entry["source"] != "opencv_primary":
+        return False
+    members = [str(m) for m in entry.get("members", [])]
+    if not members:
+        return False
+    return not all(_is_original_space_member(member) for member in members)
+
+
+def _merge_entry_masks(target: dict, source: dict) -> None:
+    target["mask"] = np.logical_or(target["mask"] > 0, source["mask"] > 0).astype(np.uint8)
+    target["members"] = list(
+        dict.fromkeys([*target.get("members", []), *source.get("members", [])])
+    )
+
+
+def _best_touching_neighbor(
+    entry: dict,
+    entries: list[dict],
+    *,
+    gap_px: int,
+    preferred_sources: set[str] | None = None,
+) -> dict | None:
+    best = None
+    best_score: tuple[int, int, int] | None = None
+    for other in entries:
+        if other is entry:
+            continue
+        if preferred_sources is not None and other["source"] not in preferred_sources:
+            continue
+        touch = _mask_touch(entry["mask"], other["mask"], gap_px=gap_px)
+        if touch <= 0:
+            continue
+        score = (
+            touch,
+            int(other["mask"].sum()),
+            1 if other["label"] == "corridor" else 0,
+        )
+        if best_score is None or score > best_score:
+            best = other
+            best_score = score
+    return best
+
+
+def _cleanup_fused_entries(
+    fused_entries: list[dict],
+    image_size: tuple[int, int],
+) -> list[dict]:
+    if not fused_entries:
+        return fused_entries
+
+    h, w = image_size
+    image_area = h * w
+    tiny_opencv_area = max(64, int(image_area * 0.00005))
+    composite_residual_area = max(10000, int(image_area * 0.006))
+    touch_gap = max(3, int(min(w, h) * 0.004))
+
+    active = list(fused_entries)
+    removed: set[int] = set()
+
+    for entry in active:
+        if entry["source"] != "opencv_primary":
+            continue
+        area = int(entry["mask"].sum())
+        if area > tiny_opencv_area:
+            continue
+        neighbor = _best_touching_neighbor(entry, active, gap_px=touch_gap)
+        if neighbor is not None:
+            _merge_entry_masks(neighbor, entry)
+        removed.add(id(entry))
+
+    non_opencv_noise_sources = {
+        "rule_smaller_preferred",
+        "rule_small_polygon_supplement",
+        "rule_supplement_missing",
+        "pre_split_rule_room",
+        "common_area_preferred",
+        "rule_polygon_supplement",
+    }
+    for entry in active:
+        if id(entry) in removed or not _is_composite_opencv_residual(entry):
+            continue
+        area = int(entry["mask"].sum())
+        if area > composite_residual_area:
+            continue
+
+        touching_noise_neighbors = [
+            other
+            for other in active
+            if other is not entry
+            and id(other) not in removed
+            and other["source"] in non_opencv_noise_sources
+            and _mask_touch(entry["mask"], other["mask"], gap_px=touch_gap) > 0
+        ]
+        if len(touching_noise_neighbors) < 2:
+            continue
+
+        neighbor = _best_touching_neighbor(
+            entry,
+            touching_noise_neighbors,
+            gap_px=touch_gap,
+        )
+        if neighbor is not None:
+            _merge_entry_masks(neighbor, entry)
+            removed.add(id(entry))
+
+    return [
+        entry
+        for entry in active
+        if id(entry) not in removed and int(entry["mask"].sum()) > 0
+    ]
+
+
+def _preserve_pre_split_rule_rooms(fused_entries: list[dict]) -> None:
+    protected = [
+        entry
+        for entry in fused_entries
+        if entry["source"] == "pre_split_rule_room" and int(entry["mask"].sum()) > 0
+    ]
+    if not protected:
+        return
+
+    for entry in protected:
+        protected_mask = entry["mask"]
+        for other in fused_entries:
+            if other is entry:
+                continue
+            if other["source"] not in {
+                "opencv_primary",
+                "rule_smaller_preferred",
+                "common_area_preferred",
+            }:
+                continue
+            overlap = int(np.logical_and(other["mask"] > 0, protected_mask > 0).sum())
+            if overlap <= 0:
+                continue
+            other["mask"] = np.where(protected_mask > 0, 0, other["mask"]).astype(np.uint8)
+
+
+def _is_reasonable_polygon_only_rule_zone(rule: RuleZone, image_size: tuple[int, int]) -> bool:
+    h, w = image_size
+    image_area = h * w
+    bw, bh = _bbox_size(rule.bbox)
+    if rule.small_enclosed_space:
+        return False
+    if rule.area < max(9000, int(image_area * 0.006)):
+        return False
+    if bw < max(24, int(w * 0.03)) or bh < max(24, int(h * 0.03)):
+        return False
+    return True
+
+
 def _find_best_rule_match(
     exp_mask: np.ndarray,
     rule_zones: list[RuleZone],
@@ -500,7 +667,34 @@ def fuse_zones(rule_zones: list[RuleZone], exp_zones: list[ZoneCandidate], image
         )
 
         if not overlaps:
-            if rule_is_small_room:
+            if _is_reasonable_polygon_only_rule_zone(rule, image_size):
+                residual_parts = _subtract_entry_overlap(
+                    rule_mask,
+                    fused_entries,
+                    min_area=max(120, int(image_area * 0.0012)),
+                    gap_px=max(1, int(min(w, h) * 0.0015)),
+                    allowed_sources={"opencv_primary"},
+                )
+                if residual_parts:
+                    for part in residual_parts:
+                        fused_entries.append(
+                            {
+                                "mask": part,
+                                "label": "small_room_candidate",
+                                "source": "rule_polygon_only_room",
+                                "members": [rule.zone_id],
+                            }
+                        )
+                else:
+                    fused_entries.append(
+                        {
+                            "mask": rule_mask.copy(),
+                            "label": "small_room_candidate",
+                            "source": "rule_polygon_only_room",
+                            "members": [rule.zone_id],
+                        }
+                    )
+            elif rule_is_small_room:
                 residual_parts = _subtract_entry_overlap(
                     rule_mask,
                     fused_entries,
@@ -643,6 +837,10 @@ def fuse_zones(rule_zones: list[RuleZone], exp_zones: list[ZoneCandidate], image
             overlap_ratio = overlap / max(1, int(small_mask.sum()))
             if overlap_ratio >= 0.25:
                 host["mask"] = np.where(small_mask > 0, 0, host["mask"]).astype(np.uint8)
+
+    _preserve_pre_split_rule_rooms(fused_entries)
+    fused_entries = _cleanup_fused_entries(fused_entries, image_size)
+    _preserve_pre_split_rule_rooms(fused_entries)
 
     fused: list[FusedZone] = []
     for idx, entry in enumerate(fused_entries):
