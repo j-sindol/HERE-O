@@ -893,6 +893,16 @@ class CollectionEventLogger:
             "location_label": _optional_int(payload.get("location_label")),
             "location_schema": _location_schema(payload),
             "grid_shape": _grid_shape(payload),
+            "room_width_m": _optional_float(payload.get("room_width_m")),
+            "room_height_m": _optional_float(payload.get("room_height_m")),
+            "room_x_norm": _optional_float(payload.get("room_x_norm")),
+            "room_y_norm": _optional_float(payload.get("room_y_norm")),
+            "room_x_m": _optional_float(payload.get("room_x_m")),
+            "room_y_m": _optional_float(payload.get("room_y_m")),
+            "sensing_roi_x_norm": _optional_float(payload.get("sensing_roi_x_norm")),
+            "sensing_roi_y_norm": _optional_float(payload.get("sensing_roi_y_norm")),
+            "floorplan_x_norm": _optional_float(payload.get("floorplan_x_norm")),
+            "floorplan_y_norm": _optional_float(payload.get("floorplan_y_norm")),
             "breathing_label": _clean_str(payload.get("breathing_label")) or None,
             "baseline_window_seconds": _optional_int(payload.get("baseline_window_seconds")),
             "posture": _clean_str(payload.get("posture")) or None,
@@ -1417,6 +1427,13 @@ def _optional_int(value) -> int | None:
     return int(text)
 
 
+def _optional_float(value) -> float | None:
+    text = _clean_str(value)
+    if text == "":
+        return None
+    return float(text)
+
+
 def _duration_minutes(value) -> int | None:
     minutes = _optional_int(value)
     if minutes is None:
@@ -1447,8 +1464,8 @@ def _location_schema(payload: dict) -> str | None:
     if location is None and raw == "":
         return None
     schema = raw or "door_wall"
-    if schema != "door_wall":
-        raise ValueError("location_schema must be door_wall")
+    if schema not in {"door_wall", "room_xy_v1"}:
+        raise ValueError("location_schema must be door_wall or room_xy_v1")
     return schema
 
 
@@ -1621,11 +1638,25 @@ def _validate_label_ranges(record: dict) -> None:
         raise ValueError("occupancy_label must be 0 or 1")
     location = record.get("location_label")
     location_schema = record.get("location_schema") or "door_wall"
-    if location_schema != "door_wall":
-        raise ValueError("location_schema must be door_wall")
-    max_location = 1
-    if location is not None and not 0 <= location <= max_location:
-        raise ValueError(f"location_label must be 0..{max_location} for {location_schema}")
+    if location_schema not in {"door_wall", "room_xy_v1"}:
+        raise ValueError("location_schema must be door_wall or room_xy_v1")
+    if location_schema == "door_wall":
+        max_location = 1
+        if location is not None and not 0 <= location <= max_location:
+            raise ValueError(f"location_label must be 0..{max_location} for {location_schema}")
+    elif location is not None:
+        raise ValueError("room_xy_v1 events must not set location_label")
+    for field in (
+        "room_x_norm",
+        "room_y_norm",
+        "sensing_roi_x_norm",
+        "sensing_roi_y_norm",
+        "floorplan_x_norm",
+        "floorplan_y_norm",
+    ):
+        value = record.get(field)
+        if value is not None and not 0.0 <= float(value) <= 1.0:
+            raise ValueError(f"{field} must be between 0 and 1")
     guard = record.get("transition_guard_seconds")
     if guard is not None and guard < 0:
         raise ValueError("transition_guard_seconds must be >= 0")
@@ -1710,16 +1741,13 @@ _INDEX_HTML = """<!doctype html>
     .segmented { display: inline-grid; grid-auto-flow: column; gap: 4px; padding: 4px; border: 1px solid #c5ccd6; border-radius: 8px; background: #f0f3f6; }
     .segmented button { min-height: 40px; border-radius: 6px; background: transparent; border-color: transparent; }
     .segmented button.active { background: #145c9e; color: #fff; border-color: #145c9e; }
-    .room-map-wrap { display: grid; grid-template-columns: minmax(260px, 1fr) 220px; gap: 12px; align-items: stretch; margin-top: 12px; }
-    .room-map { position: relative; min-height: 300px; border: 2px solid #20252b; border-radius: 6px; background: #fff; padding: 12px 12px 24px; }
-    .room-map.door-west { padding: 12px 12px 12px 24px; }
-    .room-map.door-east { padding: 12px 24px 12px 12px; }
-    .room-map.door-north { padding: 24px 12px 12px; }
-    .room-map.door-south { padding: 12px 12px 24px; }
-    .room-grid-map { display: grid; gap: 8px; height: 100%; min-height: 260px; }
-    .room-grid-map.schema-door_wall { grid-template-columns: repeat(2, 1fr); grid-template-rows: 1fr; }
-    .room-grid-map.schema-3x3 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); }
-    .room-grid-map.schema-2x2 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+    .room-map-wrap { display: grid; grid-template-columns: minmax(320px, 1fr) 220px; gap: 12px; align-items: start; margin-top: 12px; }
+    .room-map { position: relative; width: 100%; aspect-ratio: 8 / 3; min-height: 0; border: 2px solid #20252b; border-radius: 6px; background: #fff; padding: 0; overflow: hidden; }
+    .room-grid-map { position: absolute; inset: 12px 24px 12px 12px; min-height: 0; cursor: crosshair; background: linear-gradient(to right, rgba(20,92,158,.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(20,92,158,.12) 1px, transparent 1px), #f8fafc; background-size: 12.5% 100%, 100% 25%; border: 1px dashed #9aa7b8; border-radius: 4px; }
+    .room-grid-map.coordinate-map::after { content: "4.0m x 1.5m room coordinate plane"; position: absolute; left: 10px; bottom: 8px; font-size: 11px; font-weight: 700; color: #53606d; background: rgba(255,255,255,.86); padding: 3px 6px; border-radius: 4px; }
+    .coord-target { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #0f6d4f; border-radius: 999px; background: rgba(15,109,79,.16); box-shadow: 0 0 0 3px rgba(255,255,255,.84); pointer-events: none; display: none; }
+    .coord-target.visible { display: block; }
+    .coord-readout { position: absolute; left: 12px; top: 12px; z-index: 3; pointer-events: none; border-left: 4px solid #0f6d4f; background: rgba(240,251,246,.92); color: #14532d; padding: 8px 10px; border-radius: 6px; font-size: 13px; }
     .room-cell { min-height: 72px; border-style: dashed; border-radius: 6px; background: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
     .room-cell .cell-num { font-size: 22px; font-weight: 800; }
     .room-cell .cell-hint { font-size: 12px; font-weight: 600; color: #53606d; }
@@ -1839,23 +1867,21 @@ _INDEX_HTML = """<!doctype html>
       <div>
         <label>위치 스키마</label>
         <div class="segmented" role="group" aria-label="위치 스키마">
-          <button id="schemaDoorWall" class="active" type="button" onclick="setLocationSchema('door_wall')">door/wall / 2구역</button>
+          <button id="schemaDoorWall" class="active" type="button" onclick="setLocationSchema('room_xy_v1')">room XY / coordinate</button>
         </div>
       </div>
       <div>
         <label>문 위치</label>
-        <select id="doorPosition">
-          <option value="west" selected>west / 왼쪽</option>
-          <option value="south">south / 아래쪽</option>
-          <option value="north">north / 위쪽</option>
-          <option value="east">east / 오른쪽</option>
+        <select id="doorPosition" disabled>
+          <option value="east" selected>east / right wall</option>
         </select>
       </div>
     </div>
     <div class="room-map-wrap">
-      <div class="room-map door-west" id="roomMap" aria-label="문이 왼쪽(west)에 있는 방 평면">
+      <div class="room-map door-east" id="roomMap" aria-label="4m by 1.5m room map with door on right wall">
         <div class="room-grid-map schema-door_wall" id="locationButtons"></div>
-        <div class="door-marker west" id="doorMarker">WEST</div>
+        <div id="coordReadout" class="coord-readout">No coordinate label recorded yet.</div>
+        <div class="door-marker east" id="doorMarker">EAST</div>
       </div>
       <div class="room-legend">
         <b>기준</b><br>
@@ -1863,7 +1889,7 @@ _INDEX_HTML = """<!doctype html>
         <b>현재 수집 방</b><br>
         <code id="roomAliasPreview">roomA_small</code><br><br>
         <b>저장 필드</b><br>
-        `location_schema`, `grid_shape`, `location_label`, `door_position`, `collection_room_alias`
+        `location_schema`, `room_x_norm`, `room_y_norm`, `room_x_m`, `room_y_m`, `sensing_roi_*`, `floorplan_*`
       </div>
     </div>
   </section>
@@ -2017,18 +2043,22 @@ const BREATHING_END_EVENT = {
   hold: 'breath_hold_end'
 };
 
+const ROOM_WIDTH_M = 4.0;
+const ROOM_HEIGHT_M = 1.5;
+const ROOM_LOCATION_SCHEMA = 'room_xy_v1';
 const locationButtons = document.getElementById('locationButtons');
-let currentLocationSchema = 'door_wall';
+let currentLocationSchema = ROOM_LOCATION_SCHEMA;
 let machineLocationSchema = 'door_wall';
+let lastRoomCoordinate = null;
 let currentMachineState = null;
 let autoEndSessionInFlight = false;
 
 function locationCount(schema) {
-  return 2;
+  return schema === 'door_wall' ? 2 : 0;
 }
 
 function gridShape(schema) {
-  return [1, 2];
+  return schema === 'door_wall' ? [1, 2] : null;
 }
 
 function locationEventType(schema, idx) {
@@ -2059,27 +2089,21 @@ function selectedRoomAlias() {
 
 function selectedDoorPosition() {
   const el = document.getElementById('doorPosition');
-  return el ? el.value : 'west';
+  return el ? el.value : 'east';
 }
 
 function doorLabel(door) {
   const labels = {
-    west: '왼쪽(west)',
-    east: '오른쪽(east)',
-    north: '위쪽(north)',
-    south: '아래쪽(south)'
+    west: 'left wall (west)',
+    east: 'right wall (east)',
+    north: 'top wall (north)',
+    south: 'bottom wall (south)'
   };
   return labels[door] || door;
 }
 
 function doorDescription(door) {
-  const descriptions = {
-    west: '문은 왼쪽(west)입니다. 왼쪽 열이 문쪽, 오른쪽 열이 안쪽입니다.',
-    east: '문은 오른쪽(east)입니다. 오른쪽 열이 문쪽, 왼쪽 열이 안쪽입니다.',
-    north: '문은 위쪽(north)입니다. 위쪽 행이 문쪽, 아래쪽 행이 안쪽입니다.',
-    south: '문은 아래쪽(south)입니다. 아래쪽 행이 문쪽, 위쪽 행이 안쪽입니다.'
-  };
-  return descriptions[door] || descriptions.west;
+  return 'Door is fixed on the right vertical wall for this collection room.';
 }
 
 function renderDoorPosition() {
@@ -2089,13 +2113,82 @@ function renderDoorPosition() {
   const help = document.getElementById('doorPositionHelp');
   if (map) {
     map.className = 'room-map door-' + door;
-    map.setAttribute('aria-label', '문이 ' + doorLabel(door) + '에 있는 방 평면');
+    map.setAttribute('aria-label', '4m by 1.5m room map with door on ' + doorLabel(door));
   }
   if (marker) {
     marker.className = 'door-marker ' + door;
     marker.textContent = door.toUpperCase();
   }
   if (help) help.textContent = doorDescription(door);
+}
+
+function round4(value) {
+  return Math.round(Number(value) * 10000) / 10000;
+}
+
+function clamp01(value) {
+  return Math.max(0, Math.min(1, Number(value)));
+}
+
+function roomPointFromPointerEvent(event) {
+  const surface = document.getElementById('locationButtons');
+  const rect = surface.getBoundingClientRect();
+  const xNorm = clamp01((event.clientX - rect.left) / rect.width);
+  const yNorm = clamp01((event.clientY - rect.top) / rect.height);
+  return {
+    x_norm: round4(xNorm),
+    y_norm: round4(yNorm),
+    x_m: round4(xNorm * ROOM_WIDTH_M),
+    y_m: round4(yNorm * ROOM_HEIGHT_M)
+  };
+}
+
+function renderCoordinateTarget(point) {
+  const target = document.getElementById('coordTarget');
+  const readout = document.getElementById('coordReadout');
+  if (target) {
+    target.classList.add('visible');
+    target.style.left = (point.x_norm * 100) + '%';
+    target.style.top = (point.y_norm * 100) + '%';
+  }
+  if (readout) {
+    readout.textContent = 'last label x=' + point.x_norm + ' y=' + point.y_norm + ' / ' + point.x_m + 'm, ' + point.y_m + 'm';
+  }
+}
+
+function coordinatePayload(point) {
+  return {
+    event_type: 'location_room_xy',
+    state_label: 'occupied_room_xy',
+    motion_state: 'stationary',
+    transition_phase: 'stable',
+    occupancy_label: 1,
+    person_count: 1,
+    location_label: null,
+    location_schema: 'room_xy_v1',
+    grid_shape: null,
+    room_width_m: ROOM_WIDTH_M,
+    room_height_m: ROOM_HEIGHT_M,
+    room_x_norm: point.x_norm,
+    room_y_norm: point.y_norm,
+    room_x_m: point.x_m,
+    room_y_m: point.y_m,
+    sensing_roi_x_norm: point.x_norm,
+    sensing_roi_y_norm: point.y_norm,
+    floorplan_x_norm: point.x_norm,
+    floorplan_y_norm: point.y_norm,
+    collection_room_alias: selectedRoomAlias(),
+    door_position: selectedDoorPosition(),
+    posture: 'standing',
+    memo: 'room coordinate label x=' + point.x_norm + ' y=' + point.y_norm
+  };
+}
+
+function handleCoordinateClick(event) {
+  const point = roomPointFromPointerEvent(event);
+  lastRoomCoordinate = point;
+  renderCoordinateTarget(point);
+  return sendEvent(coordinatePayload(point), {autoStart:true});
 }
 
 function locationPayload(idx) {
@@ -2119,36 +2212,24 @@ function locationPayload(idx) {
 
 function renderLocationControls() {
   renderDoorPosition();
-  locationButtons.className = 'room-grid-map schema-' + currentLocationSchema;
-  locationButtons.innerHTML = '';
-  for (let i = 0; i < locationCount(currentLocationSchema); i++) {
-    const btn = document.createElement('button');
-    btn.className = 'toggle-btn location-toggle room-cell';
-    btn.dataset.location = String(i);
-    btn.dataset.schema = currentLocationSchema;
-    btn.innerHTML = '<span class="cell-num">' + i + '</span><span class="cell-hint">' + cellHint(currentLocationSchema, i) + '</span>';
-    btn.onclick = () => sendEvent(locationPayload(i), {autoStart:true});
-    locationButtons.appendChild(btn);
-  }
+  locationButtons.className = 'room-grid-map coordinate-map schema-' + currentLocationSchema;
+  locationButtons.innerHTML = '<div id="coordTarget" class="coord-target"></div>';
+  locationButtons.onclick = handleCoordinateClick;
   const locationSelect = document.getElementById('location');
   if (locationSelect) {
-    locationSelect.innerHTML = '<option value="">선택 안 함</option>';
-    for (let i = 0; i < locationCount(currentLocationSchema); i++) {
-      const option = document.createElement('option');
-      option.value = String(i);
-      option.textContent = i + '번 (' + cellHint(currentLocationSchema, i) + ')';
-      locationSelect.appendChild(option);
-    }
+    locationSelect.innerHTML = '<option value="">room XY map click</option>';
   }
   const schemaDoorWall = document.getElementById('schemaDoorWall');
   if (schemaDoorWall) schemaDoorWall.classList.add('active');
   const preview = document.getElementById('roomAliasPreview');
   if (preview) preview.textContent = selectedRoomAlias();
+  const readout = document.getElementById('coordReadout');
+  if (readout && lastRoomCoordinate) renderCoordinateTarget(lastRoomCoordinate);
   renderMachineLocationOptions();
 }
 
 function setLocationSchema(schema) {
-  currentLocationSchema = 'door_wall';
+  currentLocationSchema = ROOM_LOCATION_SCHEMA;
   renderLocationControls();
   refresh();
 }
@@ -2181,7 +2262,7 @@ function renderMachineLocationOptions() {
 
 function syncLocationSchemaFromScenario() {
   const scenario = document.getElementById('scenarioSelect').value;
-  currentLocationSchema = 'door_wall';
+  currentLocationSchema = ROOM_LOCATION_SCHEMA;
   machineLocationSchema = 'door_wall';
   const machineSchemaSelect = document.getElementById('machineLocationSchema');
   if (machineSchemaSelect) machineSchemaSelect.value = machineLocationSchema;
