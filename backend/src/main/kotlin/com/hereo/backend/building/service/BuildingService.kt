@@ -145,7 +145,7 @@ class BuildingService(
         val espByHomeId = espNodes.groupBy { it.homeId }
         val rpiByHomeId = rpis.associateBy { it.homeId }
         val fireSensorByHomeId = fireSensors.associateBy { it.homeId }
-        val polygonByDocId = floorPlanMongoRepository.findPolygonsByDocIds(
+        val assetsByDocId = floorPlanMongoRepository.findAssetsByDocIds(
             plans.mapNotNull { it.takeIf { p -> p.ocrStatus == FloorPlan.OcrStatus.DONE }?.mongoDocId }
         )
         val homesByFloor = homes.groupBy { it.floorNumber }
@@ -153,22 +153,22 @@ class BuildingService(
         // 건물에 속한 모든 도면을 카테고리별로 분류 (층/세대 매핑 여부 무관)
         val floorPlansUsed = plans
             .filter { it.category == FloorPlan.Category.FLOOR }
-            .associate { fp -> planRefOf(fp) to planInfoOf(fp, polygonByDocId) }
+            .associate { fp -> planRefOf(fp) to planInfoOf(fp, assetsByDocId) }
             .toMutableMap()
         val homePlansUsed = plans
             .filter { it.category == FloorPlan.Category.HOME }
-            .associate { hp -> planRefOf(hp) to planInfoOf(hp, polygonByDocId) }
+            .associate { hp -> planRefOf(hp) to planInfoOf(hp, assetsByDocId) }
             .toMutableMap()
 
         val floorDetails = floors.map { floor ->
             val floorPlan = floor.floorPlanId?.let { plansById[it] }
             val floorPlanRef = floorPlan?.let { fp ->
-                planRefOf(fp).also { ref -> floorPlansUsed[ref] = planInfoOf(fp, polygonByDocId) }
+                planRefOf(fp).also { ref -> floorPlansUsed[ref] = planInfoOf(fp, assetsByDocId) }
             }
             val homeDetails = (homesByFloor[floor.floorNumber] ?: emptyList()).map { home ->
                 val homePlan = home.homePlanId?.let { plansById[it] }
                 val homePlanRef = homePlan?.let { hp ->
-                    planRefOf(hp).also { ref -> homePlansUsed[ref] = planInfoOf(hp, polygonByDocId) }
+                    planRefOf(hp).also { ref -> homePlansUsed[ref] = planInfoOf(hp, assetsByDocId) }
                 }
                 BuildingDetailResponse.HomeDetail(
                     homeId = home.homeId,
@@ -224,20 +224,16 @@ class BuildingService(
 
     private fun planInfoOf(
         plan: FloorPlan,
-        polygonByDocId: Map<String, Any?>,
+        assetsByDocId: Map<String, FloorPlanMongoRepository.OcrAssets>,
     ): BuildingDetailResponse.FloorPlanInfo {
         // Sprint 6: HOME 카테고리는 polygon 없이 이미지만 사용. FLOOR는 기존 polygon 노출.
         val isHome = plan.category == FloorPlan.Category.HOME
-        val polygonJson = if (isHome) null else plan.mongoDocId?.let { polygonByDocId[it] }
-        val s3ImageUrl = if (plan.s3ImageKey == "pending") null else {
-            s3Presigner.presignGetObject { presign ->
-                presign.signatureDuration(
-                    Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds),
-                ).getObjectRequest { get ->
-                    get.bucket(awsS3Properties.s3.bucket).key(plan.s3ImageKey)
-                }
-            }.url().toString()
-        }
+        val assets = plan.mongoDocId?.let { assetsByDocId[it] }
+        val polygonJson = if (isHome) null else assets?.polygonJson
+        val s3ImageUrl = presignedGetOrNull(plan.s3ImageKey)
+        // Sprint 7: FLOOR pixel overlay. AI 가 산출한 키가 MongoDB 에 있으면 presigned URL 로 노출.
+        val displayOverlayUrl = presignedGetOrNull(assets?.displayOverlayKey)
+        val zoneIndexUrl = presignedGetOrNull(assets?.zoneIndexKey)
         return BuildingDetailResponse.FloorPlanInfo(
             floorPlanId = plan.floorPlanId!!,
             category = plan.category.name,
@@ -245,12 +241,21 @@ class BuildingService(
             ocrStatus = plan.ocrStatus.name,
             polygonJson = polygonJson,
             s3ImageUrl = s3ImageUrl,
-            // Sprint 7: AI 산출 (display_overlay.png / zone_index.png / zone_index_map.json) 도입 전이므로 null.
-            // AI 산출 흐름 wiring 은 다음 sprint. 그 전까지 FE 는 polygon fallback.
-            displayOverlayUrl = null,
-            zoneIndexUrl = null,
-            zoneIndexMap = null,
+            displayOverlayUrl = displayOverlayUrl,
+            zoneIndexUrl = zoneIndexUrl,
+            zoneIndexMap = assets?.zoneIndexMap,
         )
+    }
+
+    private fun presignedGetOrNull(s3Key: String?): String? {
+        if (s3Key.isNullOrBlank() || s3Key == "pending") return null
+        return s3Presigner.presignGetObject { presign ->
+            presign.signatureDuration(
+                Duration.ofSeconds(awsS3Properties.s3.presignedGetExpirySeconds),
+            ).getObjectRequest { get ->
+                get.bucket(awsS3Properties.s3.bucket).key(s3Key)
+            }
+        }.url().toString()
     }
 
     companion object {
