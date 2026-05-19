@@ -261,3 +261,128 @@ def test_process_str_polygons_not_in_zones(monkeypatch):
     assert out["zones"][0]["rawClassName"] == "bedroom"
     # rawPreview 의 STR polygon 은 그대로 보존
     assert out["rawPreview"]["regions"][0]["polygons"]["STR"][0]["class_name"] == "wall"
+
+
+# ─── M5FusionFloorPipeline ────────────────────────────────────────────────
+
+
+def test_m5_fusion_floor_pipeline_polygon_json_envelope(monkeypatch, tmp_path):
+    """M5FusionFloorPipeline.process() returns valid polygon_json envelope."""
+    from ml.serve.ocr_worker.pipeline import M5FusionFloorPipeline
+
+    mock_rule_result = {
+        "image_size": [800, 600],
+        "zones": [
+            {
+                "id": "space_0",
+                "area": 5000,
+                "bbox": [10, 10, 200, 200],
+                "centroid": [105.0, 105.0],
+                "polygon": [[10, 10], [200, 10], [200, 200], [10, 200]],
+                "source": "geometry_free_space_component",
+                "small_enclosed_space": False,
+            }
+        ],
+        "footprint_outline": [],
+    }
+    mock_exp_result = {
+        "zones": [
+            {
+                "zone_id": "zone_0",
+                "area": 4800,
+                "bbox": [12, 12, 198, 198],
+                "centroid": [105.0, 105.0],
+                "polygon": [[12, 12], [198, 12], [198, 198], [12, 198]],
+                "label": "room_candidate",
+            }
+        ]
+    }
+
+    monkeypatch.setattr(
+        "ml.serve.m5.stage1c_space_candidates.extract_space_candidates",
+        lambda path, cfg=None: mock_rule_result,
+    )
+    monkeypatch.setattr(
+        "ml.serve.m5.opencv_zone_extractor.process_image",
+        lambda image_path, out_dir: mock_exp_result,
+    )
+
+    p = M5FusionFloorPipeline()
+    result = p.process(tmp_path / "test.png")
+
+    assert result["schemaVersion"] == "floorplan_polygon_v2"
+    assert result["pipelineCategory"] == "FLOOR"
+    assert isinstance(result["zones"], list)
+    assert result["width"] == 800
+    assert result["height"] == 600
+    assert "floorplanDrawing" in result
+    assert "rawFusionMeta" in result
+
+
+def test_m5_fusion_floor_pipeline_zone_fields(monkeypatch, tmp_path):
+    """Each zone in M5FusionFloorPipeline output has required FE fields."""
+    from ml.serve.ocr_worker.pipeline import M5FusionFloorPipeline
+
+    mock_rule_result = {
+        "image_size": [800, 600],
+        "zones": [
+            {
+                "id": "space_0",
+                "area": 5000,
+                "bbox": [10, 10, 200, 200],
+                "centroid": [105.0, 105.0],
+                "polygon": [[10, 10], [200, 10], [200, 200], [10, 200]],
+                "source": "geometry_free_space_component",
+                "small_enclosed_space": False,
+            }
+        ],
+        "footprint_outline": [],
+    }
+    mock_exp_result = {
+        "zones": [
+            {
+                "zone_id": "zone_0",
+                "area": 4800,
+                "bbox": [12, 12, 198, 198],
+                "centroid": [105.0, 105.0],
+                "polygon": [[12, 12], [198, 12], [198, 198], [12, 198]],
+                "label": "room_candidate",
+            }
+        ]
+    }
+    monkeypatch.setattr(
+        "ml.serve.m5.stage1c_space_candidates.extract_space_candidates",
+        lambda path, cfg=None: mock_rule_result,
+    )
+    monkeypatch.setattr(
+        "ml.serve.m5.opencv_zone_extractor.process_image",
+        lambda image_path, out_dir: mock_exp_result,
+    )
+
+    p = M5FusionFloorPipeline()
+    result = p.process(tmp_path / "test.png")
+
+    if result["zones"]:
+        zone = result["zones"][0]
+        required = {"id", "label", "points", "source", "confidence",
+                    "rawClassName", "rawClassId", "regionId", "matchedText", "matchedAlias"}
+        assert required.issubset(zone.keys()), f"Missing fields: {required - zone.keys()}"
+
+
+def test_m5_fusion_floor_pipeline_process_error_propagates(monkeypatch, tmp_path):
+    """process_image failure raises PipelineProcessError."""
+    from unittest.mock import Mock
+    from ml.serve.ocr_worker.pipeline import M5FusionFloorPipeline, PipelineProcessError
+
+    monkeypatch.setattr(
+        "ml.serve.m5.stage1c_space_candidates.extract_space_candidates",
+        lambda path, cfg=None: {"image_size": [800, 600], "zones": [], "footprint_outline": []},
+    )
+    monkeypatch.setattr(
+        "ml.serve.m5.opencv_zone_extractor.process_image",
+        Mock(side_effect=RuntimeError("cv fail")),
+    )
+
+    p = M5FusionFloorPipeline()
+    with pytest.raises(PipelineProcessError, match="cv fail"):
+        p.process(tmp_path / "test.png")
