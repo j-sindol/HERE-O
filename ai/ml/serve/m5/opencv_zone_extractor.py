@@ -209,7 +209,7 @@ def _normalize_floorplan_gray(gray: np.ndarray, bg: dict) -> np.ndarray:
     return inv
 
 
-def build_structural_mask(image_bgr: np.ndarray, bg: dict) -> tuple[np.ndarray, dict]:
+def build_structural_mask(image_bgr: np.ndarray, bg: dict, *, use_otsu_fallback: bool = False) -> tuple[np.ndarray, dict]:
     gray_raw = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     gray = _normalize_floorplan_gray(gray_raw, bg)
     dominant = int(bg["dominant_gray"])
@@ -232,7 +232,13 @@ def build_structural_mask(image_bgr: np.ndarray, bg: dict) -> tuple[np.ndarray, 
         delta = np.abs(gray.astype(np.int16) - dominant).astype(np.uint8)
         binary = np.zeros_like(gray, dtype=np.uint8)
         threshold_basis = int(max(18, abs(int(bg["percentile90"]) - dominant) // 3))
-        binary[delta >= threshold_basis] = 255
+        if use_otsu_fallback and threshold_basis < 20:
+            # 컬러 도면을 min-channel 변환한 경우 room fill까지 과다 검출되는 것을 방지.
+            # 표준 threshold_basis 공식이 유효하지 않을 때만(< 20) Otsu로 폴백.
+            otsu_thr, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+            threshold_basis = int(otsu_thr)
+        else:
+            binary[delta >= threshold_basis] = 255
 
     close_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
     open_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
@@ -728,17 +734,140 @@ def serialize_result(
     }
 
 
+def extract_color_region_zones(
+    image_bgr: np.ndarray,
+    *,
+    n_hue_bins: int = 12,
+    min_saturation: int = 25,
+    min_value: int = 60,
+    max_value: int = 245,
+    close_kernel: int = 9,
+) -> list[ZoneCandidate]:
+    """HSV 색상 bin 기반 연결 영역 zone 추출.
+
+    경계선 대신 유사 색상(Hue) 픽셀을 connectedComponents로 묶어 zone 후보 생성.
+    컬러 room fill이 있는 도면에 적합.
+
+    흰색(배경, V > max_value)과 어두운 색(벽/선, V < min_value, S < min_saturation)을 제외하고
+    Hue를 n_hue_bins 개 구간으로 양자화 → 각 구간의 큰 연결 덩어리를 ZoneCandidate로 반환.
+    """
+    h, w = image_bgr.shape[:2]
+    image_area = h * w
+    min_zone_area = max(600, int(image_area * 0.003))
+
+    hsv = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+
+    # 배경(흰색), 벽/선(어둡거나 무채색) 마스크 제외
+    color_mask = (
+        (hsv[:, :, 1] >= min_saturation) &
+        (hsv[:, :, 2] >= min_value) &
+        (hsv[:, :, 2] <= max_value)
+    ).astype(np.uint8)
+
+    if not np.any(color_mask):
+        return []
+
+    # Hue (0-179) → n_hue_bins 개 구간
+    bin_size = max(1, 180 // n_hue_bins)
+    hue_binned = (hsv[:, :, 0] // bin_size).astype(np.uint8)
+    hue_binned = np.where(color_mask, hue_binned, 255).astype(np.uint8)
+
+    zones: list[ZoneCandidate] = []
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (close_kernel, close_kernel))
+
+    for bin_idx in range(n_hue_bins):
+        bin_mask = (hue_binned == bin_idx).astype(np.uint8) * 255
+        if not np.any(bin_mask):
+            continue
+        # 같은 색 영역 내 작은 틈새 메우기
+        bin_mask = cv2.morphologyEx(bin_mask, cv2.MORPH_CLOSE, kernel, iterations=1)
+
+        num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(
+            bin_mask, connectivity=8
+        )
+        for idx in range(1, num_labels):
+            area = int(stats[idx, cv2.CC_STAT_AREA])
+            if area < min_zone_area:
+                continue
+            x = int(stats[idx, cv2.CC_STAT_LEFT])
+            y = int(stats[idx, cv2.CC_STAT_TOP])
+            cw = int(stats[idx, cv2.CC_STAT_WIDTH])
+            ch = int(stats[idx, cv2.CC_STAT_HEIGHT])
+
+            component = np.zeros((h, w), dtype=np.uint8)
+            component[labels == idx] = 255
+            contours, _ = cv2.findContours(component, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            if not contours:
+                continue
+            contour = max(contours, key=cv2.contourArea)
+            epsilon = 0.005 * cv2.arcLength(contour, True)
+            poly = cv2.approxPolyDP(contour, epsilon, True)
+            points = [[int(p[0][0]), int(p[0][1])] for p in poly]
+            if len(points) < 3:
+                continue
+
+            zones.append(ZoneCandidate(
+                zone_id=f"color_{bin_idx:02d}_{len(zones):02d}",
+                area=area,
+                bbox=[x, y, x + cw - 1, y + ch - 1],
+                centroid=[round(float(centroids[idx][0]), 2), round(float(centroids[idx][1]), 2)],
+                polygon=points,
+                label="room_candidate",
+            ))
+
+    zones.sort(key=lambda z: z.area, reverse=True)
+    return zones
+
+
+def _normalize_color_to_structural(image_bgr: np.ndarray) -> tuple[np.ndarray, bool]:
+    """컬러 도면 이미지를 구조선 추출에 유리한 grayscale-BGR로 변환.
+
+    채널 간 평균 차이가 8 이상이면 컬러 이미지로 판정.
+    min-channel(R/G/B 최솟값) → 어떤 색의 벽선이든 어둡게 → 표준 BGR2GRAY 대비 구분력 향상.
+    이미 무채색이면 변환 없이 원본 반환.
+
+    Returns:
+        (image_bgr_for_analysis, is_color_normalized)
+    """
+    mean_diff = max(
+        float(np.abs(image_bgr[:, :, 0].astype(np.int16) - image_bgr[:, :, 1].astype(np.int16)).mean()),
+        float(np.abs(image_bgr[:, :, 1].astype(np.int16) - image_bgr[:, :, 2].astype(np.int16)).mean()),
+    )
+    if mean_diff < 8.0:
+        return image_bgr, False
+    gray = np.min(image_bgr, axis=2).astype(np.uint8)
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR), True
+
+
 def process_image(image_path: Path, out_dir: Path) -> dict:
     image_bgr_original = imread_unicode(image_path)
-    image_bgr, scale = resize_for_processing(image_bgr_original)
+    image_bgr_for_analysis, is_color_normalized = _normalize_color_to_structural(image_bgr_original)
+    # 구조선 분석용: min-channel 변환본 사용
+    image_bgr, scale = resize_for_processing(image_bgr_for_analysis)
+    # 색상 분석용: 원본 컬러 리사이즈본 별도 보관
+    image_bgr_color, _ = resize_for_processing(image_bgr_original)
     inv_scale = 1.0 / scale if scale else 1.0
 
     background = estimate_background(image_bgr)
-    structural_mask, structural_meta = build_structural_mask(image_bgr, background)
+    structural_mask, structural_meta = build_structural_mask(image_bgr, background, use_otsu_fallback=is_color_normalized)
     footprint_mask, footprint_meta = build_footprint_mask(structural_mask)
     zones_scaled, free_space, separator_mask = extract_zone_candidates(structural_mask, footprint_mask, background)
     openings_scaled = extract_opening_candidates(image_bgr, structural_mask, footprint_mask)
     zones_scaled = refine_zone_layout(zones_scaled, free_space.shape[:2])
+
+    # 컬러 이미지 전용: 원본 컬러로 색상 영역 기반 zone 보강
+    if is_color_normalized:
+        color_zones = extract_color_region_zones(image_bgr_color)
+        if color_zones:
+            existing_ids = {z.zone_id for z in zones_scaled}
+            for z in color_zones:
+                z = ZoneCandidate(
+                    zone_id=f"c_{z.zone_id}" if z.zone_id in existing_ids else z.zone_id,
+                    area=z.area, bbox=z.bbox, centroid=z.centroid,
+                    polygon=z.polygon, label=z.label,
+                )
+                zones_scaled.append(z)
+            zones_scaled.sort(key=lambda z: z.area, reverse=True)
 
     zones = restore_zones_to_original(zones_scaled, inv_scale)
     openings = restore_openings_to_original(openings_scaled, inv_scale)
