@@ -88,3 +88,47 @@ AI가 FE에 함께 넘겨줄 수 있는 파일/데이터:
 - 계약/호환성: polygon
 - FE 상호작용: pixel lookup
 
+---
+
+## BE 수신 메시지 스키마 (Sprint 7 wiring 완료, S14P31A206-615)
+
+AI 가 산출물을 만들고 `hereo.ocr.result` 메시지에 다음 필드를 채워 BE 에 보내면, BE 는 자동으로 MongoDB `floor_plans` 문서에 저장하고 FE 응답에 presigned URL + zoneIndexMap 으로 노출함.
+
+```jsonc
+// hereo.ocr.result payload (FLOOR 카테고리 SUCCESS)
+{
+  "floorPlanId": 33,
+  "status": "SUCCESS",
+  "polygonJson": { /* schema v2: width, height, zones, floorplanDrawing... */ },
+  "displayOverlayKey": "floor_plans/33/display_overlay.png",
+  "zoneIndexKey": "floor_plans/33/zone_index.png",
+  "zoneIndexMap": {
+    "1": "zone_00",
+    "2": "zone_01",
+    "3": "zone_02"
+  },
+  "computedAt": "2026-05-19T03:21:00Z"
+}
+```
+
+- 필드 모두 optional — 셋 다 누락이면 BE 는 polygon 만 저장 (FE 가 polygon fallback)
+- 셋 다 채워지면 BE 응답의 `FloorPlanInfo` 에 다음이 함께 노출됨
+  - `displayOverlayUrl`: presigned GET (S3, 7일)
+  - `zoneIndexUrl`: presigned GET (S3, 7일)
+  - `zoneIndexMap`: 메시지로 받은 그대로 (RGB/정수 → zoneId)
+- `zoneIndexMap` 키 형식: AI 의 mask 약속에 따름 — `"r,g,b"` 또는 정수 문자열 둘 다 FE `zoneIndexLookup` 에서 지원
+
+### S3 키 규약
+
+| 산출 | 권장 키 |
+|---|---|
+| 원본 PNG | `floor_plans/{floorPlanId}/plan.{ext}` *(기존)* |
+| display overlay | `floor_plans/{floorPlanId}/display_overlay.png` |
+| zone index mask | `floor_plans/{floorPlanId}/zone_index.png` |
+
+AI 가 위와 다른 키로 올려도 메시지에 그 키를 넣어 보내면 BE 가 받은 키 그대로 사용함. 일관성을 위해 권장값 유지를 추천.
+
+### FAILED 케이스
+
+`status=FAILED` 면 폴리곤/오버레이 필드 모두 무시. `errorCode` + `errorMessage` 만 사용.
+
