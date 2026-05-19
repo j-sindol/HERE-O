@@ -19,7 +19,7 @@
    ↓ run_preview_pipeline (5-1/5-2/5-4.1/5-4.2)
    ↓ polygon dict (FloorplanPreviewResult.model_dump)
 [OcrResultProducer.publish] (producer.py — stomp.py over WSS)
-   ↓ OcrResultMessage(polygon_json=...)  ← 5-12: polygon JSON 직접 담음
+   ↓ OcrResultMessage(polygon_json=..., display_overlay_s3_key=..., zone_index_s3_key=..., zone_index_map=...)
    ↓ via Nginx 443 /rabbitmq-ws/
 ocr.result destination → [BE OcrResultConsumer]
 ```
@@ -33,6 +33,7 @@ ocr.result destination → [BE OcrResultConsumer]
 | Endpoint | `host:5672` 직접 | `wss://k14a206.p.ssafy.io/rabbitmq-ws/` |
 | 인증 | AMQP credentials | STOMP CONNECT login/passcode |
 | polygon 저장 | MongoDB INSERT (mongoDocId 회신) | RMQ 메시지에 `polygon_json` 직접 담음 |
+| FE image-mode overlay | 문서 handoff만 존재 | `display_overlay` / `zone_index` 메타를 `ocr.result` payload에 포함 |
 | MongoWriter | 사용 | DEPRECATED (파일 유지, runner 미사용) |
 
 근거:

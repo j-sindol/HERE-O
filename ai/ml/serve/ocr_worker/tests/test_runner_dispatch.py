@@ -4,6 +4,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+import shutil
+import uuid
 
 import pytest
 
@@ -22,6 +24,7 @@ class FakeS3:
     def __init__(self, tmp_path: Path) -> None:
         self.tmp_path = tmp_path
         self.keys: list[str] = []
+        self.uploads: list[tuple[str, str | None]] = []
 
     @contextmanager
     def download_temp(self, key: str):
@@ -29,6 +32,10 @@ class FakeS3:
         path = self.tmp_path / "plan.png"
         path.write_bytes(b"fake image")
         yield path
+
+    def upload_file(self, local_path: Path, s3_key: str, *, content_type: str | None = None) -> str:
+        self.uploads.append((s3_key, content_type))
+        return s3_key
 
 
 class FakePipeline:
@@ -38,11 +45,18 @@ class FakePipeline:
 
     def process(self, image_path: Path) -> dict:
         self.calls.append(image_path)
-        return {
+        base = {
             "schemaVersion": "floorplan_polygon_v2",
             "pipelineCategory": self.name,
             "zones": [],
         }
+        if self.name == "FLOOR":
+            base["width"] = 100
+            base["height"] = 80
+            base["zones"] = [
+                {"id": "zone_00", "points": [[10, 10], [40, 10], [40, 30], [10, 30]]},
+            ]
+        return base
 
 
 class FakeProducer:
@@ -83,7 +97,17 @@ def config() -> WorkerConfig:
             s3_timeout_sec=30,
             reconnect_delay_sec=3,
         ),
-    )
+        )
+
+
+@pytest.fixture
+def work_tmp_path() -> Path:
+    path = Path("tests/__tmp_runner_dispatch") / uuid.uuid4().hex
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def _msg(category: str) -> OcrRequestMessage:
@@ -96,13 +120,14 @@ def _msg(category: str) -> OcrRequestMessage:
     )
 
 
-def test_floor_category_uses_floor_pipeline(config: WorkerConfig, tmp_path: Path) -> None:
+def test_floor_category_uses_floor_pipeline(config: WorkerConfig, work_tmp_path: Path) -> None:
     home = FakePipeline("HOME")
     floor = FakePipeline("FLOOR")
     producer = FakeProducer()
+    s3 = FakeS3(work_tmp_path)
     worker = OcrWorker(
         config,
-        s3_client=FakeS3(tmp_path),
+        s3_client=s3,
         home_pipeline=home,
         floor_pipeline=floor,
         producer=producer,
@@ -114,15 +139,23 @@ def test_floor_category_uses_floor_pipeline(config: WorkerConfig, tmp_path: Path
     assert home.calls == []
     assert producer.messages[0].status == "SUCCESS"
     assert producer.messages[0].polygon_json["pipelineCategory"] == "FLOOR"
+    assert producer.messages[0].display_overlay_s3_key == "floor_plans/42/display_overlay.png"
+    assert producer.messages[0].zone_index_s3_key == "floor_plans/42/zone_index.png"
+    assert producer.messages[0].zone_index_map == {"0,0,1": "zone_00"}
+    assert s3.uploads == [
+        ("floor_plans/42/display_overlay.png", "image/png"),
+        ("floor_plans/42/zone_index.png", "image/png"),
+    ]
 
 
-def test_home_category_uses_home_pipeline(config: WorkerConfig, tmp_path: Path) -> None:
+def test_home_category_uses_home_pipeline(config: WorkerConfig, work_tmp_path: Path) -> None:
     home = FakePipeline("HOME")
     floor = FakePipeline("FLOOR")
     producer = FakeProducer()
+    s3 = FakeS3(work_tmp_path)
     worker = OcrWorker(
         config,
-        s3_client=FakeS3(tmp_path),
+        s3_client=s3,
         home_pipeline=home,
         floor_pipeline=floor,
         producer=producer,
@@ -134,15 +167,19 @@ def test_home_category_uses_home_pipeline(config: WorkerConfig, tmp_path: Path) 
     assert floor.calls == []
     assert producer.messages[0].status == "SUCCESS"
     assert producer.messages[0].polygon_json["pipelineCategory"] == "HOME"
+    assert producer.messages[0].display_overlay_s3_key is None
+    assert producer.messages[0].zone_index_s3_key is None
+    assert producer.messages[0].zone_index_map is None
+    assert s3.uploads == []
 
 
 def test_select_pipeline_rejects_unknown_category(
     config: WorkerConfig,
-    tmp_path: Path,
+    work_tmp_path: Path,
 ) -> None:
     worker = OcrWorker(
         config,
-        s3_client=FakeS3(tmp_path),
+        s3_client=FakeS3(work_tmp_path),
         home_pipeline=FakePipeline("HOME"),
         floor_pipeline=FakePipeline("FLOOR"),
         producer=FakeProducer(),
