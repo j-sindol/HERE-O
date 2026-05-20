@@ -7,6 +7,7 @@ import { useBuildingLiveTopic } from './hooks/useBuildingLiveTopic'
 import { FloorPlanCanvas, type ZoneStatus } from './components/FloorPlanCanvas'
 import { LiveHomeCard } from './components/LiveHomeCard'
 import { closeIncident } from './api/closeIncident'
+import { apiClient } from '@/lib/apiClient'
 import { handleApiError } from '@/lib/handleApiError'
 import { toast } from '@/lib/toast'
 import {
@@ -1630,6 +1631,17 @@ type FloorViewProps = {
   onSelectHome: (homeId: string | null) => void
 }
 
+// 시연용 데모 토글 — 803호(멀티캠퍼스 역삼) 재실 토글. BE override 로 일원화 (BE 전송값만 변경).
+const DEMO_OVERRIDE_HOME_ID = 'HOME-208-0803'
+
+async function toggleDemoOccupancy(homeId: string) {
+  try {
+    await apiClient.post(`/demo/occupancy/${homeId}/toggle`)
+  } catch {
+    // 시연용 — 실패 무시
+  }
+}
+
 function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorViewProps) {
   const [modalOpen, setModalOpen] = useState(false)
   const [modalHomeImageUrl, setModalHomeImageUrl] = useState<string | null>(null)
@@ -1701,18 +1713,31 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
         {/* Home card grid (always shown as fallback / supplemental) */}
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {floor.homes.map((home) => (
-            <button
-              key={home.homeId}
-              type="button"
-              onClick={() => onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)}
-              className={`rounded-lg border text-left transition ${
-                home.homeId === selectedHomeId
-                  ? 'border-action-secondary/60 ring-1 ring-action-secondary/30'
-                  : 'border-transparent hover:border-border-default'
-              }`}
-            >
-              <LiveHomeCard home={home} mode={mode} />
-            </button>
+            <div key={home.homeId} className="relative">
+              <button
+                type="button"
+                onClick={() => onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)}
+                className={`w-full rounded-lg border text-left transition ${
+                  home.homeId === selectedHomeId
+                    ? 'border-action-secondary/60 ring-1 ring-action-secondary/30'
+                    : 'border-transparent hover:border-border-default'
+                }`}
+              >
+                <LiveHomeCard home={home} mode={mode} />
+              </button>
+              {home.homeId === DEMO_OVERRIDE_HOME_ID && (
+                <button
+                  type="button"
+                  aria-hidden
+                  tabIndex={-1}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    void toggleDemoOccupancy(home.homeId)
+                  }}
+                  className="absolute bottom-1 right-1 h-6 w-6 cursor-default opacity-0"
+                />
+              )}
+            </div>
           ))}
         </div>
       </div>

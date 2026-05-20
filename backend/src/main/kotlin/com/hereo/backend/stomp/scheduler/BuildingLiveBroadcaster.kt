@@ -1,8 +1,10 @@
 package com.hereo.backend.stomp.scheduler
 
+import com.hereo.backend.device.messaging.DemoOverrideService
 import com.hereo.backend.device.messaging.LiveStateCache
 import com.hereo.backend.device.service.HomeCacheService
 import com.hereo.backend.entity.Incident
+import com.hereo.backend.entity.PersonPosition
 import com.hereo.backend.repository.IncidentRepository
 import com.hereo.backend.stomp.dto.BuildingLiveSnapshot
 import com.hereo.backend.stomp.dto.StompEnvelope
@@ -10,6 +12,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
+import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
@@ -18,6 +21,7 @@ class BuildingLiveBroadcaster(
     private val incidentRepository: IncidentRepository,
     private val homeCacheService: HomeCacheService,
     private val liveStateCache: LiveStateCache,
+    private val demoOverrideService: DemoOverrideService,
     private val messagingTemplate: SimpMessagingTemplate,
 ) {
     private val log = LoggerFactory.getLogger(BuildingLiveBroadcaster::class.java)
@@ -36,6 +40,8 @@ class BuildingLiveBroadcaster(
             val homeLives = homes.map { home ->
                 val cached = liveStateCache.get(home.homeId)
                 val state = when {
+                    // 시연용 override 가 켜진 home 은 RESCUE/캐시 로직보다 우선해 재실 1명 전송
+                    demoOverrideService.isEnabled(home.homeId) -> demoLiveState(now)
                     incident.mode == Incident.Mode.RESCUE && home.homeId != incident.originHomeId -> null
                     cached == null -> null
                     else -> toView(cached)
@@ -59,6 +65,24 @@ class BuildingLiveBroadcaster(
             )
         }
     }
+
+    // 시연용 재실 1명(중앙·안정) 고정 state. 캐시/DB 와 무관하게 전송값으로만 사용.
+    private fun demoLiveState(now: OffsetDateTime): BuildingLiveSnapshot.LiveStateView =
+        BuildingLiveSnapshot.LiveStateView(
+            personCount = 1,
+            status = "STABLE",
+            personPositions = listOf(
+                PersonPosition(
+                    x = BigDecimal("0.5"),
+                    y = BigDecimal("0.5"),
+                    zoneId = null,
+                    label = "재실",
+                    confidence = BigDecimal.ONE,
+                ),
+            ),
+            aliveEspNodes = emptyList(),
+            lastSignalAt = now,
+        )
 
     private fun toView(state: LiveStateCache.LiveState): BuildingLiveSnapshot.LiveStateView =
         BuildingLiveSnapshot.LiveStateView(
