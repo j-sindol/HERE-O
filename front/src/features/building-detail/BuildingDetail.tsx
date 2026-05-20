@@ -36,7 +36,7 @@ import type {
   FloorPlanRefMapEntry,
   Home,
 } from '@/types/building'
-import type { IncidentMode, LiveStatus } from '@/types/incident'
+import type { IncidentMode, LiveState, LiveStatus } from '@/types/incident'
 
 type Props = {
   buildingId: number
@@ -1634,6 +1634,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
   const [modalOpen, setModalOpen] = useState(false)
   const [modalHomeImageUrl, setModalHomeImageUrl] = useState<string | null>(null)
   const [modalHomeLabel, setModalHomeLabel] = useState('')
+  const [modalLiveState, setModalLiveState] = useState<LiveState | null>(null)
 
   const floorPlan = floor.floorPlanRef ? detail.floorPlans[floor.floorPlanRef] : null
 
@@ -1655,9 +1656,10 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
   const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
   const homePlan = selectedHome?.homePlanRef ? detail.homePlans[selectedHome.homePlanRef] : null
 
-  function openModal(imageUrl: string | null, label: string) {
+  function openModal(imageUrl: string | null, label: string, liveState: LiveState | null) {
     setModalHomeImageUrl(imageUrl)
     setModalHomeLabel(label)
+    setModalLiveState(liveState)
     setModalOpen(true)
   }
 
@@ -1665,8 +1667,6 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
     const home = homeByZone.get(zoneId)
     if (!home) return
     onSelectHome(home.homeId === selectedHomeId ? null : home.homeId)
-    const plan = home.homePlanRef ? detail.homePlans[home.homePlanRef] : null
-    if (plan?.s3ImageUrl) openModal(plan.s3ImageUrl, home.homeNumber)
   }
 
   return (
@@ -1714,7 +1714,8 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
           home={selectedHome}
           imageUrl={homePlan?.s3ImageUrl ?? null}
           onOpenModal={() =>
-            homePlan?.s3ImageUrl && openModal(homePlan.s3ImageUrl, selectedHome.homeNumber)
+            homePlan?.s3ImageUrl &&
+            openModal(homePlan.s3ImageUrl, selectedHome.homeNumber, selectedHome.liveState)
           }
         />
       )}
@@ -1744,7 +1745,11 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
             </div>
             {/* Canvas */}
             <div className="aspect-video w-full overflow-hidden rounded-lg border border-border-subtle">
-              <HomePlanImageView imageUrl={modalHomeImageUrl} className="h-full w-full" />
+              <HomePlanImageView
+                imageUrl={modalHomeImageUrl}
+                liveState={modalLiveState}
+                className="h-full w-full"
+              />
             </div>
           </div>
         </div>
