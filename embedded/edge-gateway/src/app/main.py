@@ -399,7 +399,7 @@ async def main():
             if state.is_scanning:
                 mqtt.publish_breathing(result)
                 log.info(
-                    "M2 breathing: detected=%s bpm=%s conf=%.3f latency=%.1fms",
+                    "\033[92mM2 breathing: detected=%s bpm=%s conf=%.3f latency=%.1fms\033[0m",
                     result.breathing_detected,
                     result.estimated_bpm,
                     result.confidence,

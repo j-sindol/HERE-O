@@ -32,14 +32,17 @@ from ml.datasets.schema_input import CSIFrame
 from ml.datasets.schema_output import BreathingResult
 from ml.models.m2_breathing.fft_rule import FFTRuleDetector
 from ml.models.m2_breathing.lstm_model import LSTMDetector
+from ml.models.m2_breathing.sklearn_models import SVMDetector
 
 logger = logging.getLogger(__name__)
 
 # ---------- 설정 ----------
 
-BUFFER_SIZE = 300
+BUFFER_SIZE = 600  # 20Hz × 30sec
 _FFT_FALLBACK_THRESHOLD = 3.5
-_ARTIFACT_PATH = Path(__file__).parent.parent / "ml/models/m2_breathing/artifacts/lstm_final.pkl"
+_ARTIFACT_DIR = Path(__file__).parent.parent / "ml/models/m2_breathing/artifacts"
+_SVM_PATH  = _ARTIFACT_DIR / "svm.pkl"
+_LSTM_PATH = _ARTIFACT_DIR / "lstm_final.pkl"
 
 # §0.2: device_serial 비교는 대소문자 구분 없음
 DEVICE_SERIAL = os.getenv("DEVICE_SERIAL", "").strip().lower()
@@ -51,15 +54,24 @@ _DEFAULT_CH   = int(os.getenv("WIFI_CHANNEL", "6"))
 # ---------- 모델 로드 ----------
 
 def _load_model() -> tuple:
-    if _ARTIFACT_PATH.exists():
+    # SVM 우선 (val F1=0.8421, accuracy=0.8500, latency=26ms — hereo 실데이터 기준 최고)
+    if _SVM_PATH.exists():
         try:
-            detector = LSTMDetector.load(_ARTIFACT_PATH)
-            logger.info("LSTM 모델 로드 완료: %s", _ARTIFACT_PATH)
+            detector = SVMDetector.load(_SVM_PATH)
+            logger.info("SVM 모델 로드 완료: %s", _SVM_PATH)
+            return detector, "svm_v1.0.0"
+        except Exception as exc:
+            logger.warning("SVM 로드 실패: %s", exc)
+
+    if _LSTM_PATH.exists():
+        try:
+            detector = LSTMDetector.load(_LSTM_PATH)
+            logger.info("LSTM 모델 로드 완료: %s", _LSTM_PATH)
             return detector, "lstm_v1.0.0"
         except Exception as exc:
             logger.warning("LSTM 로드 실패 → FFT fallback: %s", exc)
     else:
-        logger.info("LSTM 아티팩트 없음 (%s) → FFT fallback", _ARTIFACT_PATH)
+        logger.info("SVM/LSTM 아티팩트 없음 → FFT fallback")
 
     fft = FFTRuleDetector()
     fft.threshold_ = _FFT_FALLBACK_THRESHOLD
@@ -68,10 +80,14 @@ def _load_model() -> tuple:
 
 # ---------- 헬퍼 ----------
 
+_TARGET_SC = 64
+
+
 def _parse_raw_csi(raw_csi: list) -> tuple[list[float], list[float]]:
-    """[I, Q, I, Q, ...] → (amplitude[N], phase[N]).
+    """[I, Q, I, Q, ...] → (amplitude[64], phase[64]).
 
     null 서브캐리어(I=0 AND Q=0): amplitude=0.0, phase=0.0 보존.
+    서브캐리어 수가 64 초과인 경우 등간격 인덱스로 64개로 다운샘플.
     """
     n = len(raw_csi) // 2
     amplitude: list[float] = []
@@ -81,6 +97,13 @@ def _parse_raw_csi(raw_csi: list) -> tuple[list[float], list[float]]:
         q_val = float(raw_csi[2 * k + 1])
         amplitude.append(math.sqrt(i_val ** 2 + q_val ** 2))
         phase.append(math.atan2(q_val, i_val) if (i_val != 0.0 or q_val != 0.0) else 0.0)
+
+    if n > _TARGET_SC:
+        import numpy as _np
+        idx = _np.linspace(0, n - 1, _TARGET_SC, dtype=int).tolist()
+        amplitude = [amplitude[i] for i in idx]
+        phase = [phase[i] for i in idx]
+
     return amplitude, phase
 
 
@@ -104,14 +127,15 @@ def _freq_to_channel(freq_mhz: int) -> int:
 # ---------- 엔진 ----------
 
 class BreathingEngine:
-    """링크별 CSI 스트리밍 버퍼 + 300프레임 도달 시 호흡 추론.
+    """링크별 CSI 스트리밍 버퍼 + 600프레임(30초@20Hz) 도달 시 호흡 추론.
 
     device-device-spec §1.8 / §2.3 형식 모두 수용.
+    모델 우선순위: SVM → LSTM → FFT fallback
 
     사용 예::
 
         engine = BreathingEngine()
-        result = engine.push(frame_dict)   # 300프레임 차면 BreathingResult, 아니면 None
+        result = engine.push(frame_dict)   # 600프레임 차면 BreathingResult, 아니면 None
         last   = engine.get_result()
     """
 
@@ -132,7 +156,7 @@ class BreathingEngine:
                    CSI 데이터는 ``raw_csi`` (§1.8) 또는 ``iq`` (§2.3) 중 하나.
 
         Returns:
-            300프레임 도달 시 BreathingResult, 미만이면 None.
+            600프레임 도달 시 BreathingResult, 미만이면 None.
             device_serial 불일치 시 None (§1.8 규칙).
         """
         # §1.8: device_serial 불일치 프레임 폐기
@@ -196,7 +220,8 @@ class BreathingEngine:
             return None
 
         frames_snapshot = list(buf)
-        buf.clear()
+        for _ in range(BUFFER_SIZE // 2):
+            buf.popleft()
 
         result = self._detector.predict(
             frames_snapshot,

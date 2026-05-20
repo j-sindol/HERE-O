@@ -169,6 +169,44 @@ def load_dat_as_sessions(
     return sessions, labels
 
 
+def load_real_data(jsonl_path: str, baseline_path: str | None = None) -> dict:
+    """Intel .dat JSONL 프레임 로드 (레거시 호환 래퍼 — Hereo JSONL 사용 권장).
+
+    compare_m2.py --real-data 옵션에서 호출.
+    jsonl_path가 디렉터리이면 Hereo JSONL 형식으로 위임.
+    """
+    from pathlib import Path
+    p = Path(jsonl_path)
+    if p.is_dir():
+        from .hereo_loader import load_real_data as _hereo_load
+        return _hereo_load(p)
+    raise NotImplementedError(
+        "Intel .dat JSONL 형식은 미지원. --hereo-data 옵션으로 Hereo 디렉터리를 지정하세요."
+    )
+
+
+def load_labeled_real_data(
+    jsonl_path: str,
+    window_frames: int = 600,
+    step_frames: int | None = None,
+) -> tuple[list, list]:
+    """Intel .dat JSONL → 라벨링된 세션 (레거시 호환 래퍼).
+
+    jsonl_path가 디렉터리이면 Hereo JSONL 형식으로 위임.
+    """
+    from pathlib import Path
+    p = Path(jsonl_path)
+    if p.is_dir():
+        from .hereo_loader import load_labeled_hereo_data
+        target_fs = 20.0
+        window_sec = window_frames / target_fs
+        step_sec = (step_frames / target_fs) if step_frames else None
+        return load_labeled_hereo_data(p, window_sec=window_sec, step_sec=step_sec)
+    raise NotImplementedError(
+        "Intel .dat JSONL 형식은 미지원. --hereo-data 옵션으로 Hereo 디렉터리를 지정하세요."
+    )
+
+
 if __name__ == "__main__":
     # 3breaths.dat 구간 분석 결과
     SEGMENTS = [

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { LiveState, LiveStatus } from '@/types/incident'
 import { clientToImageCoords, lookupZoneAt, type ZoneIndexMap } from '../utils/zoneIndexLookup'
+import type { FloorPlanPolygonJson } from '@/types/floorPlan'
 
 const ZONE_HIGHLIGHT_FILL: Record<LiveStatus | 'SELECTED' | 'HOVER', string> = {
   STABLE: 'rgba(77,208,160,0.25)',
@@ -27,6 +28,10 @@ type Props = {
   onZoneClick?: (zoneId: string) => void
   liveState?: LiveState | null
   className?: string
+  /** zone centroid 계산용 polygon (이미지 모드에서도 함께 제공됨) */
+  polygonJson?: FloorPlanPolygonJson | null
+  /** zone(집)별 재실 인원 — zone 중심에 인원 배지 표시 */
+  zonePersonCounts?: Record<string, number>
 }
 
 /**
@@ -46,6 +51,8 @@ export function FloorPlanImageView({
   onZoneClick,
   liveState,
   className = '',
+  polygonJson,
+  zonePersonCounts,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
@@ -83,6 +90,25 @@ export function FloorPlanImageView({
     : hoverZoneId
       ? ZONE_HIGHLIGHT_FILL.HOVER
       : null
+
+  // zone(집)별 재실 인원 배지 — polygon centroid 를 0~1 정규화해 컨테이너 % 로 배치
+  const personBadges =
+    polygonJson && zonePersonCounts
+      ? polygonJson.zones.flatMap((zone) => {
+          const count = zonePersonCounts[zone.id] ?? 0
+          if (count <= 0) return []
+          const cx = zone.points.reduce((s, [x]) => s + x, 0) / zone.points.length
+          const cy = zone.points.reduce((s, [, y]) => s + y, 0) / zone.points.length
+          return [
+            {
+              id: zone.id,
+              leftPct: (cx / polygonJson.width) * 100,
+              topPct: (cy / polygonJson.height) * 100,
+              count,
+            },
+          ]
+        })
+      : []
 
   return (
     <div
@@ -144,6 +170,19 @@ export function FloorPlanImageView({
           ))}
         </>
       )}
+
+      {/* zone(집)별 재실 인원 배지 */}
+      {personBadges.map((b) => (
+        <span
+          key={b.id}
+          className="pulse-person pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 rounded-full bg-status-fire px-1.5 py-0.5 text-sm font-bold text-white shadow-lg ring-2 ring-black/20"
+          style={{ left: `${b.leftPct}%`, top: `${b.topPct}%` }}
+          title={`재실 ${b.count}명`}
+        >
+          <span aria-hidden>👤</span>
+          {b.count}
+        </span>
+      ))}
     </div>
   )
 }

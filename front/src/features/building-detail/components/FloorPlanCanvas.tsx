@@ -64,6 +64,8 @@ type Props = {
   displayOverlayUrl?: string | null
   zoneIndexUrl?: string | null
   zoneIndexMap?: ZoneIndexMap | null
+  /** zone(집)별 재실 인원 — zone 중심에 인원 배지 표시 (감시 모드) */
+  zonePersonCounts?: Record<string, number>
 }
 
 export function FloorPlanCanvas({
@@ -80,6 +82,7 @@ export function FloorPlanCanvas({
   displayOverlayUrl,
   zoneIndexUrl,
   zoneIndexMap,
+  zonePersonCounts,
 }: Props) {
   // Sprint 7: FLOOR pixel overlay 모드 우선. AI 산출 4-셋 모두 갖춰지면 이미지 view, 아니면 polygon fallback.
   if (imageUrl && displayOverlayUrl && zoneIndexUrl && zoneIndexMap) {
@@ -95,6 +98,8 @@ export function FloorPlanCanvas({
         onZoneClick={onZoneClick}
         liveState={liveState}
         className={className}
+        polygonJson={isFloorPlanPolygon(polygonJson) ? polygonJson : null}
+        zonePersonCounts={zonePersonCounts}
       />
     )
   }
@@ -202,6 +207,27 @@ export function FloorPlanCanvas({
               >
                 {label}
               </text>
+            )}
+            {!dimmed && (zonePersonCounts?.[zone.id] ?? 0) > 0 && (
+              <g className="pulse-person">
+                <circle
+                  cx={centroidX(zone.points)}
+                  cy={centroidY(zone.points) + fontSize * 1.5}
+                  r={fontSize * 0.95}
+                  fill="#FF4444"
+                />
+                <text
+                  x={centroidX(zone.points)}
+                  y={centroidY(zone.points) + fontSize * 1.5}
+                  fontSize={fontSize}
+                  fontWeight={700}
+                  fill="#ffffff"
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {zonePersonCounts![zone.id]}
+                </text>
+              </g>
             )}
           </g>
         )

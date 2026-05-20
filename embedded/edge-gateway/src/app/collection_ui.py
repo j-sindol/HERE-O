@@ -1096,9 +1096,19 @@ class CollectionEventLogger:
         for event in events:
             event_type = event.get("event_type")
             if event_type == "session_start":
+                sid = event.get("scenario_id") or _DEFAULT_SCENARIO_ID
+                try:
+                    step_count = len(_scenario_by_id(sid)["steps"])
+                except ValueError:
+                    import logging as _logging
+                    _logging.getLogger(__name__).warning(
+                        "recover: skipping session with unknown scenario_id=%r", sid
+                    )
+                    active = None
+                    continue
                 active = {
                     "session_id": event.get("session_id"),
-                    "scenario_id": event.get("scenario_id") or _DEFAULT_SCENARIO_ID,
+                    "scenario_id": sid,
                     "scenario_name": event.get("scenario_name"),
                     "started_at_ms": event.get("timestamp_ms"),
                     "started_at": event.get("timestamp"),
@@ -1114,11 +1124,7 @@ class CollectionEventLogger:
                     "target_duration_minutes": event.get("collection_duration_minutes"),
                     "target_ended_at_ms": event.get("session_target_ended_at_ms"),
                     "target_ended_at": event.get("session_target_ended_at"),
-                    "step_count": len(
-                        _scenario_by_id(
-                            event.get("scenario_id") or _DEFAULT_SCENARIO_ID
-                        )["steps"]
-                    ),
+                    "step_count": step_count,
                 }
             elif event_type == "session_end":
                 if active and active.get("session_id") == event.get("session_id"):

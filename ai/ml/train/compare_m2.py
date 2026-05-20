@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).parents[2]))
 
 from ml.datasets.mock_breathing import generate_dataset
 from ml.datasets.intel_dat_loader import load_real_data, load_labeled_real_data
+from ml.datasets.hereo_loader import load_labeled_hereo_data, load_labeled_from_tmp
 from ml.models.m2_breathing.fft_rule import FFTRuleDetector
 from ml.models.m2_breathing.sklearn_models import SVMDetector, RandomForestDetector
 from ml.models.m2_breathing.lstm_model import LSTMDetector
@@ -185,6 +186,9 @@ def run_real_data_eval(fft_model: FFTRuleDetector, config: dict) -> None:
 def compare(
     config: dict | None = None,
     real_data_path: str | None = None,
+    hereo_data_dir: str | None = None,
+    tmp_occupied_gz: str | None = None,
+    tmp_empty_files: list[str] | None = None,
     step_frames: int | None = None,
 ) -> None:
     if config is None:
@@ -194,12 +198,39 @@ def compare(
     cfg_mlf   = config["mlflow"]
     cfg_lstm  = config["lstm"]
 
+    fs = config["model"]["fs"]  # 20.0
+
     mlflow.set_tracking_uri(cfg_mlf["tracking_uri"])
     mlflow.set_experiment(cfg_mlf["experiment_name"])
 
     # 데이터 준비
     print("=" * 50)
-    if real_data_path:
+    if tmp_occupied_gz and tmp_empty_files:
+        print(f"[1/2] tmp 전처리 파일 로드 중...")
+        window_sec = cfg_data["window_sec"]
+        step_sec = (step_frames / fs) if step_frames else cfg_data.get("step_frames", cfg_data["window_frames"] // 2) / fs
+        sessions, labels = load_labeled_from_tmp(
+            tmp_occupied_gz,
+            tmp_empty_files,
+            window_sec=window_sec,
+            step_sec=step_sec,
+            target_fs=fs,
+            max_per_class=400,
+        )
+        data_source = "tmp_real"
+    elif hereo_data_dir:
+        print(f"[1/2] Hereo 실제 데이터 로드 중... ({hereo_data_dir})")
+        window_sec = cfg_data["window_sec"]
+        step_sec = (step_frames / fs) if step_frames else cfg_data.get("step_frames", cfg_data["window_frames"] // 2) / fs
+        sessions, labels = load_labeled_hereo_data(
+            hereo_data_dir,
+            window_sec=window_sec,
+            step_sec=step_sec,
+            target_fs=fs,
+            max_per_class=100,
+        )
+        data_source = "hereo_real"
+    elif real_data_path:
         print(f"[1/2] 실제 데이터 로드 중... ({real_data_path})")
         _step = step_frames if step_frames is not None else cfg_data["window_frames"] // 2
         sessions, labels = load_labeled_real_data(
@@ -236,16 +267,15 @@ def compare(
 
     # 모델 정의
     models = [
-        ("FFT_Rule", FFTRuleDetector(
-            fs=cfg_data["window_frames"] / config["data"]["window_sec"],
-        ), {
+        ("FFT_Rule", FFTRuleDetector(fs=fs), {
             "top_k": 5,
+            "fs": fs,
         }),
-        ("SVM", SVMDetector(C=1.0, gamma="scale"), {
-            "C": 1.0, "gamma": "scale",
+        ("SVM", SVMDetector(C=1.0, gamma="scale", fs=fs), {
+            "C": 1.0, "gamma": "scale", "fs": fs,
         }),
-        ("RandomForest", RandomForestDetector(n_estimators=100), {
-            "n_estimators": 100,
+        ("RandomForest", RandomForestDetector(n_estimators=100, fs=fs), {
+            "n_estimators": 100, "fs": fs,
         }),
         ("LSTM", LSTMDetector(
             input_size=cfg_lstm["input_size"],
@@ -276,7 +306,7 @@ def compare(
     print("\n[2/2] 모델 비교 실험 시작...")
     print("=" * 50)
     results = []
-    run_suffix = "_real_data" if data_source == "real" else ""
+    run_suffix = f"_{data_source}" if data_source != "mock" else ""
     for model_name, model, params in models:
         result = run_experiment(
             model_name, model,
@@ -308,7 +338,7 @@ def compare(
     best = max(results, key=lambda x: x["f1"])
     print(f"\n[Best] 추천 모델: {best['model']} (F1={best['f1']:.4f})")
     if data_source == "mock":
-        print("   (실제 데이터로 재실험 후 최종 선정 필요)")
+        print("   (실제 데이터로 재실험 필요: --hereo-data <날짜 디렉터리>)")
         fft_model = next(m for name, m, _ in models if name == "FFT_Rule")
         run_real_data_eval(fft_model, config)
 
@@ -319,11 +349,29 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="M2 호흡 감지 모델 비교")
     ap.add_argument(
         "--real-data", metavar="JSONL_PATH", default=None,
-        help="라벨링된 실제 데이터 경로 (없으면 목업 데이터 사용)",
+        help="Intel .dat JSONL 경로 (레거시)",
+    )
+    ap.add_argument(
+        "--hereo-data", metavar="DIR", default=None,
+        help="Hereo 날짜 디렉터리 (csi_stream_*.jsonl + events.jsonl)",
+    )
+    ap.add_argument(
+        "--tmp-occupied", metavar="GZ", default=None,
+        help="전처리된 재실 JSONL.GZ (hereo_m3_*_latest.jsonl.gz)",
+    )
+    ap.add_argument(
+        "--tmp-empty", metavar="GZ", nargs="+", default=None,
+        help="전처리된 공실 JSONL.GZ 리스트",
     )
     ap.add_argument(
         "--step", metavar="FRAMES", type=int, default=None,
         help="슬라이딩 윈도우 step (기본: window_frames // 2)",
     )
     args = ap.parse_args()
-    compare(real_data_path=args.real_data, step_frames=args.step)
+    compare(
+        real_data_path=args.real_data,
+        hereo_data_dir=args.hereo_data,
+        tmp_occupied_gz=args.tmp_occupied,
+        tmp_empty_files=args.tmp_empty,
+        step_frames=args.step,
+    )
