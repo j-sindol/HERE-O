@@ -23,7 +23,7 @@ export function Layout() {
     <div className="flex min-h-svh flex-col bg-surface-base">
       <header className="flex h-[52px] flex-shrink-0 items-center gap-4 border-b border-border-subtle bg-surface-panel px-5">
         <Link to="/" className="flex items-center gap-2">
-          <span className="text-lg font-bold tracking-tight text-text-primary">HERE:O</span>
+          <img src="/logo.png" alt="HERE:O" className="h-7 w-auto" />
         </Link>
 
         {!isMain && (
