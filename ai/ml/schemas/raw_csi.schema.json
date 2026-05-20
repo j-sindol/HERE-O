@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hereo.ai/schemas/collection/raw_csi_v1.schema.json",
+  "title": "HERE:O Raw CSI Stream Record v1",
+  "description": "Append-only immutable raw CSI frame record written by the RPI edge gateway. New writers should attach schema_version=raw_csi_v1, but readers must accept legacy records without schema_version because raw files are source-of-truth artifacts and must not be rewritten.",
+  "type": "object",
+  "additionalProperties": true,
+  "x-hereo-schema-version": "raw_csi_v1",
+  "x-hereo-immutability": {
+    "append_only": true,
+    "legacy_without_schema_version": true,
+    "source_of_truth": true,
+    "rule": "Raw CSI JSONL files are immutable bronze artifacts. Do not patch existing lines to add schema_version; record the inferred schema in the manifest instead."
+  },
+  "required": [
+    "timestamp_ms",
+    "timestamp",
+    "run_id",
+    "room_id",
+    "mode",
+    "link_id",
+    "tx_mac",
+    "rx_mac",
+    "seq",
+    "rssi",
+    "freq_mhz",
+    "csi"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "raw_csi_v1",
+      "description": "Optional for legacy compatibility. New raw writers should include this value."
+    },
+    "timestamp_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "UTC Unix timestamp in milliseconds."
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "room_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "node_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "device_serial": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "home_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mode": {
+      "type": "string",
+      "minLength": 1
+    },
+    "link_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable TX/RX link id such as tx01-rx06."
+    },
+    "tx_esp_num": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "rx_esp_num": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "tx_mac": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"
+    },
+    "rx_mac": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$"
+    },
+    "fs_hz": {
+      "type": "number",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "rssi": {
+      "type": "integer",
+      "description": "Received signal strength in dBm."
+    },
+    "noise_floor": {
+      "type": "integer"
+    },
+    "freq_mhz": {
+      "type": "integer",
+      "minimum": 2400,
+      "maximum": 2500
+    },
+    "rx_antenna_index": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "n_antennas": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "csi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "subcarrier_count",
+        "values"
+      ],
+      "properties": {
+        "format": {
+          "const": "complex_iq"
+        },
+        "subcarrier_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": -128,
+                "maximum": 127,
+                "description": "I component"
+              },
+              {
+                "type": "integer",
+                "minimum": -128,
+                "maximum": 127,
+                "description": "Q component"
+              }
+            ],
+            "items": false
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hereo.ai/schemas/collection/events_v1.schema.json",
+  "title": "HERE:O Collection Event Record v1",
+  "description": "Append-only immutable sidecar event record written beside raw CSI files. New writers should attach schema_version=events_v1, but readers must accept legacy records without schema_version because event JSONL files already exist and must not be rewritten.",
+  "type": "object",
+  "additionalProperties": true,
+  "x-hereo-schema-version": "events_v1",
+  "x-hereo-immutability": {
+    "append_only": true,
+    "legacy_without_schema_version": true,
+    "source_of_truth": true,
+    "rule": "Event JSONL files are immutable label sidecars. Do not edit existing lines; derive corrected labels through labeled_segments instead."
+  },
+  "required": [
+    "event_id",
+    "timestamp_ms",
+    "timestamp",
+    "event_type",
+    "room_id",
+    "run_id",
+    "label_source",
+    "transition_guard_seconds",
+    "raw_csi_file_count",
+    "active_rx_nodes",
+    "registered_nodes"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "events_v1",
+      "description": "Optional for legacy compatibility. New event writers should include this value."
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "timestamp_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "event_type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Operator event such as vacant_start, person_entered, occupied_static, location_grid_0, breathing_normal, bad_segment, session_start, or session_end."
+    },
+    "event_phase": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "room_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "collection_room_alias": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "door_position": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "home_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "label_source": {
+      "type": "string",
+      "enum": [
+        "operator",
+        "system",
+        "postprocess"
+      ]
+    },
+    "session_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scenario_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "scenario_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "step_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "step_title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "step_index": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "transition_guard_seconds": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "occupancy_label": {
+      "enum": [
+        0,
+        1,
+        null
+      ]
+    },
+    "location_label": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "location_schema": {
+      "enum": [
+        "3x3",
+        "2x2",
+        null
+      ]
+    },
+    "grid_shape": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "breathing_label": {
+      "enum": [
+        "normal",
+        "deep",
+        "hold",
+        "irregular",
+        "unknown",
+        null
+      ]
+    },
+    "baseline_window_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "posture": {
+      "enum": [
+        "sitting",
+        "standing",
+        "lying",
+        "moving",
+        null
+      ]
+    },
+    "person_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "memo": {
+      "type": "string"
+    },
+    "raw_csi_file_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "latest_raw_csi_path": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "active_rx_nodes": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "registered_nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "esp_num": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "mac": {
+            "type": "string"
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

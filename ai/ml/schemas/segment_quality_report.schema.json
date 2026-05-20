@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hereo.ai/schemas/collection/segment_quality_report_v1.schema.json",
+  "title": "HERE:O Segment Quality Report v1",
+  "description": "Run-level quality summary generated from labeled_segments_v1 before model training. This report is derived from immutable raw CSI and events and can be regenerated.",
+  "type": "object",
+  "additionalProperties": false,
+  "x-hereo-schema-version": "segment_quality_report_v1",
+  "required": [
+    "schema_version",
+    "report_id",
+    "room_id",
+    "run_id",
+    "generated_at",
+    "rule_version",
+    "summary",
+    "thresholds",
+    "segments"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "segment_quality_report_v1"
+    },
+    "report_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "room_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rule_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_segments",
+        "usable_segments",
+        "excluded_segments",
+        "total_seconds",
+        "usable_seconds",
+        "quality_counts",
+        "label_counts",
+        "tier_counts"
+      ],
+      "properties": {
+        "total_segments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "usable_segments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "excluded_segments": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "usable_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "quality_counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "label_counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "tier_counts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "segment_min_frames",
+        "segment_max_gap_ms",
+        "segment_min_tx_coverage",
+        "segment_min_rx_coverage",
+        "changepoint_window_ms",
+        "settle_guard_ms",
+        "bad_segment_pad_ms"
+      ],
+      "properties": {
+        "segment_min_frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segment_max_gap_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "segment_min_tx_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "segment_min_rx_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "segment_timesync_drift_p95_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "changepoint_window_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settle_guard_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bad_segment_pad_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "segment_id",
+          "label",
+          "tier",
+          "quality_status",
+          "duration_ms",
+          "frame_count"
+        ],
+        "properties": {
+          "segment_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "quality_status": {
+            "type": "string"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "frame_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "exclude_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
