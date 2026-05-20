@@ -136,6 +136,7 @@ class OcrWorker:
                     polygon_json=polygon_doc,
                     display_overlay_s3_key=overlay_meta["display_overlay_s3_key"],
                     zone_index_s3_key=overlay_meta["zone_index_s3_key"],
+                    zone_index_map_s3_key=overlay_meta["zone_index_map_s3_key"],
                     zone_index_map=overlay_meta["zone_index_map"],
                 )
             )
@@ -209,6 +210,7 @@ class OcrWorker:
         empty = {
             "display_overlay_s3_key": None,
             "zone_index_s3_key": None,
+            "zone_index_map_s3_key": None,
             "zone_index_map": None,
         }
         if category != "FLOOR":
@@ -232,6 +234,7 @@ class OcrWorker:
 
             display_overlay_s3_key = f"floor_plans/{floor_plan_id}/display_overlay.png"
             zone_index_s3_key = f"floor_plans/{floor_plan_id}/zone_index.png"
+            zone_index_map_s3_key = f"floor_plans/{floor_plan_id}/zone_index_map.json"
             self.s3.upload_file(
                 bundle.display_overlay_path,
                 display_overlay_s3_key,
@@ -242,9 +245,15 @@ class OcrWorker:
                 zone_index_s3_key,
                 content_type="image/png",
             )
+            self.s3.upload_file(
+                bundle.zone_index_map_path,
+                zone_index_map_s3_key,
+                content_type="application/json",
+            )
             return {
                 "display_overlay_s3_key": display_overlay_s3_key,
                 "zone_index_s3_key": zone_index_s3_key,
+                "zone_index_map_s3_key": zone_index_map_s3_key,
                 "zone_index_map": bundle.zone_index_map,
             }
         except (S3UploadError, RuntimeError, ValueError) as exc:
