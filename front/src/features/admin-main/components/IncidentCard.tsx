@@ -28,7 +28,7 @@ export function IncidentCard({ incident }: Props) {
   return (
     <button
       type="button"
-      onClick={() => navigate(`/buildings/${incident.buildingId}`)}
+      onClick={() => navigate(`/buildings/${incident.buildingId}?mode=monitor`)}
       className="anim-slide-up flex w-full flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4 text-left transition hover:border-border-strong hover:bg-surface-raised-hover"
     >
       <div className="flex items-start justify-between gap-2">

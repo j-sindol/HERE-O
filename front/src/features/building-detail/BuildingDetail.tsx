@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useBuildingDetailStore } from '@/stores/buildingDetailStore'
 import { useIncidentsStore } from '@/stores/incidentsStore'
 import { useBuildingDetail } from './hooks/useBuildingDetail'
@@ -59,7 +59,10 @@ export function BuildingDetail({ buildingId }: Props) {
   const detail = useBuildingDetailStore((s) => s.detail)
   const reset = useBuildingDetailStore((s) => s.reset)
   const removeIncident = useIncidentsStore((s) => s.removeById)
-  const isMonitoring = detail?.activeIncident != null
+  // 진입 의도(query param) + 활성 이벤트가 모두 있을 때만 감시 모드.
+  // 건물 관리 페이지에서 들어오면 mode 파라미터가 없으므로 설치 모드.
+  const [searchParams] = useSearchParams()
+  const isMonitoring = searchParams.get('mode') === 'monitor' && detail?.activeIncident != null
 
   useBuildingLiveTopic(buildingId, isMonitoring)
 
@@ -100,7 +103,7 @@ export function BuildingDetail({ buildingId }: Props) {
           <span className="text-base text-text-secondary">{detail.address}</span>
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
-          {activeIncident ? (
+          {isMonitoring && activeIncident ? (
             <span
               className={`rounded px-2.5 py-1 text-lg font-bold tracking-wide ${MODE_CLASS[activeIncident.mode]}`}
             >
@@ -111,7 +114,7 @@ export function BuildingDetail({ buildingId }: Props) {
               설치 모드
             </span>
           )}
-          {activeIncident && !confirmClose && (
+          {isMonitoring && !confirmClose && (
             <button
               type="button"
               onClick={() => setConfirmClose(true)}
