@@ -58,9 +58,9 @@ export function RoomRightPanel() {
     <div className="flex w-[300px] flex-shrink-0 flex-col border-l border-border-subtle bg-surface-panel">
       {/* Detail header */}
       <div className="flex flex-col gap-2 border-b border-border-subtle px-4 py-3">
-        <span className="text-[22px] font-bold text-text-primary">{room.name}</span>
+        <span className="text-2xl font-bold text-text-primary">{room.name}</span>
         <span
-          className="self-start rounded px-2 py-1 text-[10px] font-bold tracking-wide"
+          className="self-start rounded px-2 py-1 text-xs font-bold tracking-wide"
           style={{
             color: accent,
             background: `${accent}26`,
@@ -75,10 +75,10 @@ export function RoomRightPanel() {
         {/* Detection probability */}
         <div>
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wide text-text-muted">
+            <span className="text-xs font-bold uppercase tracking-wide text-text-muted">
               감지 확률
             </span>
-            <span className="text-[18px] font-bold text-status-person">{prob}%</span>
+            <span className="text-xl font-bold text-status-person">{prob}%</span>
           </div>
           <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-raised">
             <div
@@ -90,19 +90,19 @@ export function RoomRightPanel() {
 
         {/* Signal quality */}
         <div>
-          <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-text-muted">
+          <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-text-muted">
             신호 품질
           </p>
           <div className="rounded-md border border-border-subtle bg-surface-raised px-3 py-2.5 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-text-secondary">CSI 커버리지</span>
-              <span className="text-[11px] font-semibold" style={{ color: signalColor }}>
+              <span className="text-sm text-text-secondary">CSI 커버리지</span>
+              <span className="text-sm font-semibold" style={{ color: signalColor }}>
                 {room.signal}% {signalQuality}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-text-secondary">AP 응답</span>
-              <span className="text-[11px] font-semibold text-status-clear">
+              <span className="text-sm text-text-secondary">AP 응답</span>
+              <span className="text-sm font-semibold text-status-clear">
                 {room.signal > 0 ? '정상' : '손실'}
               </span>
             </div>
@@ -111,14 +111,12 @@ export function RoomRightPanel() {
 
         {/* Recommended action */}
         <div>
-          <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-text-muted">
+          <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-text-muted">
             권장 조치
           </p>
           <div className="rounded-md border border-border-subtle bg-surface-raised px-3 py-3">
-            <p className="text-[13px] font-semibold text-text-primary">
-              {ACTION_TITLE[room.status]}
-            </p>
-            <p className="mt-1 whitespace-pre-line text-[11px] text-text-muted">
+            <p className="text-md font-semibold text-text-primary">{ACTION_TITLE[room.status]}</p>
+            <p className="mt-1 whitespace-pre-line text-sm text-text-muted">
               {ACTION_DESC[room.status]}
               {occupantText}
             </p>
@@ -131,7 +129,7 @@ export function RoomRightPanel() {
         <button
           onClick={() => dispatch(room.id)}
           disabled={isDispatched}
-          className="w-full rounded-md bg-action-primary py-3 text-[13px] font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+          className="w-full rounded-md bg-action-primary py-3 text-md font-bold text-white transition hover:opacity-90 disabled:opacity-50"
         >
           {isDispatched ? '✓ 출동 요청됨' : '출동 지시'}
         </button>

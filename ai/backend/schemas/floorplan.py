@@ -132,6 +132,10 @@ class FloorplanOcrResultPayload(BaseModel):
         default=None,
         validation_alias=AliasChoices("zone_index_s3_key", "zoneIndexS3Key"),
     )
+    zone_index_map_s3_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("zone_index_map_s3_key", "zoneIndexMapS3Key"),
+    )
     zone_index_map: dict[str, str] | None = Field(
         default=None,
         validation_alias=AliasChoices("zone_index_map", "zoneIndexMap"),
@@ -168,6 +172,7 @@ class FloorplanOcrResultPayload(BaseModel):
             polygon_json=self.polygon_json,
             display_overlay_s3_key=self.display_overlay_s3_key,
             zone_index_s3_key=self.zone_index_s3_key,
+            zone_index_map_s3_key=self.zone_index_map_s3_key,
             zone_index_map=self.zone_index_map,
             mongo_doc_id=self.mongo_doc_id,
             error_code=self.error_code,

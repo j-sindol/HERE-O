@@ -26,6 +26,7 @@ from core.config import (
     COLLECTION_UI_ENABLED,
     FRAME_COMPLETE_ROTATE_COUNT,
     HEALTHCHECK_SECS,
+    MODEL_INFERENCE_DIR,
     OCCUPANCY_SECS,
     ROLE_SWITCH_NODE_TIMEOUT_SECS,
     SWITCHING_MODE,
@@ -50,7 +51,9 @@ from nodes.node_tracker import NodeTracker
 from nodes.role_controller import RoleController
 from pipeline.csi_receiver import start_csi_receiver
 from pipeline.frame_grouper import FrameGrouper
+from pipeline.fastmode_inference import FastModeInferenceEngine
 from pipeline.inference import InferenceEngine
+from pipeline.occupancy_stabilizer import OccupancyStabilizer
 from pipeline.raw_csi_recorder import RawCsiRecorder
 from uplink.mqtt_client import MQTTClient
 from uplink.ws_uploader import BaselineUploader
@@ -154,6 +157,12 @@ async def main():
         on_ready=role_controller.observe_ready,
     )
     engine = InferenceEngine()
+    occupancy_stabilizer = OccupancyStabilizer(sample_interval_s=OCCUPANCY_SECS)
+    fastmode_inference = FastModeInferenceEngine(MODEL_INFERENCE_DIR)
+    latest_live_inference = occupancy_stabilizer.snapshot(
+        mode=state.mode.value,
+        phase="idle",
+    )
     ws_queue: asyncio.Queue = asyncio.Queue(maxsize=200)
     raw_queue: asyncio.Queue = asyncio.Queue()
     raw_recorder = RawCsiRecorder(state, registry)
@@ -243,9 +252,22 @@ async def main():
     baseline_task: asyncio.Task | None = None
 
     async def on_mode_change(new_mode: str):
-        nonlocal baseline_task
+        nonlocal baseline_task, latest_live_inference
+        mode_value = new_mode.value if isinstance(new_mode, Mode) else str(new_mode)
         relay.set_mode(new_mode)
         role_controller.sync_time(force=True, reason=f"mode:{new_mode}")
+        engine.reset()
+        occupancy_stabilizer.reset()
+        latest_live_inference = occupancy_stabilizer.snapshot(
+            mode=mode_value,
+            phase=(
+                "fastmode_warmup"
+                if new_mode in (Mode.FIRE, Mode.RESCUE)
+                else ("idle" if new_mode == Mode.IDLE else "not_fire_rescue")
+            ),
+            alive_node=registry.alive_esp_nums(),
+            active_csi_node=node_tracker.alive_nodes(),
+        )
         if new_mode == Mode.BASELINE_LEARNING:
             _set_baseline_capture_active(False)
             role_controller.set_scan_active(False)
@@ -453,18 +475,41 @@ async def main():
             )
 
     async def occupancy_loop():
+        nonlocal latest_live_inference
         while True:
             await asyncio.sleep(OCCUPANCY_SECS)
-            if state.is_scanning:
-                result = engine.detect(mqtt.baseline, mqtt.layout)
+            if state.mode in (Mode.FIRE, Mode.RESCUE):
+                rule_result = engine.detect(mqtt.baseline, mqtt.layout)
+                raw_result = rule_result
+                if fastmode_inference.available:
+                    fast_result = fastmode_inference.predict(engine, mqtt.baseline, mqtt.layout)
+                    if fast_result.get("status") != "UNKNOWN":
+                        raw_result = fast_result
+                    else:
+                        rule_result["source"] = "baseline_rule_fallback"
+                        rule_result["fastmode_reason"] = fast_result.get("reason")
                 alive_nodes = registry.alive_esp_nums()
                 active_csi_nodes = node_tracker.alive_nodes()
+                latest_live_inference = occupancy_stabilizer.update(
+                    raw_result,
+                    mode=state.mode.value,
+                    alive_node=alive_nodes,
+                    active_csi_node=active_csi_nodes,
+                )
+                result = latest_live_inference["stabilized"]
                 log.info(
-                    "occupancy snapshot: alive_node=%s active_csi_node=%s status=%s person_count=%d",
+                    "occupancy live: alive_node=%s active_csi_node=%s source=%s raw=%s/%d prob=%s stable=%s/%d votes=%d/%d phase=%s",
                     alive_nodes,
                     active_csi_nodes,
+                    raw_result.get("source") or "baseline_rule",
+                    raw_result["status"],
+                    raw_result["person_count"],
+                    raw_result.get("occupied_probability"),
                     result["status"],
                     result["person_count"],
+                    latest_live_inference["occupied_votes"],
+                    latest_live_inference["history_count"],
+                    latest_live_inference["phase"],
                 )
                 mqtt.publish_occupancy(
                     person_count=result["person_count"],
@@ -473,8 +518,15 @@ async def main():
                     alive_node=alive_nodes,
                 )
             elif state.mode == Mode.BASELINE_LEARNING:
+                occupancy_stabilizer.reset()
                 alive_nodes = registry.alive_esp_nums()
                 active_csi_nodes = node_tracker.alive_nodes()
+                latest_live_inference = occupancy_stabilizer.snapshot(
+                    mode=state.mode.value,
+                    phase="baseline_learning",
+                    alive_node=alive_nodes,
+                    active_csi_node=active_csi_nodes,
+                )
                 log.info(
                     "baseline live snapshot: alive_node=%s active_csi_node=%s",
                     alive_nodes,

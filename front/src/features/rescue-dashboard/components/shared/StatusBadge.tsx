@@ -40,7 +40,7 @@ const TEXT_CLASS: Record<Status, string> = {
 export function StatusBadge({ status, className }: Props) {
   return (
     <span
-      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${TEXT_CLASS[status]} ${className ?? ''}`}
+      className={`rounded border px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide ${TEXT_CLASS[status]} ${className ?? ''}`}
       style={{ background: BG[status], borderColor: BORDER[status] }}
     >
       {STATUS_LABEL[status]}

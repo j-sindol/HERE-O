@@ -74,7 +74,7 @@ export function IncidentsHistory() {
     <div className="flex flex-1 flex-col gap-6 p-6">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold text-text-primary">이벤트 이력</h2>
-        {result && <span className="text-[12px] text-text-muted">총 {result.totalElements}건</span>}
+        {result && <span className="text-base text-text-muted">총 {result.totalElements}건</span>}
       </div>
 
       {/* Filter bar */}
@@ -82,7 +82,7 @@ export function IncidentsHistory() {
         <select
           value={statusFilter}
           onChange={handleFilterChange<IncidentStatus>(setStatusFilter)}
-          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none"
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-base text-text-primary focus:border-action-primary focus:outline-none"
         >
           <option value="">상태: 전체</option>
           <option value="ACTIVE">진행 중</option>
@@ -92,7 +92,7 @@ export function IncidentsHistory() {
         <select
           value={modeFilter}
           onChange={handleFilterChange<IncidentMode>(setModeFilter)}
-          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none"
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-base text-text-primary focus:border-action-primary focus:outline-none"
         >
           <option value="">유형: 전체</option>
           <option value="FIRE">화재</option>
@@ -100,22 +100,22 @@ export function IncidentsHistory() {
         </select>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-[12px] text-text-muted">시작일</span>
+          <span className="text-base text-text-muted">시작일</span>
           <input
             type="date"
             value={fromDate}
             onChange={handleFilterChange(setFromDate)}
-            className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none"
+            className="rounded border border-border-default bg-surface-base px-2 py-1 text-base text-text-primary focus:border-action-primary focus:outline-none"
           />
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className="text-[12px] text-text-muted">종료일</span>
+          <span className="text-base text-text-muted">종료일</span>
           <input
             type="date"
             value={toDate}
             onChange={handleFilterChange(setToDate)}
-            className="rounded border border-border-default bg-surface-base px-2 py-1 text-[12px] text-text-primary focus:border-action-primary focus:outline-none"
+            className="rounded border border-border-default bg-surface-base px-2 py-1 text-base text-text-primary focus:border-action-primary focus:outline-none"
           />
         </div>
 
@@ -129,7 +129,7 @@ export function IncidentsHistory() {
               setToDate('')
               setPage(0)
             }}
-            className="text-[12px] text-text-muted hover:text-text-secondary"
+            className="text-base text-text-muted hover:text-text-secondary"
           >
             초기화
           </button>
@@ -157,23 +157,23 @@ export function IncidentsHistory() {
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-[14px] font-semibold text-text-primary">
+                    <span className="truncate text-lg font-semibold text-text-primary">
                       {incident.buildingName}
                     </span>
                     <span
-                      className={`flex-shrink-0 rounded px-1.5 py-0.5 text-[11px] font-bold ${MODE_CLASS[incident.mode]}`}
+                      className={`flex-shrink-0 rounded px-1.5 py-0.5 text-sm font-bold ${MODE_CLASS[incident.mode]}`}
                     >
                       {MODE_LABEL[incident.mode]}
                     </span>
                   </div>
-                  <span className="truncate text-[12px] text-text-muted">{incident.address}</span>
+                  <span className="truncate text-base text-text-muted">{incident.address}</span>
                 </div>
-                <span className={`flex-shrink-0 text-[12px] ${STATUS_CLASS[incident.status]}`}>
+                <span className={`flex-shrink-0 text-base ${STATUS_CLASS[incident.status]}`}>
                   {STATUS_LABEL[incident.status]}
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-[12px] text-text-secondary">
+              <div className="flex flex-wrap items-center gap-4 text-base text-text-secondary">
                 <span>발생 {formatDate(incident.startedAt)}</span>
                 <span>소요 {formatDuration(incident.startedAt, incident.endedAt)}</span>
                 {incident.status === 'ACTIVE' && (
@@ -199,18 +199,18 @@ export function IncidentsHistory() {
             type="button"
             onClick={() => setPage((p) => Math.max(0, p - 1))}
             disabled={page === 0}
-            className="rounded border border-border-default px-3 py-1 text-[12px] text-text-secondary transition hover:bg-surface-raised disabled:opacity-40"
+            className="rounded border border-border-default px-3 py-1 text-base text-text-secondary transition hover:bg-surface-raised disabled:opacity-40"
           >
             이전
           </button>
-          <span className="text-[12px] text-text-muted">
+          <span className="text-base text-text-muted">
             {page + 1} / {result.totalPages}
           </span>
           <button
             type="button"
             onClick={() => setPage((p) => Math.min(result.totalPages - 1, p + 1))}
             disabled={page >= result.totalPages - 1}
-            className="rounded border border-border-default px-3 py-1 text-[12px] text-text-secondary transition hover:bg-surface-raised disabled:opacity-40"
+            className="rounded border border-border-default px-3 py-1 text-base text-text-secondary transition hover:bg-surface-raised disabled:opacity-40"
           >
             다음
           </button>

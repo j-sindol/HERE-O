@@ -20,7 +20,7 @@ export default function IncidentDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/incidents')}
-          className="rounded border border-border-default bg-surface-base px-2 py-1 text-[11px] font-semibold text-text-secondary transition hover:bg-surface-raised"
+          className="rounded border border-border-default bg-surface-base px-2 py-1 text-sm font-semibold text-text-secondary transition hover:bg-surface-raised"
         >
           ◀ 이벤트 이력
         </button>

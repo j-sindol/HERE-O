@@ -109,6 +109,12 @@ COLLECTION_UI_ENABLED = os.getenv("COLLECTION_UI_ENABLED", "true").lower() == "t
 COLLECTION_UI_HOST = os.getenv("COLLECTION_UI_HOST", "0.0.0.0")
 COLLECTION_UI_PORT = int(os.getenv("COLLECTION_UI_PORT", "8765"))
 COLLECTION_EVENT_GUARD_SECONDS = int(os.getenv("COLLECTION_EVENT_GUARD_SECONDS", "15"))
+MODEL_INFERENCE_DIR = Path(
+    os.getenv(
+        "MODEL_INFERENCE_DIR",
+        str(Path(__file__).resolve().parents[2] / "models" / "current"),
+    )
+)
 
 NODE_TIMEOUT_SECS = int(os.getenv("NODE_TIMEOUT_SECS", "13"))
 HEALTHCHECK_SECS = float(os.getenv("HEALTHCHECK_SECS", "30"))

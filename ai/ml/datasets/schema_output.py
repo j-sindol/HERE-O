@@ -423,6 +423,7 @@ class OcrResultMessage(_DTOBase):
     polygon_json: dict | None = None
     display_overlay_s3_key: str | None = None
     zone_index_s3_key: str | None = None
+    zone_index_map_s3_key: str | None = None
     zone_index_map: dict[str, str] | None = None
     mongo_doc_id: str | None = None  # 5-10 호환 유지, 5-12 부터 unused
     error_code: str | None = None

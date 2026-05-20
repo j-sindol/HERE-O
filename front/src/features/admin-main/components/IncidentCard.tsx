@@ -28,24 +28,24 @@ export function IncidentCard({ incident }: Props) {
   return (
     <button
       type="button"
-      onClick={() => navigate(`/buildings/${incident.buildingId}`)}
+      onClick={() => navigate(`/buildings/${incident.buildingId}?mode=monitor`)}
       className="anim-slide-up flex w-full flex-col gap-3 rounded-lg border border-border-default bg-surface-raised p-4 text-left transition hover:border-border-strong hover:bg-surface-raised-hover"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate text-[14px] font-semibold text-text-primary">
+          <span className="truncate text-lg font-semibold text-text-primary">
             {incident.buildingName}
           </span>
-          <span className="truncate text-[12px] text-text-secondary">{incident.address}</span>
+          <span className="truncate text-base text-text-secondary">{incident.address}</span>
         </div>
         <span
-          className={`flex-shrink-0 rounded px-2 py-0.5 text-[11px] font-bold tracking-wide ${MODE_CLASS[incident.mode]}`}
+          className={`flex-shrink-0 rounded px-2 py-0.5 text-sm font-bold tracking-wide ${MODE_CLASS[incident.mode]}`}
         >
           {MODE_LABEL[incident.mode]}
         </span>
       </div>
 
-      <div className="flex items-center gap-4 text-[12px] text-text-secondary">
+      <div className="flex items-center gap-4 text-base text-text-secondary">
         <span>
           활성 세대 <strong className="text-text-primary">{incident.activeHomeCount}</strong>
         </span>

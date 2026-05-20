@@ -16,16 +16,16 @@ export function BuildingList() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="건물명 또는 주소로 검색"
-          className="flex-1 rounded border border-border-default bg-surface-raised px-3 py-2 text-[13px] text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
+          className="flex-1 rounded border border-border-default bg-surface-raised px-3 py-2 text-md text-text-primary placeholder:text-text-muted focus:border-action-primary focus:outline-none"
         />
       </div>
 
-      {loaded && <p className="text-[12px] text-text-muted">총 {totalElements}개 건물</p>}
+      {loaded && <p className="text-base text-text-muted">총 {totalElements}개 건물</p>}
 
       {items.length === 0 && loaded ? (
         <div className="flex flex-col items-center gap-2 py-16 text-text-muted">
-          <span className="text-[32px]">🏢</span>
-          <span className="text-[13px]">
+          <span className="text-3xl">🏢</span>
+          <span className="text-md">
             {query ? '검색 결과가 없습니다.' : '등록된 건물이 없습니다.'}
           </span>
         </div>
@@ -44,7 +44,7 @@ export function BuildingList() {
               key={i}
               type="button"
               onClick={() => setPage(i)}
-              className={`rounded px-3 py-1 text-[12px] transition ${
+              className={`rounded px-3 py-1 text-base transition ${
                 page === i
                   ? 'bg-action-primary font-semibold text-white'
                   : 'border border-border-default bg-surface-base text-text-secondary hover:bg-surface-raised'

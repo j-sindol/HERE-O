@@ -93,27 +93,25 @@ export function IncidentDetail({ incidentId }: Props) {
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <span className="text-[18px] font-bold text-text-primary">
+              <span className="text-xl font-bold text-text-primary">
                 이벤트 #{detail.incidentId}
               </span>
-              <span
-                className={`rounded px-2 py-0.5 text-[11px] font-bold ${MODE_CLASS[detail.mode]}`}
-              >
+              <span className={`rounded px-2 py-0.5 text-sm font-bold ${MODE_CLASS[detail.mode]}`}>
                 {MODE_LABEL[detail.mode]}
               </span>
               <span
-                className={`text-[12px] font-semibold ${detail.status === 'ACTIVE' ? 'text-status-fire' : 'text-text-muted'}`}
+                className={`text-base font-semibold ${detail.status === 'ACTIVE' ? 'text-status-fire' : 'text-text-muted'}`}
               >
                 {detail.status === 'ACTIVE' ? '진행 중' : '종료됨'}
               </span>
             </div>
-            <span className="font-mono text-[12px] text-text-muted">
+            <span className="font-mono text-base text-text-muted">
               발화 세대: {detail.ignitionHomeId}
             </span>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-[12px] text-text-secondary">
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-base text-text-secondary">
           <div className="flex gap-1.5">
             <span className="text-text-muted">발생</span>
             <span>{formatDateTime(detail.startedAt)}</span>
@@ -148,17 +146,17 @@ export function IncidentDetail({ incidentId }: Props) {
         </div>
       ) : (
         <div className="flex flex-1 flex-col gap-4">
-          <h3 className="text-[13px] font-semibold uppercase tracking-wide text-text-muted">
+          <h3 className="text-md font-semibold uppercase tracking-wide text-text-muted">
             점유 타임라인
           </h3>
 
           {/* Slider */}
           <div className="flex flex-col gap-2 rounded-lg border border-border-default bg-surface-raised p-4">
             <div className="flex items-center justify-between">
-              <span className="text-[12px] text-text-secondary">
+              <span className="text-base text-text-secondary">
                 {currentTimestamp ? formatTime(currentTimestamp) : '—'}
               </span>
-              <span className="text-[12px] text-text-muted">
+              <span className="text-base text-text-muted">
                 {step + 1} / {timestamps.length}
               </span>
             </div>
@@ -170,7 +168,7 @@ export function IncidentDetail({ incidentId }: Props) {
               onChange={(e) => setStep(Number(e.target.value))}
               className="w-full accent-action-primary"
             />
-            <div className="flex justify-between text-[10px] text-text-muted">
+            <div className="flex justify-between text-xs text-text-muted">
               <span>{formatTime(timestamps[0])}</span>
               <span>{formatTime(timestamps[timestamps.length - 1])}</span>
             </div>
@@ -178,7 +176,7 @@ export function IncidentDetail({ incidentId }: Props) {
 
           {/* Home snapshots for current step */}
           {currentSnaps.length === 0 ? (
-            <p className="text-[12px] text-text-muted">이 시점의 스냅샷이 없습니다.</p>
+            <p className="text-base text-text-muted">이 시점의 스냅샷이 없습니다.</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {currentSnaps.map((snap) => (
@@ -196,15 +194,15 @@ function SnapshotHomeCard({ snap }: { snap: IncidentSnapshot }) {
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-border-default bg-surface-raised p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-mono text-[12px] font-semibold text-text-primary">
+        <span className="truncate font-mono text-base font-semibold text-text-primary">
           {snap.homeId}
         </span>
-        <span className={`flex-shrink-0 text-[11px] font-semibold ${STATUS_CLASS[snap.status]}`}>
+        <span className={`flex-shrink-0 text-sm font-semibold ${STATUS_CLASS[snap.status]}`}>
           {STATUS_LABEL[snap.status]}
         </span>
       </div>
 
-      <div className="flex items-center gap-3 text-[12px] text-text-secondary">
+      <div className="flex items-center gap-3 text-base text-text-secondary">
         <span>
           인원 <strong className="text-text-primary">{snap.personCount}</strong>명
         </span>
@@ -214,7 +212,7 @@ function SnapshotHomeCard({ snap }: { snap: IncidentSnapshot }) {
       {snap.personPositions.length > 0 && (
         <div className="flex flex-col gap-0.5">
           {snap.personPositions.map((pos, i) => (
-            <div key={i} className="flex items-center justify-between text-[11px]">
+            <div key={i} className="flex items-center justify-between text-sm">
               <span className="text-text-secondary">{pos.label}</span>
               <span className="text-text-muted">{Math.round(pos.confidence * 100)}%</span>
             </div>

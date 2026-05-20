@@ -47,10 +47,8 @@ export function BuildingRightPanel() {
     <div className="flex w-[300px] flex-shrink-0 flex-col border-l border-border-subtle bg-surface-panel">
       {/* Panel Header */}
       <div className="flex flex-col justify-center border-b border-border-subtle px-4 py-3">
-        <h2 className="text-[10px] font-bold uppercase tracking-widest text-text-muted">
-          건물 현황
-        </h2>
-        <p className="mt-0.5 text-[11px] font-semibold text-status-critical">
+        <h2 className="text-xs font-bold uppercase tracking-widest text-text-muted">건물 현황</h2>
+        <p className="mt-0.5 text-sm font-semibold text-status-critical">
           {building.floors.length}개층 · 위험 {dangerFloors}층 · 요구조자 {totalOccupants}명
         </p>
       </div>
@@ -77,18 +75,18 @@ export function BuildingRightPanel() {
             />
             <div className="flex flex-col gap-1.5 px-3 py-3 pl-4">
               <div className="flex items-center gap-2">
-                <span className="text-[18px] font-bold text-text-primary">{floor.label}</span>
+                <span className="text-xl font-bold text-text-primary">{floor.label}</span>
                 <span
-                  className="text-[10px] font-bold tracking-wide"
+                  className="text-xs font-bold tracking-wide"
                   style={{ color: ACCENT[floor.status] }}
                 >
                   ● {STATUS_LABEL[floor.status]}
                 </span>
               </div>
-              <p className="text-[11px] text-text-secondary">{floor.summary}</p>
+              <p className="text-sm text-text-secondary">{floor.summary}</p>
               <div className="mt-1 flex justify-end">
                 <span
-                  className="rounded px-3 py-1 text-[10px] font-semibold text-action-secondary"
+                  className="rounded px-3 py-1 text-xs font-semibold text-action-secondary"
                   style={{
                     background: '#1a2d4a',
                     border: '1px solid rgba(78,136,246,0.4)',
@@ -108,10 +106,10 @@ export function BuildingRightPanel() {
 function StatCard({ value, label, color }: { value: number; label: string; color: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-0.5 rounded-md border border-border-subtle bg-surface-raised py-2">
-      <span className="text-[22px] font-bold tabular-nums" style={{ color }}>
+      <span className="text-2xl font-bold tabular-nums" style={{ color }}>
         {value}
       </span>
-      <span className="text-[10px] font-medium text-text-muted">{label}</span>
+      <span className="text-xs font-medium text-text-muted">{label}</span>
     </div>
   )
 }

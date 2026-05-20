@@ -36,13 +36,13 @@ export function LiveHomeCard({ home, mode }: Props) {
       }`}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold text-text-primary">{home.homeNumber}</span>
-        {dimmed && <span className="text-[10px] text-text-muted">대상 외</span>}
+        <span className="text-md font-semibold text-text-primary">{home.homeNumber}</span>
+        {dimmed && <span className="text-xs text-text-muted">대상 외</span>}
       </div>
 
       {liveState ? (
         <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-3 text-[12px]">
+          <div className="flex items-center gap-3 text-base">
             <span
               className={`font-semibold ${STATUS_CLASS[liveState.status] ?? 'text-text-muted'}`}
             >
@@ -53,13 +53,13 @@ export function LiveHomeCard({ home, mode }: Props) {
             </span>
           </div>
           {liveState.aliveEspNodes.length > 0 && (
-            <span className="text-[11px] text-text-muted">
+            <span className="text-sm text-text-muted">
               wifi 단말 {liveState.aliveEspNodes.length}개 활성
             </span>
           )}
         </div>
       ) : (
-        <span className="text-[12px] text-text-muted">데이터 없음</span>
+        <span className="text-base text-text-muted">데이터 없음</span>
       )}
     </div>
   )
