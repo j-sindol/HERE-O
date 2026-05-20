@@ -17,7 +17,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 
-from ...features.breathing import preprocess, extract_features
+from ...features.breathing import preprocess, extract_features, SAMPLE_RATE_HZ
 from ...datasets.schema_output import BreathingResult
 
 MODEL_VERSION_SVM = "svm_v1.0.0"
@@ -29,10 +29,11 @@ MODEL_VERSION_RF  = "rf_v1.0.0"
 class _SklearnDetector:
     """SVM / RF 공통 베이스."""
 
-    def __init__(self, model_version: str):
+    def __init__(self, model_version: str, fs: float = SAMPLE_RATE_HZ):
         self.model_version = model_version
+        self.fs = fs
         self.pipeline_: Pipeline | None = None
-        self.threshold_bpm_: float = 0.0  # 학습 시 label=1 평균 BPM 추정용
+        self.threshold_bpm_: float = 0.0
 
     # ---------- 학습 ----------
 
@@ -122,8 +123,8 @@ class _SklearnDetector:
         """세션 리스트 → 특징 행렬 (n_sessions, n_features)."""
         feats = []
         for frames in sessions:
-            preprocessed = preprocess(frames)
-            feats.append(extract_features(preprocessed))
+            preprocessed = preprocess(frames, fs=self.fs)
+            feats.append(extract_features(preprocessed, fs=self.fs))
         return np.array(feats)
 
     def _estimate_bpm(self, frames: list) -> float:
@@ -157,8 +158,8 @@ class _SklearnDetector:
 class SVMDetector(_SklearnDetector):
     """RBF SVM 기반 호흡 감지기."""
 
-    def __init__(self, C: float = 1.0, gamma: str = "scale"):
-        super().__init__(MODEL_VERSION_SVM)
+    def __init__(self, C: float = 1.0, gamma: str = "scale", fs: float = SAMPLE_RATE_HZ):
+        super().__init__(MODEL_VERSION_SVM, fs=fs)
         self.pipeline_ = Pipeline([
             ("scaler", StandardScaler()),
             ("clf", SVC(
@@ -178,8 +179,8 @@ class SVMDetector(_SklearnDetector):
 class RandomForestDetector(_SklearnDetector):
     """Random Forest 기반 호흡 감지기."""
 
-    def __init__(self, n_estimators: int = 100, max_depth: int | None = None):
-        super().__init__(MODEL_VERSION_RF)
+    def __init__(self, n_estimators: int = 100, max_depth: int | None = None, fs: float = SAMPLE_RATE_HZ):
+        super().__init__(MODEL_VERSION_RF, fs=fs)
         self.pipeline_ = Pipeline([
             ("scaler", StandardScaler()),
             ("clf", RandomForestClassifier(
