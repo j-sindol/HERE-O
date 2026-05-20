@@ -220,7 +220,8 @@ class BreathingEngine:
             return None
 
         frames_snapshot = list(buf)
-        buf.clear()
+        for _ in range(BUFFER_SIZE // 2):
+            buf.popleft()
 
         result = self._detector.predict(
             frames_snapshot,
