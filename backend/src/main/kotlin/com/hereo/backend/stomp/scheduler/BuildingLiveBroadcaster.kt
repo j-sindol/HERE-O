@@ -40,8 +40,14 @@ class BuildingLiveBroadcaster(
             val homeLives = homes.map { home ->
                 val cached = liveStateCache.get(home.homeId)
                 val state = when {
-                    // 시연용 override 가 켜진 home 은 RESCUE/캐시 로직보다 우선해 재실 1명 전송
-                    demoOverrideService.isEnabled(home.homeId) -> demoLiveState(now)
+                    // 시연용 override: 받은 데이터는 그대로 두고 인원/위치/status 만 고정.
+                    // 캐시(실데이터)가 없으면 인원 1명만 표시(ESP 없이).
+                    demoOverrideService.isEnabled(home.homeId) ->
+                        cached?.let { toView(it) }?.copy(
+                            personCount = 1,
+                            status = "STABLE",
+                            personPositions = demoPersonPositions(),
+                        ) ?: demoLiveState(now)
                     incident.mode == Incident.Mode.RESCUE && home.homeId != incident.originHomeId -> null
                     cached == null -> null
                     else -> toView(cached)
@@ -66,20 +72,24 @@ class BuildingLiveBroadcaster(
         }
     }
 
-    // 시연용 재실 1명(중앙·안정) 고정 state. 캐시/DB 와 무관하게 전송값으로만 사용.
+    // 시연용 재실 위치(중앙 1명) 고정값
+    private fun demoPersonPositions(): List<PersonPosition> =
+        listOf(
+            PersonPosition(
+                x = BigDecimal("0.5"),
+                y = BigDecimal("0.5"),
+                zoneId = null,
+                label = "재실",
+                confidence = BigDecimal.ONE,
+            ),
+        )
+
+    // 캐시(실데이터)가 없을 때 fallback — 재실 1명(중앙·안정)만, ESP 없이.
     private fun demoLiveState(now: OffsetDateTime): BuildingLiveSnapshot.LiveStateView =
         BuildingLiveSnapshot.LiveStateView(
             personCount = 1,
             status = "STABLE",
-            personPositions = listOf(
-                PersonPosition(
-                    x = BigDecimal("0.5"),
-                    y = BigDecimal("0.5"),
-                    zoneId = null,
-                    label = "재실",
-                    confidence = BigDecimal.ONE,
-                ),
-            ),
+            personPositions = demoPersonPositions(),
             aliveEspNodes = emptyList(),
             lastSignalAt = now,
         )
