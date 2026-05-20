@@ -144,7 +144,7 @@ class _CsiProtocol(asyncio.DatagramProtocol):
         if self._on_csi_rx is not None:
             self._on_csi_rx(rx, tx)
 
-        self._engine.push(tx_esp, rx_esp, csi)
+        self._engine.push(tx_esp, rx_esp, csi, timestamp_ms=rpi_received_at_ms)
 
         if self._breathing_engine is not None:
             try:

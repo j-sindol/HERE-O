@@ -1,4 +1,5 @@
 import logging
+import time
 from collections import defaultdict, deque
 
 import numpy as np
@@ -26,15 +27,38 @@ class InferenceEngine:
         self._bufs: dict[tuple[int, int], deque] = defaultdict(
             lambda: deque(maxlen=_BUFFER)
         )
+        self._last_seen_ms: dict[tuple[int, int], int] = {}
+        self._frames_seen = 0
 
-    def push(self, tx: int, rx: int, raw_csi: list[int]):
+    def reset(self) -> None:
+        self._bufs.clear()
+        self._last_seen_ms.clear()
+        self._frames_seen = 0
+
+    def frames_seen(self) -> int:
+        return self._frames_seen
+
+    def push(self, tx: int, rx: int, raw_csi: list[int], timestamp_ms: int | None = None):
         iq = np.array(raw_csi, dtype=np.float32)
         amplitude = np.sqrt(iq[0::2] ** 2 + iq[1::2] ** 2)
         if len(amplitude) > 64:
             amplitude = amplitude[:64]  # HT40(256B): use LLTF portion only
         if len(amplitude) == 64:
             amplitude = amplitude[_HT20_ACTIVE]  # 64 → 56 active subcarriers
-        self._bufs[(tx, rx)].append(amplitude)
+        key = (tx, rx)
+        self._bufs[key].append(amplitude)
+        self._last_seen_ms[key] = int(timestamp_ms or time.time() * 1000)
+        self._frames_seen += 1
+
+    def active_buffers(self, max_age_ms: int | None = None) -> dict[tuple[int, int], deque]:
+        if max_age_ms is None or max_age_ms <= 0:
+            return {key: buf for key, buf in self._bufs.items() if buf}
+        now_ms = int(time.time() * 1000)
+        return {
+            key: buf
+            for key, buf in self._bufs.items()
+            if buf and now_ms - self._last_seen_ms.get(key, 0) <= max_age_ms
+        }
 
     def detect(self, baseline: dict | None, layout: dict | None) -> dict:
         if not self._bufs or baseline is None:
@@ -43,17 +67,29 @@ class InferenceEngine:
         mean_amp  = np.array(baseline["mean_amplitude"])       # [n_links][n_sub]
         env_modes = np.array(baseline["environmental_modes"])  # [n_modes][n_sub]
         node_pos  = _node_positions(layout)
+        baseline_by_link = {
+            str(link): mean_amp[idx]
+            for idx, link in enumerate(baseline.get("link_order") or [])
+            if idx < len(mean_amp)
+        }
 
-        sorted_links   = sorted(self._bufs)
+        sorted_links   = sorted(self.active_buffers())
         link_energies  = {}
         link_midpoints = {}
 
         for idx, (tx, rx) in enumerate(sorted_links):
             buf = self._bufs[(tx, rx)]
-            if not buf or idx >= len(mean_amp):
+            if not buf:
                 continue
+            baseline_mean = baseline_by_link.get(f"tx{tx:02d}-rx{rx:02d}")
+            if baseline_mean is None:
+                if idx >= len(mean_amp):
+                    continue
+                baseline_mean = mean_amp[idx]
             avg_amp   = np.mean(list(buf), axis=0)
-            residual  = avg_amp - mean_amp[idx]
+            if len(avg_amp) != len(baseline_mean):
+                continue
+            residual  = avg_amp - baseline_mean
             body_pert = _remove_env(residual, env_modes)
             link_energies[(tx, rx)]  = float(np.sum(body_pert ** 2))
             link_midpoints[(tx, rx)] = _midpoint(
@@ -65,10 +101,11 @@ class InferenceEngine:
             return _result(0, "UNKNOWN", [])
 
         total = sum(link_energies.values())
+        low_thresh, high_thresh = _thresholds(baseline)
 
-        if total >= _HIGH_THRESH:
+        if total >= high_thresh:
             status, count = "STABLE", 1
-        elif total >= _LOW_THRESH:
+        elif total >= low_thresh:
             status, count = "WEAK", 1
         else:
             return _result(0, "NONE", [])
@@ -95,6 +132,21 @@ def _node_positions(layout: dict | None) -> dict[int, tuple[float, float]]:
 
 def _midpoint(a: tuple, b: tuple) -> tuple:
     return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+
+
+def _thresholds(baseline: dict) -> tuple[float, float]:
+    spec = baseline.get("residual_energy_thresholds") or {}
+    try:
+        low = float(spec.get("low", _LOW_THRESH))
+    except (TypeError, ValueError):
+        low = _LOW_THRESH
+    try:
+        high = float(spec.get("high", _HIGH_THRESH))
+    except (TypeError, ValueError):
+        high = _HIGH_THRESH
+    if high < low:
+        high = low
+    return low, high
 
 
 def _result(person_count: int, status: str, location_zone: list) -> dict:
