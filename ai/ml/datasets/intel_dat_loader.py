@@ -169,147 +169,42 @@ def load_dat_as_sessions(
     return sessions, labels
 
 
-def load_real_data(
-    jsonl_path: str | Path,
-    baseline_path: str | Path | None = None,
-) -> dict[str, list]:
-    """비라벨 frames_all.jsonl → link별 CSIFrame 리스트.
+def load_real_data(jsonl_path: str, baseline_path: str | None = None) -> dict:
+    """Intel .dat JSONL 프레임 로드 (레거시 호환 래퍼 — Hereo JSONL 사용 권장).
 
-    Returns:
-        { link_id: [CSIFrame, ...] }
+    compare_m2.py --real-data 옵션에서 호출.
+    jsonl_path가 디렉터리이면 Hereo JSONL 형식으로 위임.
     """
-    import json
-    from pathlib import Path as _Path
-
-    try:
-        from ml.datasets.schema_input import CSIFrame
-    except ImportError:
-        import sys
-        sys.path.insert(0, str(_Path(__file__).parents[2]))
-        from ml.datasets.schema_input import CSIFrame
-
-    link_frames: dict[str, list] = {}
-    with open(jsonl_path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if (r.get("subcarrier_count") == 64
-                    and len(r.get("amplitude", [])) == 64
-                    and len(r.get("phase", [])) == 64):
-                link_id = r.get("link_id", "unknown")
-                try:
-                    frame = CSIFrame(
-                        building_id=r.get("building_id", "B001"),
-                        household_id=r.get("household_id", "H001"),
-                        node_id=int(r.get("node_id", 1)),
-                        link_id=link_id,
-                        timestamp_ms=int(r["timestamp_ms"]),
-                        sequence_number=int(r.get("sequence_number", 0)),
-                        subcarrier_count=64,
-                        amplitude=r["amplitude"],
-                        phase=r["phase"],
-                        channel=int(r.get("channel", 1)),
-                        rssi_dbm=int(r.get("rssi_dbm", -50)),
-                    )
-                    link_frames.setdefault(link_id, []).append(frame)
-                except Exception:
-                    continue
-
-    return link_frames
+    from pathlib import Path
+    p = Path(jsonl_path)
+    if p.is_dir():
+        from .hereo_loader import load_real_data as _hereo_load
+        return _hereo_load(p)
+    raise NotImplementedError(
+        "Intel .dat JSONL 형식은 미지원. --hereo-data 옵션으로 Hereo 디렉터리를 지정하세요."
+    )
 
 
 def load_labeled_real_data(
-    path: str | Path,
-    window_frames: int = 300,
+    jsonl_path: str,
+    window_frames: int = 600,
     step_frames: int | None = None,
 ) -> tuple[list, list]:
-    """라벨 포함 frames_all.jsonl → 슬라이딩 윈도우 세션.
+    """Intel .dat JSONL → 라벨링된 세션 (레거시 호환 래퍼).
 
-    label 블록이 섞이는 구간은 제외.
-
-    Args:
-        path: label 필드 포함 JSONL 경로
-        window_frames: 세션 윈도우 크기 (프레임)
-        step_frames: 슬라이딩 스텝 (None → window_frames // 2)
-
-    Returns:
-        (sessions, labels) where each session = list[CSIFrame]
+    jsonl_path가 디렉터리이면 Hereo JSONL 형식으로 위임.
     """
-    import json
-    from collections import Counter as _Counter
-    from pathlib import Path as _Path
-
-    try:
-        from ml.datasets.schema_input import CSIFrame
-    except ImportError:
-        import sys
-        sys.path.insert(0, str(_Path(__file__).parents[2]))
-        from ml.datasets.schema_input import CSIFrame
-
-    if step_frames is None:
-        step_frames = window_frames // 2
-
-    rows: list[dict] = []
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                r = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if (r.get("subcarrier_count") == 64
-                    and len(r.get("amplitude", [])) == 64
-                    and len(r.get("phase", [])) == 64
-                    and "label" in r):
-                rows.append(r)
-
-    if not rows:
-        return [], []
-
-    # 가장 많은 link_id 선택
-    link_cnt = _Counter(r.get("link_id", "unknown") for r in rows)
-    best_link = link_cnt.most_common(1)[0][0]
-    rows = [r for r in rows if r.get("link_id", "unknown") == best_link]
-    rows.sort(key=lambda r: r["timestamp_ms"])
-
-    sessions: list = []
-    labels: list[int] = []
-    for i in range(0, len(rows) - window_frames + 1, step_frames):
-        chunk = rows[i: i + window_frames]
-        label_set = {r["label"] for r in chunk}
-        if len(label_set) > 1:
-            continue  # 라벨 혼재 구간 제외
-
-        frames = []
-        for r in chunk:
-            try:
-                frames.append(CSIFrame(
-                    building_id=r.get("building_id", "B001"),
-                    household_id=r.get("household_id", "H001"),
-                    node_id=int(r.get("node_id", 1)),
-                    link_id=r.get("link_id", "link"),
-                    timestamp_ms=int(r["timestamp_ms"]),
-                    sequence_number=int(r.get("sequence_number", 0)),
-                    subcarrier_count=64,
-                    amplitude=r["amplitude"],
-                    phase=r["phase"],
-                    channel=int(r.get("channel", 1)),
-                    rssi_dbm=int(r.get("rssi_dbm", -50)),
-                ))
-            except Exception:
-                break
-        else:
-            sessions.append(frames)
-            labels.append(chunk[0]["label"])
-
-    return sessions, labels
+    from pathlib import Path
+    p = Path(jsonl_path)
+    if p.is_dir():
+        from .hereo_loader import load_labeled_hereo_data
+        target_fs = 20.0
+        window_sec = window_frames / target_fs
+        step_sec = (step_frames / target_fs) if step_frames else None
+        return load_labeled_hereo_data(p, window_sec=window_sec, step_sec=step_sec)
+    raise NotImplementedError(
+        "Intel .dat JSONL 형식은 미지원. --hereo-data 옵션으로 Hereo 디렉터리를 지정하세요."
+    )
 
 
 if __name__ == "__main__":

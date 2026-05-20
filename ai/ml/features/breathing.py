@@ -16,11 +16,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from ..datasets.schema_input import CSIFrame
 
-SAMPLE_RATE_HZ   = 1.0
+SAMPLE_RATE_HZ   = 20.0  # ESP32 CSI 실제 샘플링 주파수 (Hz)
 SUBCARRIER_COUNT = 64
 
-# 호흡 주파수 범위
-BREATH_LOW_HZ = 0.15   # Hz — 나이퀴스트(5Hz) 대비 충분한 여유
+# 호흡 주파수 범위 (성인: 9~27 BPM = 0.15~0.45 Hz)
+BREATH_LOW_HZ = 0.15   # Hz
 BREATH_HIGH_HZ = 0.45  # Hz
 
 
@@ -50,7 +50,7 @@ def unwrap_phase(phase: np.ndarray) -> np.ndarray:
 
 def bandpass_filter(
     x: np.ndarray,
-    fs: float = SAMPLE_RATE_HZ,
+    fs: float = SAMPLE_RATE_HZ,  # 실제 샘플링 주파수를 반드시 전달
     low: float = BREATH_LOW_HZ,
     high: float = BREATH_HIGH_HZ,
     order: int = 4,
@@ -87,7 +87,7 @@ def select_sensitive_subcarriers(
     return np.argsort(variances)[::-1][:top_k]
 
 
-def preprocess(frames: list["CSIFrame"]) -> dict[str, np.ndarray]:
+def preprocess(frames: list["CSIFrame"], fs: float = SAMPLE_RATE_HZ) -> dict[str, np.ndarray]:
     """CSIFrame 리스트 전처리 파이프라인.
 
     Returns:
@@ -108,8 +108,8 @@ def preprocess(frames: list["CSIFrame"]) -> dict[str, np.ndarray]:
     phase = unwrap_phase(phase)
 
     # 3. 밴드패스 필터
-    amp_filtered = bandpass_filter(amp)
-    phase_filtered = bandpass_filter(phase)
+    amp_filtered = bandpass_filter(amp, fs=fs)
+    phase_filtered = bandpass_filter(phase, fs=fs)
 
     # 4. 민감 서브캐리어 선택 (위상 기준)
     sensitive_idx = select_sensitive_subcarriers(phase_filtered)
@@ -172,7 +172,7 @@ def extract_fft_features(
 
 def extract_features(
     preprocessed: dict[str, np.ndarray],
-    fs: float = SAMPLE_RATE_HZ,
+    fs: float = SAMPLE_RATE_HZ,  # preprocess() 에 전달한 fs와 동일하게 설정
 ) -> np.ndarray:
     """전처리된 데이터에서 ML용 특징 벡터 추출.
 
