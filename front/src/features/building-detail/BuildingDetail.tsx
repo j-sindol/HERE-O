@@ -1652,6 +1652,14 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
           .map((h) => h.floorPlanZoneId!)
       : undefined
 
+  // zone(집)별 재실 인원 — 층 도면 위 인원 배지용
+  const zonePersonCounts: Record<string, number> = {}
+  for (const h of floor.homes) {
+    if (h.floorPlanZoneId && h.liveState && h.liveState.personCount > 0) {
+      zonePersonCounts[h.floorPlanZoneId] = h.liveState.personCount
+    }
+  }
+
   const homeByZone = new Map(floor.homes.map((h) => [h.floorPlanZoneId, h]))
   const selectedHome = floor.homes.find((h) => h.homeId === selectedHomeId) ?? null
   const homePlan = selectedHome?.homePlanRef ? detail.homePlans[selectedHome.homePlanRef] : null
@@ -1685,6 +1693,7 @@ function FloorView({ floor, detail, mode, selectedHomeId, onSelectHome }: FloorV
               dimmedZoneIds={dimmedZoneIds}
               selectedZoneId={selectedHome?.floorPlanZoneId ?? null}
               onZoneClick={handleZoneClick}
+              zonePersonCounts={zonePersonCounts}
             />
           </div>
         ) : null}
