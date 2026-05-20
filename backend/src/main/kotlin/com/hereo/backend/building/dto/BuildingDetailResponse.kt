@@ -60,6 +60,7 @@ data class BuildingDetailResponse(
     data class ActiveIncidentInfo(
         val incidentId: Long,
         val mode: String,
+        val ignitionHomeId: String,
         val startedAt: OffsetDateTime,
     )
 }

@@ -200,6 +200,7 @@ class BuildingService(
             BuildingDetailResponse.ActiveIncidentInfo(
                 incidentId = it.incidentId!!,
                 mode = it.mode.name,
+                ignitionHomeId = it.originHomeId,
                 startedAt = it.startedAt!!,
             )
         }
