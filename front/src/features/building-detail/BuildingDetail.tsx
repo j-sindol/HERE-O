@@ -53,6 +53,12 @@ const MODE_CLASS: Record<IncidentMode, string> = {
   RESCUE: 'bg-status-critical text-white',
 }
 
+// 화점지(FIRE) / 구조요청(RESCUE) 위치 라벨
+const ORIGIN_LABEL: Record<IncidentMode, string> = {
+  FIRE: '화점',
+  RESCUE: '구조요청',
+}
+
 export function BuildingDetail({ buildingId }: Props) {
   const navigate = useNavigate()
   const { refresh } = useBuildingDetail(buildingId)
@@ -95,12 +101,33 @@ export function BuildingDetail({ buildingId }: Props) {
 
   const { activeIncident } = detail
 
+  // 화점지/구조요청 위치 — ignitionHomeId 로 층/호실 역추적
+  const ignitionInfo =
+    isMonitoring && activeIncident?.ignitionHomeId
+      ? (() => {
+          for (const f of detail.floors) {
+            const h = f.homes.find((x) => x.homeId === activeIncident.ignitionHomeId)
+            if (h) return { floorNumber: f.floorNumber, homeNumber: h.homeNumber, mode: activeIncident.mode }
+          }
+          return null
+        })()
+      : null
+
   return (
     <div className="flex flex-1 flex-col p-6">
       {/* Header */}
       <div className="mb-6 flex items-start gap-3">
         <div className="flex flex-1 flex-col gap-0.5">
-          <h2 className="text-2xl font-semibold text-text-primary">{detail.name}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-2xl font-semibold text-text-primary">{detail.name}</h2>
+            {ignitionInfo && (
+              <span
+                className={`rounded px-2 py-0.5 text-md font-bold ${MODE_CLASS[ignitionInfo.mode]}`}
+              >
+                {ORIGIN_LABEL[ignitionInfo.mode]} {ignitionInfo.floorNumber}층 {ignitionInfo.homeNumber}
+              </span>
+            )}
+          </div>
           <span className="text-base text-text-secondary">{detail.address}</span>
         </div>
         <div className="flex flex-shrink-0 items-center gap-2">
@@ -1588,23 +1615,34 @@ function MonitoringView({ detail, mode }: MonitoringViewProps) {
       <div className="flex flex-wrap gap-1">
         {[...detail.floors]
           .sort((a, b) => b.floorNumber - a.floorNumber)
-          .map((f) => (
-            <button
-              key={f.floorNumber}
-              type="button"
-              onClick={() => {
-                setSelectedFloor(f.floorNumber)
-                setSelectedHomeId(null)
-              }}
-              className={`rounded px-3 py-1 text-lg font-semibold transition ${
-                f.floorNumber === selectedFloor
-                  ? 'bg-action-secondary/15 text-action-secondary'
-                  : 'text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              {f.floorNumber}층
-            </button>
-          ))}
+          .map((f) => {
+            const hasOccupant = f.homes.some(
+              (h) => h.liveState && h.liveState.personCount > 0,
+            )
+            return (
+              <button
+                key={f.floorNumber}
+                type="button"
+                onClick={() => {
+                  setSelectedFloor(f.floorNumber)
+                  setSelectedHomeId(null)
+                }}
+                className={`flex items-center gap-1 rounded px-3 py-1 text-lg font-semibold transition ${
+                  f.floorNumber === selectedFloor
+                    ? 'bg-action-secondary/15 text-action-secondary'
+                    : 'text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                {f.floorNumber}층
+                {hasOccupant && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-status-fire"
+                    title="재실자 감지"
+                  />
+                )}
+              </button>
+            )
+          })}
       </div>
 
       {floor && (
