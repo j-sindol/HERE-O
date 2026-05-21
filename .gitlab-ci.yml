@@ -186,6 +186,9 @@ deploy-ecs:
         -e "s|__ACTIVEMQ_PASSWORD__|$ACTIVEMQ_PASSWORD|g" \
         -e "s|__AWS_ACCESS_KEY__|$AWS_ACCESS_KEY_ID|g" \
         -e "s|__AWS_SECRET_KEY__|$AWS_SECRET_ACCESS_KEY|g" \
+        -e "s|__IOT_CERT_B64__|$IOT_CERT_B64|g" \
+        -e "s|__IOT_KEY_B64__|$IOT_KEY_B64|g" \
+        -e "s|__IOT_CA_B64__|$IOT_CA_B64|g" \
         infra/ecs-task-def.json > /tmp/ecs-task-def-filled.json
 
     # Task Definition 등록
