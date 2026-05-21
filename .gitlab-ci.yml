@@ -143,7 +143,11 @@ build-backend-cloud:
       if ! which aws > /dev/null 2>&1; then
         curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
         python3 -c "import zipfile; zipfile.ZipFile('/tmp/awscliv2.zip').extractall('/tmp')"
+        find /tmp/aws -type f -name "*.py" -o -type f -name "aws" -o -type f -name "install" | xargs chmod u+x 2>/dev/null || true
+        chmod -R u+x /tmp/aws/dist/ 2>/dev/null || true
         bash /tmp/aws/install --install-dir $HOME/.local/aws-cli --bin-dir $HOME/.local/bin --update
+        chmod u+x $HOME/.local/bin/aws 2>/dev/null || true
+        chmod -R u+x $HOME/.local/aws-cli/ 2>/dev/null || true
         rm -rf /tmp/awscliv2.zip /tmp/aws
         export PATH=$HOME/.local/bin:$PATH
       fi
