@@ -138,10 +138,14 @@ build-backend-cloud:
     name: cloud
   script:
     # AWS CLI 설치 (없을 경우)
-    - which aws || (curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
-        && unzip -q /tmp/awscliv2.zip -d /tmp
-        && sudo /tmp/aws/install --update
-        && rm -rf /tmp/awscliv2.zip /tmp/aws)
+    - |
+      if ! which aws > /dev/null 2>&1; then
+        which unzip || sudo apt-get install -y unzip
+        curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        sudo /tmp/aws/install --update
+        rm -rf /tmp/awscliv2.zip /tmp/aws
+      fi
 
     # ECR 로그인
     - aws ecr get-login-password --region $AWS_DEFAULT_REGION
@@ -164,10 +168,14 @@ deploy-ecs:
     name: cloud
   script:
     # AWS CLI 설치 (없을 경우)
-    - which aws || (curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
-        && unzip -q /tmp/awscliv2.zip -d /tmp
-        && sudo /tmp/aws/install --update
-        && rm -rf /tmp/awscliv2.zip /tmp/aws)
+    - |
+      if ! which aws > /dev/null 2>&1; then
+        which unzip || sudo apt-get install -y unzip
+        curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        unzip -q /tmp/awscliv2.zip -d /tmp
+        sudo /tmp/aws/install --update
+        rm -rf /tmp/awscliv2.zip /tmp/aws
+      fi
 
     # task-def 템플릿의 __PLACEHOLDER__ 를 CI 변수로 치환
     - |
