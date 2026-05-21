@@ -6,6 +6,11 @@ variables:
   BACKEND_IMAGE: $DOCKER_HUB_USER/hereo-backend
   FRONTEND_IMAGE: $DOCKER_HUB_USER/hereo-frontend
   VITE_USE_MOCK: "false"   # GitLab CI/CD Variables에서 "true"로 override 가능
+  ECR_REGISTRY: "708789309353.dkr.ecr.ap-northeast-2.amazonaws.com"
+  ECR_REPO: "hereo-backend"
+  ECS_CLUSTER: "hereo-cloud-ecs"
+  ECS_SERVICE: "hereo-cloud-backend"
+  ECS_TASK_FAMILY: "hereo-cloud-backend"
 
 # ─── Build Backend ────────────────────────────────────────────────────────────
 build-backend:
@@ -117,3 +122,86 @@ deploy:
   environment:
     name: production
     url: https://$EC2_HOST
+
+# ════════════════════════════════════════════════════════════════════════════════
+# Cloud 파이프라인 — ECR push + ECS 배포 (infra/* 브랜치)
+# GitLab CI Variables (scope: cloud) 필요:
+#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_DEFAULT_REGION
+#   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD
+#   REDIS_HOST, MONGO_HOST, MONGO_USER, MONGO_PASSWORD, MONGO_DB
+#   ACTIVEMQ_HOST, ACTIVEMQ_USER, ACTIVEMQ_PASSWORD
+# ════════════════════════════════════════════════════════════════════════════════
+
+build-backend-cloud:
+  stage: build
+  environment:
+    name: cloud
+  script:
+    # AWS CLI 설치 (없을 경우)
+    - which aws || (curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        && unzip -q /tmp/awscliv2.zip -d /tmp
+        && sudo /tmp/aws/install --update
+        && rm -rf /tmp/awscliv2.zip /tmp/aws)
+
+    # ECR 로그인
+    - aws ecr get-login-password --region $AWS_DEFAULT_REGION
+        | docker login --username AWS --password-stdin $ECR_REGISTRY
+
+    # 이미지 빌드 및 태그
+    - docker build -t $ECR_REGISTRY/$ECR_REPO:$CI_COMMIT_SHORT_SHA ./backend
+    - docker tag $ECR_REGISTRY/$ECR_REPO:$CI_COMMIT_SHORT_SHA $ECR_REGISTRY/$ECR_REPO:latest
+
+    # ECR push
+    - docker push $ECR_REGISTRY/$ECR_REPO:$CI_COMMIT_SHORT_SHA
+    - docker push $ECR_REGISTRY/$ECR_REPO:latest
+
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^infra\//
+
+deploy-ecs:
+  stage: deploy
+  environment:
+    name: cloud
+  script:
+    # AWS CLI 설치 (없을 경우)
+    - which aws || (curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+        && unzip -q /tmp/awscliv2.zip -d /tmp
+        && sudo /tmp/aws/install --update
+        && rm -rf /tmp/awscliv2.zip /tmp/aws)
+
+    # task-def 템플릿의 __PLACEHOLDER__ 를 CI 변수로 치환
+    - |
+      sed \
+        -e "s|__IMAGE_TAG__|$CI_COMMIT_SHORT_SHA|g" \
+        -e "s|__POSTGRES_DB__|$POSTGRES_DB|g" \
+        -e "s|__POSTGRES_USER__|$POSTGRES_USER|g" \
+        -e "s|__POSTGRES_PASSWORD__|$POSTGRES_PASSWORD|g" \
+        -e "s|__REDIS_HOST__|$REDIS_HOST|g" \
+        -e "s|__MONGO_HOST__|$MONGO_HOST|g" \
+        -e "s|__MONGO_USER__|$MONGO_USER|g" \
+        -e "s|__MONGO_PASSWORD__|$MONGO_PASSWORD|g" \
+        -e "s|__MONGO_DB__|$MONGO_DB|g" \
+        -e "s|__ACTIVEMQ_HOST__|$ACTIVEMQ_HOST|g" \
+        -e "s|__ACTIVEMQ_USER__|$ACTIVEMQ_USER|g" \
+        -e "s|__ACTIVEMQ_PASSWORD__|$ACTIVEMQ_PASSWORD|g" \
+        -e "s|__AWS_ACCESS_KEY__|$AWS_ACCESS_KEY_ID|g" \
+        -e "s|__AWS_SECRET_KEY__|$AWS_SECRET_ACCESS_KEY|g" \
+        infra/ecs-task-def.json > /tmp/ecs-task-def-filled.json
+
+    # Task Definition 등록
+    - aws ecs register-task-definition
+        --cli-input-json file:///tmp/ecs-task-def-filled.json
+        --region $AWS_DEFAULT_REGION
+
+    # ECS 서비스 업데이트 (서비스 미존재 시 스킵)
+    - |
+      aws ecs update-service \
+        --cluster $ECS_CLUSTER \
+        --service $ECS_SERVICE \
+        --task-definition $ECS_TASK_FAMILY \
+        --force-new-deployment \
+        --region $AWS_DEFAULT_REGION \
+      || echo "ECS 서비스 미존재 — Task Definition만 등록됨 (서비스는 수동 생성 필요)"
+
+  rules:
+    - if: $CI_COMMIT_BRANCH =~ /^infra\//

@@ -1,0 +1,63 @@
+{
+  "family": "hereo-cloud-backend",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::708789309353:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::708789309353:role/hereo-cloud-task-role",
+  "containerDefinitions": [
+    {
+      "name": "hereo-backend",
+      "image": "708789309353.dkr.ecr.ap-northeast-2.amazonaws.com/hereo-backend:__IMAGE_TAG__",
+      "essential": true,
+      "portMappings": [
+        { "containerPort": 8080, "protocol": "tcp" }
+      ],
+      "environment": [
+        { "name": "SPRING_PROFILES_ACTIVE",  "value": "cloud" },
+        { "name": "POSTGRES_HOST",           "value": "hereo-cloud-rds-v1.cjgymy4qo1nx.ap-northeast-2.rds.amazonaws.com" },
+        { "name": "POSTGRES_PORT",           "value": "5432" },
+        { "name": "POSTGRES_DB",             "value": "__POSTGRES_DB__" },
+        { "name": "POSTGRES_USER",           "value": "__POSTGRES_USER__" },
+        { "name": "POSTGRES_PASSWORD",       "value": "__POSTGRES_PASSWORD__" },
+        { "name": "REDIS_HOST",              "value": "__REDIS_HOST__" },
+        { "name": "REDIS_PORT",              "value": "6379" },
+        { "name": "MONGO_HOST",              "value": "__MONGO_HOST__" },
+        { "name": "MONGO_PORT",              "value": "27017" },
+        { "name": "MONGO_USER",              "value": "__MONGO_USER__" },
+        { "name": "MONGO_PASSWORD",          "value": "__MONGO_PASSWORD__" },
+        { "name": "MONGO_DB",                "value": "__MONGO_DB__" },
+        { "name": "ACTIVEMQ_HOST",           "value": "__ACTIVEMQ_HOST__" },
+        { "name": "ACTIVEMQ_PORT",           "value": "61617" },
+        { "name": "ACTIVEMQ_USER",           "value": "__ACTIVEMQ_USER__" },
+        { "name": "ACTIVEMQ_PASSWORD",       "value": "__ACTIVEMQ_PASSWORD__" },
+        { "name": "MQTT_HOST",               "value": "k14a206.p.ssafy.io" },
+        { "name": "MQTT_PORT",               "value": "1883" },
+        { "name": "MQTT_CLIENT_ID",          "value": "hereo-backend-cloud" },
+        { "name": "MQTT_USER",               "value": "" },
+        { "name": "MQTT_PASSWORD",           "value": "" },
+        { "name": "AWS_REGION",              "value": "ap-northeast-2" },
+        { "name": "AWS_ACCESS_KEY",          "value": "__AWS_ACCESS_KEY__" },
+        { "name": "AWS_SECRET_KEY",          "value": "__AWS_SECRET_KEY__" },
+        { "name": "AWS_S3_BUCKET",           "value": "hereo-floor-plans-708789309353-ap-northeast-2-an" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/hereo-cloud-backend",
+          "awslogs-region": "ap-northeast-2",
+          "awslogs-stream-prefix": "ecs",
+          "awslogs-create-group": "true"
+        }
+      },
+      "healthCheck": {
+        "command": ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 60
+      }
+    }
+  ]
+}

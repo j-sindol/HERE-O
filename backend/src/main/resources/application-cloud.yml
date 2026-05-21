@@ -24,12 +24,16 @@ spring:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
       timeout: 2000ms
-  rabbitmq:
-    host: ${RABBITMQ_HOST}
-    port: ${RABBITMQ_PORT:5672}
-    virtual-host: ${RABBITMQ_VHOST:/}
-    username: ${RABBITMQ_USER}
-    password: ${RABBITMQ_PASSWORD}
+      ssl:
+        enabled: true
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
+
+activemq:
+  broker-url: ssl://${ACTIVEMQ_HOST}:${ACTIVEMQ_PORT:61617}
+  user: ${ACTIVEMQ_USER}
+  password: ${ACTIVEMQ_PASSWORD}
 
 aws:
   region: ${AWS_REGION}
