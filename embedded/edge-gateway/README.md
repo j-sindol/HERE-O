@@ -53,7 +53,54 @@ python src/main.py
 | `scripts/test_mqtt_publish.py` | MQTT 송신 점검 |
 | `scripts/auto_baseline_loop.py` | Baseline 반복 수집 |
 
-## 6. 담당자
+## 6. Payload 예시
+
+### 6.1 Occupancy 업링크 예시
+
+Topic 예시: `home/{homeId}/occupancy`
+
+```json
+{
+  "homeId": 101,
+  "txMac": "24:6f:28:aa:bb:cc",
+  "rxMac": "24:6f:28:11:22:33",
+  "timestamp": "2026-05-21T09:10:00+09:00",
+  "personCount": 2,
+  "locationZone": "living_room",
+  "status": "NORMAL"
+}
+```
+
+### 6.2 Fire 이벤트 예시
+
+Topic 예시: `home/{homeId}/firealarm`
+
+```json
+{
+  "homeId": 101,
+  "nodeMac": "f4:12:fa:de:ad:be",
+  "temperatureC": 73.4,
+  "gasPpm": 640,
+  "detectedAt": "2026-05-21T09:10:03+09:00",
+  "level": "CRITICAL"
+}
+```
+
+### 6.3 제어 명령 예시
+
+Topic 예시: `control/{homeId}/system`
+
+```json
+{
+  "command": "START_SCAN",
+  "target": "ALL",
+  "requestedAt": "2026-05-21T09:11:00+09:00"
+}
+```
+
+세부 계약은 `docs/protocols/device-device-spec.md`, `docs/protocols/device-server-spec.md` 기준.
+
+## 7. 담당자
 
 | 이름 | 담당 |
 |---|---|

@@ -41,11 +41,3 @@ idf.py -p <PORT> flash monitor
 - NVS 기반 baseline 저장/복원
 - 역할 제어 컴포넌트 분리로 유지보수성 확보
 
-## 5. 담당자
-
-| 이름 | 담당 |
-|---|---|
-| 박수민 | Occupancy 임베디드 메인 |
-| 장유진 | Embedded 연계 및 OCR Fusion 일부 인터페이스 |
-| 이준영 | AI/Embedded 연결 및 검증 |
-| 이경민 | 초기 테스트 |

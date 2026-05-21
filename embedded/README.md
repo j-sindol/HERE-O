@@ -33,23 +33,54 @@ embedded/
 | 수집/전달 파이프라인 | UDP CSI 수집 → 전처리 → MQTT 업링크 경로 정리 |
 | Baseline 수집 | Baseline 모드에서 세션 단위 원시 CSI 기록 및 업로드 지원 |
 
-## 4. 담당자
+## 4. 프로토콜/통신 구조
+
+### 4.1 Device-Device (ESP ↔ Gateway)
+
+- 전송 매체: UDP Broadcast/Unicast
+- 핵심 목적: 노드 discovery, CSI 프레임 업링크, 역할 제어 연동
+- 기본 참조 포트: `9000`, `5001` (운영 설정 기준)
+- 참조 문서: `docs/protocols/device-device-spec.md`
+
+### 4.2 Device-Server (Gateway/Fire Node ↔ Backend)
+
+- 전송 매체: MQTT, WebSocket(STOMP), REST
+- 핵심 목적: 점유 상태/화재 이벤트 전달, 제어 명령 수신, 관제 실시간 반영
+- 브로커 경로: Mosquitto(MQTT), RabbitMQ(STOMP/RMQ 연계)
+- 참조 문서: `docs/protocols/device-server-spec.md`
+
+### 4.3 메시지 흐름 요약
+
+```text
+Occupancy TX/RX -> (UDP CSI) -> Edge Gateway
+Edge Gateway -> (MQTT) -> Backend
+Fire Node -> (UDP/MQTT 경유) -> Backend Incident
+Backend -> (STOMP/WebSocket) -> Front 관제 UI
+```
+
+## 5. HW 다이어그램
+
+![Embedded HW Diagram](docs/hw-diagram.png)
+
+- 상세 설명 문서: `embedded/docs/hw-diagram.md`
+
+## 6. 담당자
 
 | 이름 | 담당 |
 |---|---|
-| 박수민 | Embedded 메인, Edge Gateway |
-| 장유진 | Embedded, OCR Fusion 일부 연계 |
-| 이준영 | AI/Embedded 연계 |
-| 이경민 | AI/Embedded 초기 테스트 |
+| 박수민 | fire-detect-node 및 데이터 전송 파이프라인 구축, 회로 납땜 및 onShape |
+| 장유진 | edge-gateway 통신 및 esp 안정화 로직 구현, occupancy-node 페어링 및 raw csi 전송 로직, 회로 구성 |
+| 이준영 | 회로 구성 및 납땜, baseline learning 안정성 향상을 위한 통신 안정화 |
+| 이경민 | 회로 납땜 및 ESP 세팅 및 초기 테스트 진행 |
 
-## 5. 빠른 시작
+## 7. 빠른 시작
 
 1. 온보딩 문서 확인: [docs/setup-notes.md](docs/setup-notes.md)
 2. Gateway 실행: [edge-gateway/README.md](edge-gateway/README.md)
 3. Occupancy 노드 빌드/플래시: [occupancy-node/README.md](occupancy-node/README.md)
 4. Fire 노드 빌드/플래시: [fire-detection-node/README.md](fire-detection-node/README.md)
 
-## 6. 관련 명세
+## 8. 관련 명세
 
 - Device-Device: `docs/protocols/device-device-spec.md`
 - Device-Server: `docs/protocols/device-server-spec.md`
