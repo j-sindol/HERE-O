@@ -3,9 +3,11 @@ package com.hereo.backend.floorplan.messaging
 import org.slf4j.LoggerFactory
 import org.springframework.amqp.AmqpRejectAndDontRequeueException
 import org.springframework.amqp.rabbit.annotation.RabbitListener
+import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
 
 @Component
+@Profile("!cloud")
 class OcrResultConsumer(
     private val ocrResultService: OcrResultService,
 ) {
