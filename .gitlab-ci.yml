@@ -137,14 +137,15 @@ build-backend-cloud:
   environment:
     name: cloud
   script:
-    # AWS CLI 설치 (없을 경우)
+    # AWS CLI 설치 (없을 경우 — sudo 없이 로컬 설치)
+    - export PATH=$HOME/.local/bin:$PATH
     - |
       if ! which aws > /dev/null 2>&1; then
-        which unzip || sudo apt-get install -y unzip
         curl -s "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
-        unzip -q /tmp/awscliv2.zip -d /tmp
-        sudo /tmp/aws/install --update
+        python3 -c "import zipfile; zipfile.ZipFile('/tmp/awscliv2.zip').extractall('/tmp')"
+        /tmp/aws/install --install-dir $HOME/.local/aws-cli --bin-dir $HOME/.local/bin --update
         rm -rf /tmp/awscliv2.zip /tmp/aws
+        export PATH=$HOME/.local/bin:$PATH
       fi
 
     # ECR 로그인
