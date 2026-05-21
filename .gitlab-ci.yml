@@ -156,7 +156,7 @@ build-backend-cloud:
     - docker push $ECR_REGISTRY/$ECR_REPO:latest
 
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^infra\//
+    - if: $CI_COMMIT_BRANCH == "infra/base"
 
 deploy-ecs:
   stage: deploy
@@ -204,4 +204,4 @@ deploy-ecs:
       || echo "ECS 서비스 미존재 — Task Definition만 등록됨 (서비스는 수동 생성 필요)"
 
   rules:
-    - if: $CI_COMMIT_BRANCH =~ /^infra\//
+    - if: $CI_COMMIT_BRANCH == "infra/base"
