@@ -1,10 +1,6 @@
 package com.hereo.backend.config
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.PropertyNamingStrategies
-import com.fasterxml.jackson.databind.SerializationFeature
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import org.springframework.amqp.core.Binding
 import org.springframework.amqp.core.BindingBuilder
 import org.springframework.amqp.core.DirectExchange
@@ -17,30 +13,11 @@ import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.context.annotation.Primary
 import org.springframework.context.annotation.Profile
 
 @Configuration
 @Profile("!cloud")
 class RabbitMqConfiguration {
-
-    @Bean
-    fun rabbitObjectMapper(): ObjectMapper = ObjectMapper()
-        .registerKotlinModule()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
-
-    /**
-     * MongoDB 문서 변환용 ObjectMapper. RabbitMQ 와 분리된 이유: mongo 인덱스가 camelCase 로 정의되어
-     * 있어 snake_case naming strategy 를 적용하면 안 됨.
-     * @Primary: REST/WebSocket auto-configuration 이 기본 ObjectMapper 를 필요로 할 때 camelCase 가 적합.
-     */
-    @Bean @Primary
-    fun mongoObjectMapper(): ObjectMapper = ObjectMapper()
-        .registerKotlinModule()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
 
     @Bean
     fun jackson2JsonMessageConverter(
