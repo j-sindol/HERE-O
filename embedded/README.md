@@ -1,91 +1,102 @@
-# EMB — Embedded & Edge Gateway
+<div align="center">
 
-화재·긴급 구조 상황에서 건물 내 재실 여부·위치·생존 징후를 감지하는 임베디드 시스템.
+# 📡 HERE:O — Embedded & Edge
 
-## Related Docs
+**실내 점유 추정 · 화재 이벤트 감지 · 엣지 수집/전달**
 
-- `../docs/esp-flash-test-guide.md`
-  - ESP32-S3 / ESP32-C3 빌드, 플래시, 모니터, 기본 테스트 절차
-- `../docs/device-device-spec.md`
-  - occupancy node와 edge gateway 사이의 D2D 통신 명세
-- `../docs/device-server-spec.md`
-  - gateway / fire node와 서버 사이의 MQTT, WebSocket 통신 명세
+화재·긴급 구조 상황에서 건물 내 재실 여부·위치·생존 징후를 감지하는 임베디드/엣지 시스템.
 
----
+<br/>
 
-## 폴더 구조
+![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.x-E7352C?style=flat-square&logo=espressif&logoColor=white)
+![ESP32-S3](https://img.shields.io/badge/ESP32--S3-Occupancy-000000?style=flat-square&logo=espressif&logoColor=white)
+![ESP32-C3](https://img.shields.io/badge/ESP32--C3-Fire-000000?style=flat-square&logo=espressif&logoColor=white)
+![Raspberry Pi](https://img.shields.io/badge/Raspberry_Pi-Gateway-A22846?style=flat-square&logo=raspberrypi&logoColor=white)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)
 
-```
-EMB/
-├── occupancy-node/              # ESP32-S3: WiFi CSI 기반 재실 감지 노드
-│   ├── tx/                      # 신호 송신 노드 펌웨어
-│   │   └── src/
-│   │       ├── signal-transmitter/  # WiFi 패킷 주기적 송신
-│   │       ├── node-sync/           # seq_num 생성·관리
-│   │       └── config/
-│   ├── rx/                      # CSI 수신·측정 노드 펌웨어
-│   │   └── src/
-│   │       ├── csi-measurement/     # CSI 수집·진폭·위상 처리
-│   │       ├── baseline-storage/    # 평시 베이스라인 NVS 저장·로드
-│   │       ├── node-sync/           # 802.11 헤더 기반 패킷 정렬
-│   │       ├── data-uplink/         # UDP로 Raspberry Pi 전송
-│   │       └── config/
-│   └── shared/                  # tx·rx 공통 설정
-│       └── config/
-│
-├── fire-detection-node/         # ESP32-C3: 온도·가스 센서 기반 화재 감지 노드
-│   └── src/
-│       ├── env-sensing/
-│       │   ├── ds18b20/             # 온도 센서 드라이버 (OneWire)
-│       │   └── mq2/                 # 가스·연기 센서 드라이버 (ADC)
-│       ├── fire-detection/          # 임계값 기반 화재 이벤트 판단
-│       ├── event-uplink/            # 화재 이벤트 UDP 즉시 전송
-│       └── config/
-│
-├── edge-gateway/                # Raspberry Pi: 데이터 수집·전처리·서버 전달
-│   └── src/
-│       ├── node-data-collector/     # ESP32 노드 UDP 수신·파싱
-│       ├── csi-preprocessor/        # 패킷 정렬 및 1차 전처리
-│       ├── server-uplink/           # MQTT로 EC2 서버 전송
-│       ├── offline-buffer/          # 네트워크 단절 시 로컬 버퍼링
-│       ├── edge-inference/          # Edge AI 추론 실행
-│       └── config/
-│
-├── shared/                      # 노드·게이트웨이 간 공통 패킷 포맷·프로토콜 정의
-│   └── protocol/
-├── docs/                        # 하드웨어 배선도·설치·배포 가이드
-└── .gitignore
-```
+</div>
 
 ---
 
-## 구성 요소 요약
+## 📂 1. Directory Structure
 
-| 구성 요소 | 하드웨어 | 핵심 역할 |
+```text
+embedded/
+├── edge-gateway/         # Raspberry Pi 게이트웨이 (Python)
+├── occupancy-node/       # ESP32-S3 점유 추정 노드 (TX/RX)
+├── fire-detection-node/  # ESP32-C3 화재 감지 노드
+├── shared/               # 공통 문서/유틸
+└── docs/                 # 하드웨어/온보딩 문서
+```
+
+## 🧩 2. 구성 요소 역할
+
+| 폴더 | 하드웨어/런타임 | 역할 |
 |---|---|---|
-| `occupancy-node/tx` | ESP32-S3 | WiFi 패킷 송신 → CSI 측정 환경 생성 |
-| `occupancy-node/rx` | ESP32-S3 | CSI 수집·처리 → 재실 여부 판단 → UDP 전송 |
-| `fire-detection-node` | ESP32-C3 | 온도·가스 수집 → 화재 이벤트 즉시 전송 |
-| `edge-gateway` | Raspberry Pi | ESP 노드 수집·정렬·Edge AI → MQTT 서버 전달 |
+| `edge-gateway` | Raspberry Pi, Python 3.11+ | ESP UDP 수집, 노드 페어링, 상태 추적, MQTT/WS 업링크 |
+| `occupancy-node` | ESP32-S3, ESP-IDF | TX/RX 역할 전환 기반 CSI 수집 및 점유 추정 입력 생성 |
+| `fire-detection-node` | ESP32-C3, ESP-IDF | 온도/가스 센서 기반 화재 이벤트 감지 및 전송 |
+| `docs` | 문서 | 하드웨어 구성도, 온보딩 절차 |
 
-> `occupancy-node`와 `fire-detection-node`는 독립 MCU로 분리되어 서로 간섭 없이 동작한다.
+## 🛠 3. 임베디드 진행 내용
 
----
+| 항목 | 진행 내용 |
+|---|---|
+| 네트워크 분리 | `wlan0`(ESP AP) / `eth0`(백엔드 통신) 분리 운영 |
+| 페어링 모델 | `esp_num` 기준 1회 등록 후 재부팅/역할 전환에도 매핑 유지 |
+| 역할 전환 안정화 | TX 이탈 시 RX 승격 및 복귀 제어 로직 정비 |
+| 수집/전달 파이프라인 | UDP CSI 수집 → 전처리 → MQTT 업링크 경로 정리 |
+| Baseline 수집 | Baseline 모드에서 세션 단위 원시 CSI 기록 및 업로드 지원 |
 
-## 통신 흐름
+## 🔌 4. 프로토콜/통신 구조
 
+### 4.1 Device-Device (ESP ↔ Gateway)
+
+- 전송 매체: UDP Broadcast/Unicast
+- 핵심 목적: 노드 discovery, CSI 프레임 업링크, 역할 제어 연동
+- 기본 참조 포트: `9000`, `5001` (운영 설정 기준)
+- 참조 문서: [../docs/protocols/device-device-spec.md](../docs/protocols/device-device-spec.md)
+
+### 4.2 Device-Server (Gateway/Fire Node ↔ Backend)
+
+- 전송 매체: MQTT, WebSocket(STOMP), REST
+- 핵심 목적: 점유 상태/화재 이벤트 전달, 제어 명령 수신, 관제 실시간 반영
+- 브로커 경로: Mosquitto(MQTT), RabbitMQ(STOMP/RMQ 연계)
+- 참조 문서: [../docs/protocols/device-server-spec.md](../docs/protocols/device-server-spec.md)
+
+### 4.3 메시지 흐름 요약
+
+```text
+Occupancy TX/RX -> (UDP CSI) -> Edge Gateway
+Edge Gateway -> (MQTT) -> Backend
+Fire Node -> (UDP/MQTT 경유) -> Backend Incident
+Backend -> (STOMP/WebSocket) -> Front 관제 UI
 ```
-ESP32-S3 tx ──(WiFi CSI)──▶ ESP32-S3 rx ──┐
-                                            ├──(UDP)──▶ Raspberry Pi ──(MQTT)──▶ EC2 서버
-ESP32-C3 (Fire Event) ─────────────────────┘
-```
 
----
+## 🖼 5. HW 다이어그램
 
-## 개발 환경
+![Embedded HW Diagram](docs/hw-diagram.png)
 
-| 구성 요소 | 언어 | 빌드 도구 |
-|---|---|---|
-| occupancy-node (tx/rx) | C/C++ | ESP-IDF v5.x, PlatformIO |
-| fire-detection-node | C/C++ | ESP-IDF v5.x, PlatformIO |
-| edge-gateway | Python 3.11+ | pip |
+- 상세 설명 문서: [docs/hw-diagram.md](docs/hw-diagram.md)
+
+## 🚀 6. 빠른 시작
+
+1. 온보딩 문서 확인: [docs/setup-notes.md](docs/setup-notes.md)
+2. Gateway 실행: [edge-gateway/README.md](edge-gateway/README.md)
+3. Occupancy 노드 빌드/플래시: [occupancy-node/README.md](occupancy-node/README.md)
+4. Fire 노드 빌드/플래시: [fire-detection-node/README.md](fire-detection-node/README.md)
+
+## 🔗 7. 관련 명세
+
+- Device-Device: [../docs/protocols/device-device-spec.md](../docs/protocols/device-device-spec.md)
+- Device-Server: [../docs/protocols/device-server-spec.md](../docs/protocols/device-server-spec.md)
+- ESP 플래시 가이드: [../docs/guides/esp-flash-test-guide.md](../docs/guides/esp-flash-test-guide.md)
+
+## 👥 8. 담당자
+
+| 이름 | 담당 |
+|---|---|
+| 박수민 | fire-detect-node 및 데이터 전송 파이프라인 구축, 회로 납땜 및 onShape |
+| 장유진 | edge-gateway 통신 및 esp 안정화 로직 구현, occupancy-node 페어링 및 raw csi 전송 로직, 회로 구성 |
+| 이준영 | 회로 구성 및 납땜, baseline learning 안정성 향상을 위한 통신 안정화 |
+| 이경민 | 회로 납땜 및 ESP 세팅 및 초기 테스트 진행 |
