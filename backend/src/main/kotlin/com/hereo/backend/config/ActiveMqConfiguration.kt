@@ -41,6 +41,10 @@ class ActiveMqConfiguration {
             // Amazon MQ는 정식 CA 서명 인증서 사용 → 기본 JVM trust store로 검증 가능
         }
 
+    // RabbitMqConfiguration이 cloud 프로파일에서 비활성화되므로 여기서 대신 선언
+    @Bean @org.springframework.context.annotation.Primary
+    fun mongoObjectMapper(): ObjectMapper = ObjectMapper()
+
     @Bean("activeMqObjectMapper")
     fun activeMqObjectMapper(): ObjectMapper = ObjectMapper()
         .registerKotlinModule()
