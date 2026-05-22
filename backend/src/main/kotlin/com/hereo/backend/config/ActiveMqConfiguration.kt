@@ -6,7 +6,7 @@ import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import jakarta.jms.Session
-import org.apache.activemq.ActiveMQSslConnectionFactory
+import org.apache.activemq.ActiveMQConnectionFactory
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
@@ -34,8 +34,8 @@ class ActiveMqConfiguration {
     private lateinit var password: String
 
     @Bean("activeMqConnectionFactory")
-    fun activeMqConnectionFactory(): ActiveMQSslConnectionFactory =
-        ActiveMQSslConnectionFactory(brokerUrl).apply {
+    fun activeMqConnectionFactory(): ActiveMQConnectionFactory =
+        ActiveMQConnectionFactory(brokerUrl).apply {
             userName = user
             this.password = password
             // Amazon MQ는 정식 CA 서명 인증서 사용 → 기본 JVM trust store로 검증 가능
@@ -59,7 +59,7 @@ class ActiveMqConfiguration {
 
     @Bean
     fun jmsTemplate(
-        @Qualifier("activeMqConnectionFactory") connectionFactory: ActiveMQSslConnectionFactory,
+        @Qualifier("activeMqConnectionFactory") connectionFactory: ActiveMQConnectionFactory,
         @Qualifier("activeMqMessageConverter") converter: MessageConverter,
     ): JmsTemplate = JmsTemplate(connectionFactory).apply {
         messageConverter = converter
@@ -68,7 +68,7 @@ class ActiveMqConfiguration {
 
     @Bean("jmsListenerContainerFactory")
     fun jmsListenerContainerFactory(
-        @Qualifier("activeMqConnectionFactory") connectionFactory: ActiveMQSslConnectionFactory,
+        @Qualifier("activeMqConnectionFactory") connectionFactory: ActiveMQConnectionFactory,
         @Qualifier("activeMqMessageConverter") converter: MessageConverter,
     ): DefaultJmsListenerContainerFactory = DefaultJmsListenerContainerFactory().apply {
         setConnectionFactory(connectionFactory)
