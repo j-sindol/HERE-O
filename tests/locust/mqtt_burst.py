@@ -22,22 +22,32 @@ MQTT 부하 테스트 — 화재 발생 시나리오 시뮬레이션
 사전 조건:
   - 각 테스트 빌딩에 ACTIVE incident 생성 필요 (setup_incidents.sh 참고)
   - pip install locust paho-mqtt
+  - IoT Core 인증서 파일 필요:
+      docs-private/infra/iot-certs/rpi-cert.pem
+      docs-private/infra/iot-certs/rpi-private.key
+      docs-private/infra/iot-certs/AmazonRootCA1.pem
 
-실행 예시:
+실행 예시 (AWS IoT Core):
+  # 인증서 경로 설정 후 실행
+  export IOT_CERT=docs-private/infra/iot-certs/rpi-cert.pem
+  export IOT_KEY=docs-private/infra/iot-certs/rpi-private.key
+  export IOT_CA=docs-private/infra/iot-certs/AmazonRootCA1.pem
+
   # Stage 1 (빌딩 1개, 90홈):
-  locust -f mqtt_burst.py --headless -u 90 -r 9 --run-time 5m \\
-         --host wss://k14a206.p.ssafy.io --env STAGE=1
+  locust -f mqtt_burst.py --headless -u 90 -r 9 --run-time 5m --env STAGE=1
 
   # Stage 3 (빌딩 3개, 270홈):
-  locust -f mqtt_burst.py --headless -u 270 -r 27 --run-time 5m \\
-         --host wss://k14a206.p.ssafy.io --env STAGE=3
+  locust -f mqtt_burst.py --headless -u 270 -r 27 --run-time 5m --env STAGE=3
 
   # 전체 단계 자동 실행:
   bash run_mqtt_stages.sh
 
 환경변수:
-  MQTT_HOST   : k14a206.p.ssafy.io (기본값)
-  MQTT_PORT   : 443 (기본값, WSS)
+  MQTT_HOST   : a14n09t84eu1u3-ats.iot.ap-northeast-2.amazonaws.com (기본값)
+  MQTT_PORT   : 8883 (기본값, MQTT over TLS)
+  IOT_CERT    : IoT Core 클라이언트 인증서 경로
+  IOT_KEY     : IoT Core 프라이빗 키 경로
+  IOT_CA      : Amazon Root CA 경로
   STAGE       : 1~5 (기본값 1, 몇 개 빌딩 활성화할지)
   MSG_INTERVAL: 0.5 초 (기본값, 500ms)
 """
@@ -53,10 +63,15 @@ import paho.mqtt.client as mqtt
 from locust import User, task, events
 
 # ─── 설정 ────────────────────────────────────────────────────────────────────
-MQTT_HOST    = os.getenv('MQTT_HOST', 'k14a206.p.ssafy.io')
-MQTT_PORT    = int(os.getenv('MQTT_PORT', 443))
+MQTT_HOST    = os.getenv('MQTT_HOST', 'a14n09t84eu1u3-ats.iot.ap-northeast-2.amazonaws.com')
+MQTT_PORT    = int(os.getenv('MQTT_PORT', 8883))
 MSG_INTERVAL = float(os.getenv('MSG_INTERVAL', 0.5))
 STAGE        = int(os.getenv('STAGE', 1))  # 활성화할 빌딩 수 (1~5)
+
+# IoT Core 인증서 경로
+IOT_CERT = os.getenv('IOT_CERT', 'docs-private/infra/iot-certs/rpi-cert.pem')
+IOT_KEY  = os.getenv('IOT_KEY',  'docs-private/infra/iot-certs/rpi-private.key')
+IOT_CA   = os.getenv('IOT_CA',   'docs-private/infra/iot-certs/AmazonRootCA1.pem')
 
 # ─── 빌딩별 홈 목록 (DB에서 추출, 각 90개) ────────────────────────────────────
 # building_id → homeId 목록 매핑
@@ -149,12 +164,12 @@ class MqttFireUser(User):
         self.client_id = f"lt-rpi-{self.home_id}"
         self.topic = f"hereo/{self.home_id}/event/occupancy"
 
-        self._client = mqtt.Client(
-            client_id=self.client_id,
-            transport='websockets',
+        self._client = mqtt.Client(client_id=self.client_id)
+        self._client.tls_set(
+            ca_certs=IOT_CA,
+            certfile=IOT_CERT,
+            keyfile=IOT_KEY,
         )
-        self._client.tls_set()
-        self._client.ws_set_options(path='/mqtt')
 
         self._connected = threading.Event()
         self._client.on_connect = self._on_connect

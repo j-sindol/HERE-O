@@ -34,12 +34,11 @@ class ActiveMqConfiguration {
     private lateinit var password: String
 
     @Bean("activeMqConnectionFactory")
-    fun activeMqConnectionFactory(): ActiveMQConnectionFactory =
-        ActiveMQConnectionFactory(brokerUrl).apply {
-            userName = user
-            this.password = password
-            // Amazon MQ는 정식 CA 서명 인증서 사용 → 기본 JVM trust store로 검증 가능
-        }
+    fun activeMqConnectionFactory(): ActiveMQConnectionFactory {
+        // apply 블록 내 'password'가 factory.password(receiver)로 해석되는 Kotlin 이름 충돌 방지
+        // → 3-argument 생성자로 user/password 명시 전달
+        return ActiveMQConnectionFactory(user, password, brokerUrl)
+    }
 
     @Bean("activeMqObjectMapper")
     fun activeMqObjectMapper(): ObjectMapper = ObjectMapper()
