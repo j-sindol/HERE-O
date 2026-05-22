@@ -58,3 +58,8 @@ iot:
   cert-b64: ${IOT_CERT_B64}
   key-b64: ${IOT_KEY_B64}
   ca-b64: ${IOT_CA_B64}
+
+management:
+  health:
+    jms:
+      enabled: false
