@@ -37,7 +37,9 @@ class IoTCoreMqttConfiguration(private val props: MqttProperties) {
     @Bean
     fun mqttClient(): MqttClient {
         val brokerUrl = "ssl://${props.host}:${props.port}"
-        val client = MqttClient(brokerUrl, props.clientId, MemoryPersistence())
+        // IoT Core는 동일 client ID 중복 연결 불가 — 태스크마다 고유 ID 부여
+        val uniqueClientId = "${props.clientId}-${java.util.UUID.randomUUID().toString().take(8)}"
+        val client = MqttClient(brokerUrl, uniqueClientId, MemoryPersistence())
         val options = MqttConnectOptions().apply {
             isAutomaticReconnect = props.automaticReconnect
             isCleanSession = true
