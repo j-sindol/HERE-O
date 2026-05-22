@@ -51,13 +51,6 @@ class MosquittoConfiguration(private val props: MqttProperties) {
         return client
     }
 
-    @Bean
-    fun mqttObjectMapper(): ObjectMapper = ObjectMapper()
-        .registerKotlinModule()
-        .registerModule(JavaTimeModule())
-        .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
-        .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
-
     @PreDestroy
     fun shutdown() {
         val client = managedClient ?: return
