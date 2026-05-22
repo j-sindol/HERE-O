@@ -57,11 +57,14 @@ class IoTCoreMqttConfiguration(private val props: MqttProperties) {
     }
 
     private fun buildSslContext(): SSLContext {
+        // certB64, caB64: Base64(PEM 전체) → PEM 바이트 → CertificateFactory로 파싱
+        // keyB64: Base64(PKCS#8 DER 바이트) → DER 바이트 → PKCS8EncodedKeySpec
         val decode = { b64: String -> Base64.getDecoder().decode(b64.trim()) }
 
-        // CA 인증서 (Amazon Root CA)
-        val caFactory = CertificateFactory.getInstance("X.509")
-        val caCert = caFactory.generateCertificate(ByteArrayInputStream(decode(caB64)))
+        val certFactory = CertificateFactory.getInstance("X.509")
+
+        // CA 인증서 (Amazon Root CA 1) — PEM 형식 그대로 파싱
+        val caCert = certFactory.generateCertificate(ByteArrayInputStream(decode(caB64)))
         val trustStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
             setCertificateEntry("ca", caCert)
@@ -70,13 +73,12 @@ class IoTCoreMqttConfiguration(private val props: MqttProperties) {
             init(trustStore)
         }
 
-        // 클라이언트 인증서
-        val clientCert = caFactory.generateCertificate(ByteArrayInputStream(decode(certB64)))
+        // 클라이언트 인증서 — PEM 형식 그대로 파싱
+        val clientCert = certFactory.generateCertificate(ByteArrayInputStream(decode(certB64)))
 
-        // 클라이언트 프라이빗 키 (PKCS8)
-        val keyBytes = decode(keyB64)
+        // 클라이언트 프라이빗 키 — PKCS#8 DER 바이트 (PEM 헤더 없음)
         val privateKey = KeyFactory.getInstance("RSA")
-            .generatePrivate(PKCS8EncodedKeySpec(keyBytes))
+            .generatePrivate(PKCS8EncodedKeySpec(decode(keyB64)))
 
         val keyStore = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null, null)
